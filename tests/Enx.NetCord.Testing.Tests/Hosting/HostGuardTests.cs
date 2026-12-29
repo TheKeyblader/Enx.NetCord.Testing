@@ -1,0 +1,321 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using NetCord;
+using NetCord.Gateway;
+using NetCord.Gateway.Compression;
+using NetCord.Gateway.WebSockets;
+using NetCord.Hosting;
+using NetCord.Hosting.Gateway;
+using NetCord.Hosting.Rest;
+using NetCord.Rest;
+using NetCord.Rest.RateLimits;
+using Xunit;
+
+namespace Enx.NetCord.Testing.Tests.Hosting;
+
+/// <summary>
+/// M5-01: a host that would not lead to the fake is refused, before any hosted service starts (ADR 0010, § 1). Nothing here may reach the network:
+/// a guard that failed would show a real connection. No row of <c>docs/parity</c>: no <c>[Parity]</c>.
+/// </summary>
+public sealed class HostGuardTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // ----- The call -------------------------------------------------------------------------
+
+    [Fact]
+    public async Task AddFakeDiscord_NullArgument_Throws()
+    {
+        await using var discord = FakeDiscord.Create();
+
+        Assert.Throws<ArgumentNullException>("services", () => FakeDiscordHostingExtensions.AddFakeDiscord(null!, discord));
+        Assert.Throws<ArgumentNullException>("discord", () => new ServiceCollection().AddFakeDiscord(null!));
+        Assert.Throws<ArgumentNullException>("builder", () => FakeDiscordHostingExtensions.UseFakeDiscord(null!, discord));
+        Assert.Throws<ArgumentNullException>("discord", () => new HostBuilder().UseFakeDiscord(null!));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddFakeDiscord_NoClientYet_Throws(bool configured)
+    {
+        await using var discord = FakeDiscord.Create();
+        var services = new ServiceCollection();
+        if (configured)
+        {
+            services.ConfigureDiscordGateway(options => options.Intents = GatewayIntents.Guilds); // configures a client, adds none
+        }
+
+        var error = Assert.Throws<InvalidOperationException>(() => services.AddFakeDiscord(discord));
+
+        Assert.Equal(
+            "The host registers no NetCord.Hosting client: call AddFakeDiscord after AddDiscordGateway, AddDiscordShardedGateway or AddDiscordRest. "
+                + "A client built by hand is wired with FakeDiscord.CreateGatewayClient, CreateShardedGatewayClient or CreateRestClient instead.",
+            error.Message
+        );
+    }
+
+    [Fact]
+    public async Task UseFakeDiscord_BeforeTheClient_ThrowsFromBuild()
+    {
+        await using var discord = FakeDiscord.Create();
+        var builder = new HostBuilder().UseFakeDiscord(discord).UseDiscordGateway();
+
+        var error = Assert.Throws<InvalidOperationException>(builder.Build);
+
+        Assert.StartsWith("The host registers no NetCord.Hosting client", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AddFakeDiscord_AnotherFake_Throws()
+    {
+        await using var first = FakeDiscord.Create();
+        await using var second = FakeDiscord.Create();
+        var services = new ServiceCollection().AddDiscordGateway().AddFakeDiscord(first);
+
+        var error = Assert.Throws<InvalidOperationException>(() => services.AddFakeDiscord(second));
+
+        Assert.Equal("Another FakeDiscord is already wired to this host: a host is wired to one fake.", error.Message);
+    }
+
+    [Fact]
+    public async Task AddFakeDiscord_SameFakeTwice_HasNoEffect()
+    {
+        await using var discord = FakeDiscord.Create();
+        var services = new ServiceCollection().AddDiscordGateway().AddFakeDiscord(discord);
+        var count = services.Count;
+
+        Assert.Same(services, services.AddFakeDiscord(discord));
+
+        Assert.Equal(count, services.Count);
+    }
+
+    [Fact]
+    public async Task AddFakeDiscord_FakeRegisteredByTheTest_StillWiresTheHost()
+    {
+        await using var discord = FakeDiscord.Create();
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.AddSingleton(discord).AddDiscordRest().AddFakeDiscord(discord);
+        using var host = builder.Build();
+
+        await host.StartAsync(Ct);
+
+        Assert.Same(discord.Token, host.Services.GetRequiredService<RestClient>().Token);
+    }
+
+    // ----- Options configured after the fake ------------------------------------------------
+
+    public static TheoryData<string, Action<IServiceCollection>> LateTransports =>
+        new()
+        {
+            {
+                "GatewayClientOptions.WebSocketConnectionProvider",
+                Gateway(o => o.WebSocketConnectionProvider = new WebSocketConnectionProvider())
+            },
+            { "GatewayClientOptions.WebSocketConnectionProvider", Gateway(o => o.WebSocketConnectionProvider = null) },
+            { "GatewayClientOptions.Compression", Gateway(o => o.Compression = new ZLibGatewayCompression()) },
+            { "GatewayClientOptions.Hostname", Gateway(o => o.Hostname = null) },
+            {
+                "GatewayClientOptions.RestClientConfiguration",
+                Gateway(o => o.RestClientConfiguration = new() { Version = ApiVersion.V10 })
+            },
+            { "GatewayClientOptions.Token", Gateway(o => o.Token = null) },
+            { "GatewayClientOptions.PublicKey", Gateway(o => o.PublicKey = new string('0', 64)) },
+            {
+                "ShardedGatewayClientOptions.WebSocketConnectionProviderFactory",
+                Sharded(o => o.WebSocketConnectionProviderFactory = _ => null)
+            },
+            {
+                "ShardedGatewayClientOptions.WebSocketConnectionProvider",
+                Sharded(o => o.WebSocketConnectionProvider = new WebSocketConnectionProvider())
+            },
+            { "ShardedGatewayClientOptions.CompressionFactory", Sharded(o => o.CompressionFactory = null) },
+            { "ShardedGatewayClientOptions.Compression", Sharded(o => o.Compression = new ZLibGatewayCompression()) },
+            { "ShardedGatewayClientOptions.Hostname", Sharded(o => o.Hostname = "gateway.discord.gg") },
+            { "ShardedGatewayClientOptions.RestClientConfiguration", Sharded(o => o.RestClientConfiguration = null) },
+            { "ShardedGatewayClientOptions.Token", Sharded(o => o.Token = "x") },
+            { "ShardedGatewayClientOptions.PublicKey", Sharded(o => o.PublicKey = null) },
+            { "RestClientOptions.RequestHandler", Rest(o => o.RequestHandler = null) },
+            { "RestClientOptions.Hostname", Rest(o => o.Hostname = "discord.com") },
+            { "RestClientOptions.RateLimitManager", Rest(o => o.RateLimitManager = new RateLimitManager()) },
+            { "RestClientOptions.Token", Rest(o => o.Token = null) },
+            { "RestClientOptions.PublicKey", Rest(o => o.PublicKey = null) },
+        };
+
+    [Theory]
+    [MemberData(nameof(LateTransports), DisableDiscoveryEnumeration = true)]
+    public async Task StartAsync_TransportConfiguredAfterTheFake_IsRefusedBeforeAnyServiceStarts(
+        string property,
+        Action<IServiceCollection> configure
+    )
+    {
+        await using var discord = FakeDiscord.Create();
+        var probe = new StartProbe();
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.AddSingleton<IHostedService>(probe).AddDiscordGateway().AddDiscordShardedGateway().AddDiscordRest();
+        builder.Services.AddFakeDiscord(discord);
+        configure(builder.Services);
+
+        var error = await HostingTestSupport.AssertRefusesToStartAsync(builder);
+
+        Assert.Equal(NoLongerWired(property), error.Message);
+        Assert.False(probe.Started);
+        Assert.Empty(discord.Recorded.GatewayFrames);
+    }
+
+    [Fact]
+    public async Task GetRequiredService_TransportConfiguredAfterTheFake_NeverHandsOutAClient()
+    {
+        // Before the start of the host, when Program.cs uses a client between Build and Run.
+        await using var discord = FakeDiscord.Create();
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.AddDiscordRest().AddFakeDiscord(discord).ConfigureDiscordRest(options => options.RequestHandler = null);
+        using var host = builder.Build();
+
+        var error = Assert.Throws<InvalidOperationException>(host.Services.GetRequiredService<RestClient>);
+
+        Assert.Equal(NoLongerWired("RestClientOptions.RequestHandler"), error.Message);
+    }
+
+    [Fact]
+    public async Task StartAsync_OtherSettingsConfiguredAfterTheFake_AreKept()
+    {
+        await using var discord = FakeDiscord.Create();
+        var builder = HostingTestSupport.CreateBuilder();
+        builder
+            .Services.AddDiscordGateway()
+            .AddFakeDiscord(discord)
+            .ConfigureDiscordGateway(options => options.Intents = GatewayIntents.Guilds);
+        using var host = builder.Build();
+
+        await host.StartAsync(Ct);
+
+        var identify = discord.Recorded.GatewayFrames.ShouldHaveSentOnce(GatewayOpcode.Identify);
+        Assert.Equal((uint)GatewayIntents.Guilds, identify.Data!.Value.GetProperty("intents").GetUInt32());
+    }
+
+    // ----- Clients added after the fake -----------------------------------------------------
+
+    [Fact]
+    public async Task StartAsync_ClientAddedAfterTheFakeWithItsOwnTransport_IsRefused()
+    {
+        await using var discord = FakeDiscord.Create();
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.AddDiscordRest().AddFakeDiscord(discord).AddDiscordGateway(options => options.Hostname = "gateway.discord.gg");
+
+        var error = await HostingTestSupport.AssertRefusesToStartAsync(builder);
+
+        Assert.Equal(NoLongerWired("GatewayClientOptions.Hostname"), error.Message);
+    }
+
+    [Fact]
+    public async Task StartAsync_ClientAddedAfterTheFake_IsWiredAndAwaited()
+    {
+        await using var discord = FakeDiscord.Create();
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.AddDiscordRest().AddFakeDiscord(discord).AddDiscordGateway(options => options.Intents = GatewayIntents.Guilds);
+        using var host = builder.Build();
+
+        await host.StartAsync(Ct);
+
+        var client = host.Services.GetRequiredService<GatewayClient>();
+        Assert.Equal(WebSocketStatus.Ready, client.Status);
+        Assert.Same(discord.Token, client.Token);
+    }
+
+    // ----- Services replaced ----------------------------------------------------------------
+
+    [Fact]
+    public async Task StartAsync_OptionsReplacedAfterTheFake_IsRefused()
+    {
+        await using var discord = FakeDiscord.Create();
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.AddDiscordGateway().AddFakeDiscord(discord);
+        builder.Services.AddSingleton<IOptions<GatewayClientOptions>>(
+            Options.Create(new GatewayClientOptions { Token = discord.Token.RawToken })
+        );
+
+        var error = await HostingTestSupport.AssertRefusesToStartAsync(builder);
+
+        Assert.Equal(NoLongerWired("GatewayClientOptions.WebSocketConnectionProvider"), error.Message);
+    }
+
+    [Fact]
+    public async Task StartAsync_TokenFactoryAddedAfterTheFake_IsRefused()
+    {
+        await using var discord = FakeDiscord.Create();
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.AddDiscordGateway().AddFakeDiscord(discord).AddSingleton<ITokenFactory, BotTokenFactory>();
+
+        var error = await HostingTestSupport.AssertRefusesToStartAsync(builder);
+
+        Assert.Equal(NoLongerWired("ITokenFactory"), error.Message);
+    }
+
+    [Fact]
+    public async Task StartAsync_TokenFactoryOfTheBot_IsReplaced()
+    {
+        await using var discord = FakeDiscord.Create();
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.AddSingleton<ITokenFactory, BotTokenFactory>().AddDiscordGateway().AddFakeDiscord(discord);
+        using var host = builder.Build();
+
+        await host.StartAsync(Ct);
+
+        Assert.Same(discord.Token, host.Services.GetRequiredService<GatewayClient>().Token);
+    }
+
+    [Fact]
+    public async Task StartAsync_ClientBuiltByHandWithoutTheFake_IsRefused()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var foreign = new RestClient(new BotToken(discord.Token.RawToken));
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.AddDiscordGateway().AddFakeDiscord(discord).AddSingleton(foreign);
+
+        var error = await HostingTestSupport.AssertRefusesToStartAsync(builder);
+
+        Assert.Equal(
+            "The RestClient of the host does not belong to the fake: it was registered by hand, not by NetCord.Hosting, and would reach the real "
+                + "Discord. Build it with FakeDiscord.CreateGatewayClient, CreateShardedGatewayClient or CreateRestClient.",
+            error.Message
+        );
+        Assert.Empty(discord.Recorded.GatewayFrames);
+    }
+
+    [Fact]
+    public async Task StartAsync_ClientBuiltByHandWithTheFake_IsAcceptedAndNotAwaited()
+    {
+        // The host does not start this client: nobody waits for it.
+        await using var discord = FakeDiscord.Create();
+        using var byHand = discord.CreateGatewayClient();
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.AddDiscordRest().AddSingleton(byHand).AddFakeDiscord(discord);
+        using var host = builder.Build();
+
+        await host.StartAsync(Ct);
+
+        Assert.NotEqual(WebSocketStatus.Ready, byHand.Status);
+    }
+
+    // ----- Support --------------------------------------------------------------------------
+
+    private static string NoLongerWired(string culprit) =>
+        $"The NetCord options of the host no longer carry the transport of the fake ({culprit}): something configured them after AddFakeDiscord. "
+        + "Call AddFakeDiscord last.";
+
+    private static Action<IServiceCollection> Gateway(Action<GatewayClientOptions> configure) =>
+        services => services.ConfigureDiscordGateway(configure);
+
+    private static Action<IServiceCollection> Sharded(Action<ShardedGatewayClientOptions> configure) =>
+        services => services.ConfigureDiscordShardedGateway(configure);
+
+    private static Action<IServiceCollection> Rest(Action<RestClientOptions> configure) =>
+        services => services.ConfigureDiscordRest(configure);
+
+    private sealed class BotTokenFactory : ITokenFactory
+    {
+        public IToken CreateToken(string token) => new BotToken(token);
+    }
+}
