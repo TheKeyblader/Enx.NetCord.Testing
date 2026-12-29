@@ -40,8 +40,8 @@ public sealed class SeededThread
 
     /// <summary>Makes a member of the guild join the thread on their own: no "added to the thread" system message.</summary>
     /// <remarks>
-    /// A seed convenience in a private thread, which Discord only lets a member enter when invited, moderators aside. The Gateway is told of
-    /// the new member; no REST request is recorded.
+    /// A seed convenience in a private thread, which Discord only lets a member enter when invited, moderators aside. The state publishes the
+    /// same change as <c>PUT /channels/{channel_id}/thread-members/@me</c> does for the bot, with no REST request.
     /// </remarks>
     /// <param name="userId">The ID of a member of the guild.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>

@@ -1065,14 +1065,17 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
 | `GetThreadMember`, `ListThreadMembers(caller, threadId, after, limit)` | lectures, par ID d'utilisateur croissant | les deux `GET` |
 
 - Toutes passent par `ResolveThreadUnderLock` : l'accès au salon (`UnknownChannel`, `MissingAccess`), puis
-  `CannotExecuteOnChannelType` (50024, supposé) si le salon n'est pas un fil. Aucune ne demande `VIEW_CHANNEL` au-delà de
-  cet accès, ni à l'appelant ni à l'utilisateur ajouté : ajouter quelqu'un qui ne voit pas le parent réussit (supposé).
+  `CannotExecuteOnChannelType` (50024, supposé : UR-221) si le salon n'est pas un fil. Aucune ne demande `VIEW_CHANNEL`
+  au-delà de cet accès, ni à l'appelant ni à l'utilisateur ajouté : ajouter quelqu'un qui ne voit pas le parent réussit
+  (supposé : UR-221). Les autres hypothèses de cette section sont en UR-205.
 - Un membre de fil est toujours un membre de la guilde (`CheckGuildUserUnderLock` : `UnknownUser`, puis `UnknownMember`).
 - **Ordre d'un ajout** : fil ; `SEND_MESSAGES` de l'appelant `Bot`, lue `SEND_MESSAGES_IN_THREADS` (la liaison la
-  déclare, la portée l'a donc déjà jugée) ; utilisateur ; fil privé non `invitable` : le bot doit en être le créateur ou
-  avoir `MANAGE_THREADS` (`MissingPermissions`) ; déjà membre : succès sans fait ; 1 000 membres
-  (`MaxThreadMembers`, `FakeDiscordState.MaxThreadMembers`). 01C insère le refus d'un fil verrouillé après
-  l'utilisateur (un commentaire marque la place). `JoinThread` suit le même ordre sans les deux permissions.
+  déclare) ; utilisateur ; fil privé non `invitable` : le bot doit en être le créateur ou avoir `MANAGE_THREADS`
+  (`MissingPermissions`) ; déjà membre : succès sans fait ; 1 000 membres (`MaxThreadMembers`,
+  `FakeDiscordState.MaxThreadMembers`). Par REST, la portée juge `SEND_MESSAGES` **avant** l'opération, donc avant le
+  genre du salon : hors d'un fil, un bot sans cette permission reçoit 403 `50013` et non `50024`. 01C insère le refus d'un
+  fil verrouillé après l'utilisateur (un commentaire marque la place). `JoinThread` suit le même ordre sans les deux
+  permissions.
 - **Retrait** : fil ; `MANAGE_THREADS`, ou le bot créateur d'un fil **privé**, y compris quand l'ID visé est le sien ;
   un utilisateur absent du fil, inconnu compris : succès sans fait (T12). `LeaveThread` ne demande rien.
 - **Messages système 1 et 2** (`RECIPIENT_ADD`, `RECIPIENT_REMOVE` ; `threads.mdx`, « New Message Types » : « when a
@@ -1092,7 +1095,10 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   mutation (avant le message système) et `Added` porte un `ThreadMemberDetails` par membre : l'adhésion au fil et celle
   de la guilde avec son utilisateur (`MemberDetails`), sans présence. `IsCreation` distingue l'arrivée du propriétaire à
   la création. Le bot qui entre par un fait se lit dans `Thread.BotMember`.
-- Les quatre écritures ouvrent `TrackBotViewUnderLock`, qui ne compare encore que les salons : 01G y ajoute les fils.
+- Les quatre écritures, et `CreateMessage` et `PinMessage` dans un fil, ouvrent `TrackBotViewUnderLock` : le bot peut
+  entrer dans un fil privé ou en sortir par chacune. Le suivi ne compare encore que les salons : 01G y ajoute les fils.
+  Dans un fil privé que le bot ne voit pas, un `Pin` seedé à son nom l'y fait entrer : la modification et la date du pin,
+  publiées avant l'entrée, lui sont tues, le message système non.
 
 ### Archivage et verrou (01C)
 
@@ -3665,8 +3671,9 @@ lock (_gate)
 - Un suivi déjà ouvert n'est pas rouvert (`null`). Opérations qui en ouvrent un : `CreateGuildChannel`, `UpdateChannel`,
   `DeleteChannel`, `UpdateChannelPositions`, `SetChannelOverwrite`, `DeleteChannelOverwrite`, `UpdateGuildRole`,
   `DeleteGuildRole`, `UpdateGuildMember`, `ChangeMemberRole`, `SetVoiceState`, `JoinVoiceChannel`, `LeaveVoiceChannel`,
-  `EndVoiceStatesOfSession`. **Toute opération nouvelle de ce genre doit le faire** : un fait de salon publié hors d'un
-  suivi part en clair.
+  `EndVoiceStatesOfSession` ; et, pour les fils, `JoinThread`, `LeaveThread`, `AddThreadMember`, `RemoveThreadMember`,
+  `CreateMessage` et `PinMessage` (ces deux-là dans un fil seulement). **Toute opération nouvelle de ce genre doit le
+  faire** : un fait de salon publié hors d'un suivi part en clair.
 - Pas de suivi à l'arrivée ni au départ du bot : `GUILD_CREATE` et `GUILD_DELETE` disent la guilde entière. Le départ, qui
   retire le rôle géré et ses overwrites sans fait, ne laisse donc rien à dire ; le retour relit l'état.
 - Un timeout ne change pas la vue (`VIEW_CHANNEL` reste) ; un propriétaire et un administrateur voient tout.

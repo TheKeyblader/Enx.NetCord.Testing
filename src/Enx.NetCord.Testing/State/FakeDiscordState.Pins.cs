@@ -67,6 +67,8 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.MaxPins, channel.Id);
             }
 
+            // The pinner joins a thread as the author of the system message: the bot may enter a private one by pinning in it.
+            using var view = TrackBotViewUnderLock(channel.Thread is null ? null : channel.GuildId);
             var now = ReadClock();
             var pinnedAt = NextPinTime(channel, now);
             message.PinnedAt = pinnedAt;

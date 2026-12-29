@@ -9,6 +9,7 @@ using static Enx.NetCord.Testing.Tests.Rest.Threads.ThreadTestContext;
 namespace Enx.NetCord.Testing.Tests.Rest.Threads;
 
 /// <summary>The member routes of a thread and who joins one (ADR 0020, § 3), through the real client.</summary>
+/// <remarks>Refusals, orders and system messages the docs leave open are hypotheses (UR-205), the edge cases too (UR-221).</remarks>
 public sealed class ThreadMemberTests
 {
     private const string ListKey = "GET /channels/{channel_id}/thread-members";
@@ -135,9 +136,65 @@ public sealed class ThreadMemberTests
 
     [Fact]
     [Parity(ListKey)]
-    public async Task ListMembers_Pages_FollowTheUserIdsUpwards()
+    public async Task ListMembers_WithMember_PagesByUserIdUpwards()
     {
         await using var f = ThreadTestContext.Create();
+        var (thread, ids) = CrowdedThread(f);
+        var before = f.Discord.Recorded.Requests.Count;
+
+        var all = await f.Rest.GetGuildThreadUsersAsync(thread.Id, new() { WithGuildUsers = true }).ToListAsync(Ct);
+
+        Assert.Equal(ids, all.Select(member => member.Id));
+        Assert.Equal(2, f.Discord.Recorded.Requests.Count - before);
+
+        await f.Rest.SendRequestAsync(HttpMethod.Get, Members(thread.Id), "?with_member=true", cancellationToken: Ct);
+        Assert.Equal(100, f.LastResponse().GetArrayLength());
+
+        var tail = await f.Rest.GetGuildThreadUsersAsync(thread.Id, new() { WithGuildUsers = true, From = ids[^2] }).ToListAsync(Ct);
+        Assert.Equal(ids[^1], Assert.Single(tail).Id);
+    }
+
+    [Fact]
+    [Parity(ListKey)]
+    public async Task ListMembers_WithoutMember_ReturnsTheWholeListAndIgnoresAfterAndLimit()
+    {
+        // Documented before API v11 (channel.mdx, "List Thread Members"; UR-221).
+        await using var f = ThreadTestContext.Create();
+        var (thread, ids) = CrowdedThread(f);
+        var before = f.Discord.Recorded.Requests.Count;
+
+        // NetCord sends limit=40 and after: one page longer than that ends its iteration.
+        var all = await f.Rest.GetGuildThreadUsersAsync(thread.Id, new() { BatchSize = 40, From = ids[50] }).ToListAsync(Ct);
+
+        Assert.Equal(ids, all.Select(member => member.Id));
+        Assert.Equal(1, f.Discord.Recorded.Requests.Count - before);
+
+        await f.Rest.SendRequestAsync(HttpMethod.Get, Members(thread.Id), "?with_member=false&limit=1", cancellationToken: Ct);
+        Assert.Equal(ids.Count, f.LastResponse().GetArrayLength());
+    }
+
+    [Fact]
+    [Parity(ListKey)]
+    public async Task ListMembers_WithoutMemberAsManyAsTheBatch_NetCordAsksForever()
+    {
+        // NetCord takes a list as long as its batch for a full page and asks again; an unpaginated list is the same each time.
+        await using var f = ThreadTestContext.Create();
+        var thread = f.General.Thread("topic", f.Alice);
+        thread.AddMember(f.Guild.Member("bob"));
+        var before = f.Discord.Recorded.Requests.Count;
+
+        var members = await f.Rest.GetGuildThreadUsersAsync(thread.Id, new() { BatchSize = 2 }).Take(5).ToListAsync(Ct);
+
+        Assert.Equal(5, members.Count);
+        Assert.Equal(3, f.Discord.Recorded.Requests.Count - before);
+    }
+
+    private static FormattableString Members(ulong threadId) =>
+        System.Runtime.CompilerServices.FormattableStringFactory.Create($"/channels/{threadId}/thread-members");
+
+    // A thread of 102 members, and their IDs in ascending order.
+    private static (SeededThread Thread, List<ulong> Ids) CrowdedThread(ThreadTestContext f)
+    {
         var thread = f.General.Thread("topic", f.Alice);
         var others = Enumerable.Range(0, 101).Select(i => f.Guild.Member($"m{i}")).ToList();
         foreach (var other in others)
@@ -145,14 +202,7 @@ public sealed class ThreadMemberTests
             thread.AddMember(other);
         }
 
-        var all = await f.Rest.GetGuildThreadUsersAsync(thread.Id, new() { BatchSize = 40 }).ToListAsync(Ct);
-        Assert.Equal(others.Prepend(f.Alice).Order(), all.Select(member => member.Id));
-
-        await f.Rest.SendRequestAsync(HttpMethod.Get, $"/channels/{thread.Id}/thread-members", cancellationToken: Ct);
-        Assert.Equal(100, f.LastResponse().GetArrayLength());
-
-        var rest = await f.Rest.GetGuildThreadUsersAsync(thread.Id, new() { From = others[^2] }).ToListAsync(Ct);
-        Assert.Equal(others[^1], Assert.Single(rest).Id);
+        return (thread, others.Prepend(f.Alice).Order().ToList());
     }
 
     [Theory]
@@ -234,6 +284,7 @@ public sealed class ThreadMemberTests
             );
 
         await AssertRefusedAsync(HttpStatusCode.NotFound, 10003, () => Call(424242));
+        // 50024 for a channel that is no thread is a hypothesis (UR-221).
         await AssertRefusedAsync(HttpStatusCode.BadRequest, 50024, () => Call(f.General.Id));
         await AssertRefusedAsync(HttpStatusCode.BadRequest, 50024, () => Call(voice.Id));
         await AssertRefusedAsync(HttpStatusCode.BadRequest, 50024, () => Call(dm.Id));
@@ -250,9 +301,28 @@ public sealed class ThreadMemberTests
         f.Grant(Permissions.ViewChannel | Permissions.SendMessages | Permissions.ManageThreads);
 
         await Missing(() => f.Rest.AddGuildThreadUserAsync(thread.Id, bob, cancellationToken: Ct));
+        // The permission comes before the user (UR-221).
+        await Missing(() => f.Rest.AddGuildThreadUserAsync(thread.Id, 424242, cancellationToken: Ct));
 
         f.Grant(Permissions.ViewChannel | Permissions.SendMessagesInThreads);
         await f.Rest.AddGuildThreadUserAsync(thread.Id, bob, cancellationToken: Ct);
+        // By REST the scope judges it before the kind of the channel.
+        await Missing(() => f.Rest.AddGuildThreadUserAsync(f.General.Id, bob, cancellationToken: Ct));
+    }
+
+    [Fact]
+    [Parity(AddKey)]
+    public async Task AddGuildThreadUser_WhoDoesNotSeeTheParent_Succeeds()
+    {
+        // A hypothesis (UR-221).
+        await using var f = ThreadTestContext.Create();
+        var thread = f.General.Thread("topic", f.Alice);
+        var bob = f.Guild.Member("bob");
+        f.General.SetPermissionOverwrite(bob, deny: Permissions.ViewChannel);
+
+        await f.Rest.AddGuildThreadUserAsync(thread.Id, bob, cancellationToken: Ct);
+
+        Assert.Equal(bob, (await f.Rest.GetGuildThreadUserAsync(thread.Id, bob, cancellationToken: Ct)).Id);
     }
 
     [Fact]
@@ -359,11 +429,10 @@ public sealed class ThreadMemberTests
 
         await f.SendAsync(thread.Id);
         await f.SendAsync(thread.Id);
-        var mention = thread.Message("hello <@424242>", bob);
+        thread.Message("hello", bob);
 
         var members = await f.Rest.GetGuildThreadUsersAsync(thread.Id).ToListAsync(Ct);
         Assert.Equal(new[] { f.Discord.ApplicationId, f.Alice, bob }.Order(), members.Select(member => member.Id));
-        Assert.NotEqual(0UL, mention);
     }
 
     [Fact]
@@ -386,6 +455,7 @@ public sealed class ThreadMemberTests
     [Parity("PUT /channels/{channel_id}/messages/pins/{message_id}")]
     public async Task Pin_InAThread_ThePinnerJoinsAsTheAuthorOfTheSystemMessage()
     {
+        // A hypothesis (UR-221).
         await using var f = ThreadTestContext.Create();
         var thread = f.General.Thread("topic", f.Alice);
         var message = thread.Message("keep", f.Alice);
@@ -399,6 +469,7 @@ public sealed class ThreadMemberTests
     [Parity("callback:4")]
     public async Task InteractionResponseAndFollowup_InAThread_AddNoMember()
     {
+        // A hypothesis (ADR 0020, § 3; UR-221).
         await using var f = ThreadTestContext.Create();
         var thread = f.General.Thread("topic", f.Alice);
 

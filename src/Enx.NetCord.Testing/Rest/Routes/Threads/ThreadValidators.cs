@@ -11,7 +11,7 @@ internal sealed record ThreadMemberQuery(bool WithMember);
 /// <summary>The query of <c>GET /channels/{channel_id}/thread-members</c>.</summary>
 /// <param name="WithMember">Whether to include the membership of the guild.</param>
 /// <param name="After">The highest user ID of the previous page, or <see langword="null"/>.</param>
-/// <param name="Limit">The page size, 100 when not sent (the documented default).</param>
+/// <param name="Limit">The page size: 100 when not sent (the documented default), or a whole thread when the list is not paginated.</param>
 internal sealed record ThreadMembersQuery(bool WithMember, ulong? After, int Limit);
 
 /// <summary>
@@ -32,7 +32,8 @@ internal static class ThreadValidators
 
     /// <summary>
     /// Reads the query of <c>GET /channels/{channel_id}/thread-members</c>: <c>with_member</c>, <c>after</c> and <c>limit</c> (1-100,
-    /// default 100).
+    /// default 100). Before API v11 only <c>with_member=true</c> paginates (<c>channel.mdx</c>): without it <c>after</c> and <c>limit</c>
+    /// are validated and then ignored (hypothesis).
     /// </summary>
     /// <param name="request">The request.</param>
     /// <param name="errors">The collector of the query errors.</param>
@@ -42,7 +43,9 @@ internal static class ThreadValidators
         var withMember = FormValidation.ReadQueryBoolean(request, "with_member", errors) ?? false;
         var after = FormValidation.ReadQuerySnowflake(request, "after", errors);
         var limit = FormValidation.ReadQueryInteger(request, "limit", 1, MaxMembersLimit, errors);
-        return new ThreadMembersQuery(withMember, after, limit ?? MaxMembersLimit);
+        return withMember
+            ? new ThreadMembersQuery(true, after, limit ?? MaxMembersLimit)
+            : new ThreadMembersQuery(false, null, FakeDiscordState.MaxThreadMembers);
     }
 
     /// <summary>
