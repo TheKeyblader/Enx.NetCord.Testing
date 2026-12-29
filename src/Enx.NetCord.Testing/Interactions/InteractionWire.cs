@@ -70,7 +70,7 @@ internal static class InteractionWire
             User = creation.Member is null ? UserWire.ToUser(creation.User) : null,
             Token = interaction.Token,
             Version = 1,
-            AppPermissions = Id(creation.AppPermissions),
+            AppPermissions = Id(creation.Interaction.AppPermissions),
             Locale = interaction.Locale,
             GuildLocale = guild?.Settings.PreferredLocale,
             Entitlements = [],

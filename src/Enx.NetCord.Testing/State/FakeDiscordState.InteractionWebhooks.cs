@@ -106,7 +106,8 @@ internal sealed partial class FakeDiscordState
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.EmptyMessage);
             }
 
-            return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(message, input, now, mayMentionEveryone: true));
+            var mayMentionEveryone = MayMentionEveryone(interaction.Snapshot);
+            return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(message, input, now, mayMentionEveryone));
         }
     }
 
@@ -178,6 +179,7 @@ internal sealed partial class FakeDiscordState
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownChannel);
             }
 
+            var mayMentionEveryone = MayMentionEveryone(interaction.Snapshot);
             if (
                 interaction.Callback is { Type: InteractionCallbackKind.DeferredChannelMessageWithSource }
                 && interaction.ResponseMessageId is { } pendingId
@@ -187,7 +189,7 @@ internal sealed partial class FakeDiscordState
             {
                 // "Functions as Edit Original Interaction Response" (l. 479): the loading message is completed, its ephemeral state kept.
                 var loaded = input with { ChangeContent = true };
-                return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(pending, loaded, now, mayMentionEveryone: true));
+                return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(pending, loaded, now, mayMentionEveryone));
             }
 
             // A deleted followup keeps its ID in FollowupIds, so it still counts; the one that completed a defer never entered it (UR-126).
@@ -206,7 +208,7 @@ internal sealed partial class FakeDiscordState
             var message = new MessageEntity(id, channel.Id, botId, NextOrdinal())
             {
                 Content = input.Content ?? string.Empty,
-                Tts = input.Tts,
+                Tts = input.Tts && interaction.Snapshot.MaySendTts,
                 Type = ResponseMessageType(interaction.Snapshot),
                 Flags = flags,
                 Components = CompleteComponents(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
@@ -219,8 +221,7 @@ internal sealed partial class FakeDiscordState
             }
 
             message.Attachments.AddRange(attachments);
-            // The token of an interaction asks no permission of the bot: its mentions follow the app_permissions it carries (PAR-PERM-04).
-            ApplyMentions(message, channel.GuildId, input.AllowedMentions, repliedAuthorId: null, mayMentionEveryone: true);
+            ApplyMentions(message, channel.GuildId, input.AllowedMentions, repliedAuthorId: null, mayMentionEveryone);
 
             if (ephemeral)
             {

@@ -34,6 +34,19 @@ public sealed class SlashModule : ApplicationCommandModule<SlashCommandContext>
     [SlashCommand("echo", "Repeats the text")]
     public string Echo(string text) => text;
 
+    [SlashCommand("announce", "Repeats the text aloud, every mention allowed")]
+    public Task Announce(string text) =>
+        Context.Interaction.SendResponseAsync(
+            InteractionCallback.Message(
+                new InteractionMessageProperties
+                {
+                    Content = text,
+                    Tts = true,
+                    AllowedMentions = AllowedMentionsProperties.All,
+                }
+            )
+        );
+
     // Context.Client is the harness's gateway client, never started: its REST client must target the fake.
     [SlashCommand("channel", "Reads the channel through the client")]
     public async Task<string> Channel()
