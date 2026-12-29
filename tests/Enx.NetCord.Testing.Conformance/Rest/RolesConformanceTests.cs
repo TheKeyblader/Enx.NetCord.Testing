@@ -215,7 +215,9 @@ public sealed class RolesConformanceTests
         roles.EnumerateArray().Single(r => r.GetProperty("id").GetString() == id.ToString(CultureInfo.InvariantCulture));
 
     // "Tags with type null represent booleans": present and null when true, absent when false (permissions.mdx, Role Tags Structure), so
-    // a bot's role has bot_id and nothing else.
+    // none of them is written for a bot's role.
+    // Assumption, to confirm (UR-193, step 1): a bot's role has no integration_id, which the docs do not say either way; bot_id is then
+    // its only tag.
     private static void AssertManagedBotRole(FakeDiscord discord, Role role, JsonElement wire)
     {
         Assert.True(role.Managed);

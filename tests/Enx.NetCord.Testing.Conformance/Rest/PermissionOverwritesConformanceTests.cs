@@ -24,7 +24,7 @@ public sealed class PermissionOverwritesConformanceTests
     private const string PutOverwrite = "PUT /channels/{channel_id}/permissions/{overwrite_id}";
     private const string DeleteOverwrite = "DELETE /channels/{channel_id}/permissions/{overwrite_id}";
 
-    // Defined permissions above bit 31, sent by the bot.
+    // Sets holding defined permissions above bit 31, sent by the bot.
     private const Permissions RoleAllow = Permissions.RequestToSpeak | Permissions.BypassSlowmode;
     private const Permissions RoleDeny = Permissions.PinMessages | Permissions.SendMessages;
     private const Permissions MemberAllow = Permissions.PinMessages | Permissions.ViewChannel;
@@ -32,7 +32,7 @@ public sealed class PermissionOverwritesConformanceTests
 
     // Bits no permission defines yet, above what a double holds exactly: written by the seed only, to prove nothing rounds them.
     private const Permissions WideAllow = (Permissions)((1UL << 62) | (1UL << 53) | 1UL);
-    private const Permissions WideDeny = (Permissions)((1UL << 63) | (1UL << 32));
+    private const Permissions WideDeny = (Permissions)((1UL << 63) | (1UL << 32) | (1UL << 1));
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -307,6 +307,7 @@ public sealed class PermissionOverwritesConformanceTests
         var guild = discord.Seed.Guild("Test");
         var role = new Overwrite(guild.Role("role"), PermissionOverwriteType.Role, default, RoleDeny);
         var member = new Overwrite(guild.Member("alice"), PermissionOverwriteType.User, MemberAllow, MemberDeny);
+        var everyone = new Overwrite(guild.Id, PermissionOverwriteType.Role, Permissions.PinMessages, Permissions.BypassSlowmode);
         var channels = SeedEveryType(guild);
         using var rest = discord.CreateRestClient();
 
@@ -314,14 +315,15 @@ public sealed class PermissionOverwritesConformanceTests
         {
             await rest.ModifyGuildChannelPermissionsAsync(seeded.Id, role.ToProperties(), cancellationToken: Ct);
             await rest.ModifyGuildChannelPermissionsAsync(seeded.Id, member.ToProperties(), cancellationToken: Ct);
+            await rest.ModifyGuildChannelPermissionsAsync(seeded.Id, everyone.ToProperties(), cancellationToken: Ct);
 
-            AssertOverwrites((INamedChannel)await rest.GetChannelAsync(seeded.Id, cancellationToken: Ct), role, member);
-            AssertWireOverwrites(LastBody(discord), role, member);
+            AssertOverwrites((INamedChannel)await rest.GetChannelAsync(seeded.Id, cancellationToken: Ct), role, member, everyone);
+            AssertWireOverwrites(LastBody(discord), role, member, everyone);
 
             await rest.DeleteGuildChannelPermissionAsync(seeded.Id, member.Id, cancellationToken: Ct);
 
-            AssertOverwrites((INamedChannel)await rest.GetChannelAsync(seeded.Id, cancellationToken: Ct), role);
-            AssertWireOverwrites(LastBody(discord), role);
+            AssertOverwrites((INamedChannel)await rest.GetChannelAsync(seeded.Id, cancellationToken: Ct), role, everyone);
+            AssertWireOverwrites(LastBody(discord), role, everyone);
         }
 
         Assert.All(discord.Recorded.Requests.Where(r => r.Method is "PUT" or "DELETE"), r =>
