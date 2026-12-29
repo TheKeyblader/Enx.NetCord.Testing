@@ -303,6 +303,7 @@ Implémentation :
 - [x] M5-01A — Fait (merge M5-01A, commits `105e95c1`, `68455d8c` ; APPROVE, MINOR traités ; UR-218) — API de branchement du cœur : `Token`, `PublicKey`, trois `Create…Configuration` ; provider orphelin et `FlushAsync` — gateway-implementer — M5-02A
 - [x] M5-01 — Fait (merge M5-01, commits `bd18a42c`, `9b91b288`, `fbecbded`, `46b93636`, `59378710` ; APPROVE en seconde revue, MINOR traité ; UR-219) — Package Hosting : `AddFakeDiscord`, `UseFakeDiscord` (Gateway, Sharded, Rest), gardes, cycle de vie ; `ImmediateReconnectStrategy` avec le provider du client (M3-05B) ; reprend dans `hosting.md` la section de M5-01A — interactions-implementer — M5-01A
 - [x] PAR-SEAM-05 — Fait (merge PAR-SEAM-05, commits `40a437b4`, `2f4872bb` ; APPROVE, MINOR traités) — Seams Hosting surveillés dans `sources.md` (`ITokenFactory`, marqueur `IOptions<IDiscordOptions>`, propriétés des trois options) — parity-auditor — M5-01
+- [x] M5-02 — Fait (merge M5-02, commits `cdc03bba`, `c8e2e572`, `59e83375`, `97059d2f`, `d2175bd7` ; APPROVE, MINOR/NIT traités ; hypothèses UR-220 ; UR-219) — Interactions HTTP signées : `PostAsync`, `PingAsync`, `HttpInteractionOptions`, `EndpointStatusCode`, routes à jeton retenues pendant la livraison ; refaire par la voie HTTP le test « (1,) » du ping de `InteractionCallbackRouteTests` (M2-T-04) ; `gateway.md`, « Barrières » : seconde exception à l'invariant REST (gateway-implementer) — interactions-implementer — M5-01
 
 ## M6 — Qualité, docs, release
 

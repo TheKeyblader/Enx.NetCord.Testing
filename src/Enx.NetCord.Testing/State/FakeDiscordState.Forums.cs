@@ -28,7 +28,8 @@ internal sealed partial class FakeDiscordState
     /// (<see cref="StateFailureKind.CannotExecuteOnChannelType"/>), <c>SEND_MESSAGES</c> for the bot (<c>CREATE_PUBLIC_THREADS</c> is not
     /// asked), the name, the author, who must be a member of the guild, the tags (<see cref="StateFailureKind.UnknownTag"/>,
     /// <see cref="StateFailureKind.TagRequired"/> or <see cref="StateFailureKind.NoTagForNonModerators"/> for the bot under
-    /// <c>REQUIRE_TAG</c>, <see cref="StateFailureKind.MissingPermissions"/> for a moderated tag), then what the message carries, as a message sent to a channel, its permissions read in the forum.
+    /// <c>REQUIRE_TAG</c>, <see cref="StateFailureKind.MissingPermissions"/> for a moderated tag), then what the message carries, as a
+    /// message sent to a channel, its permissions read in the forum.
     /// <para>
     /// One commit, with these facts in this order: <see cref="ThreadCreated"/>, <see cref="ThreadMembersUpdated"/> for the author, who owns
     /// the post, and <see cref="MessageCreated"/> for the first message. The <c>last_message_id</c> of the forum becomes the ID of the post.

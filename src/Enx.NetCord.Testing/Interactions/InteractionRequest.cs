@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Enx.NetCord.Testing.Interactions;
 using Enx.NetCord.Testing.State;
@@ -176,6 +177,75 @@ public abstract class InteractionRequest
     /// </exception>
     public Task<InteractionResult> DispatchAsync(CancellationToken cancellationToken = default) =>
         Owner.DispatchAsync(this, cancellationToken);
+
+    /// <summary>Creates the interaction and POSTs its signed payload to the bot's HTTP endpoint; a 2xx body is the inline response.</summary>
+    /// <remarks>
+    /// <para>
+    /// The request is the one Discord sends to an Interactions Endpoint URL, signed with the key of this fake. The bot verifies it with
+    /// <see cref="FakeDiscord.PublicKey"/>, which <c>AddFakeDiscord</c> (package <c>Enx.NetCord.Testing.Hosting</c>) gives to its host. The client
+    /// is the test's: the one of <c>TestServer</c> or <c>WebApplicationFactory</c>, or any other that reaches the endpoint. A 2xx answer with a
+    /// body is the initial response (<see cref="InteractionCallbackEntry.Inline"/>); if the fake refuses it, the bot is not told, and
+    /// <see cref="InteractionResult.RejectedCallbacks"/> shows it. A 2xx answer without a body (202) means the bot responds through REST.
+    /// </para>
+    /// <para>
+    /// The method returns once the response of the endpoint is settled, not once the handler has completed: wait for what the bot does after it
+    /// has responded, a followup or an edit, with <see cref="FakeDiscordInteractions.WaitForAsync"/> and
+    /// <see cref="InteractionResult.InteractionId"/>.
+    /// </para>
+    /// <para>
+    /// Exception, under <c>TestServer</c>: an endpoint written by hand that ends an empty response with <c>Response.CompleteAsync()</c>, then goes
+    /// on. <c>TestServer</c> does not show that end, so the method only returns with the handler. Return from the endpoint instead, or set
+    /// <c>Response.ContentLength</c> to 0 and call <c>Response.Body.FlushAsync()</c> before <c>CompleteAsync()</c>.
+    /// </para>
+    /// <para>
+    /// Until the response is settled, the bot's requests to the token routes of this unanswered interaction (followups, original response) wait
+    /// for it: an endpoint must complete its HTTP response before it awaits one. NetCord.Hosting.AspNetCore always does; an endpoint written by
+    /// hand must write its whole body and call <c>Response.CompleteAsync()</c>, or return. A handler that awaits a token route before it has
+    /// responded cannot respond any more: the method then only ends with <paramref name="cancellationToken"/> or the timeout of
+    /// <paramref name="client"/>, and its exception names the requests that waited. Always pass the test's token.
+    /// </para>
+    /// <para>The request can be posted again: each time creates a new interaction.</para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// using var http = app.GetTestClient();
+    /// var result = await discord.Interactions.SlashCommand("report", alice, general.Id)
+    ///     .PostAsync(http, "/interactions", cancellationToken: ct);
+    /// Assert.True(result.Callback!.IsDeferred);
+    ///
+    /// // The module goes on after its response: wait for what it does.
+    /// result = await discord.Interactions.WaitForAsync(result.InteractionId, r =&gt; r.Response!.Content == "Done", ct);
+    /// </code>
+    /// </example>
+    /// <param name="client">The client that reaches the bot; the fake neither configures nor disposes it.</param>
+    /// <param name="requestUri">The URI of the interactions endpoint, relative to the base address of <paramref name="client"/> or absolute.</param>
+    /// <param name="options">What the signature headers carry, or <see langword="null"/> for a valid signature.</param>
+    /// <param name="cancellationToken">Abandons the request; pass the test's token, the fake has no timeout of its own.</param>
+    /// <returns>The outcome of the interaction once the response is settled, with <see cref="InteractionResult.EndpointStatusCode"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="client"/> or <paramref name="requestUri"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="requestUri"/> is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The signature of <paramref name="options"/> is not a defined value.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The request does not match the fake's state: nothing was created. Also thrown, once the interaction is created, when the endpoint
+    /// answered a validly signed request with a non-success status, or never answered while the bot waited on a token route.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The fake is disposed, or was disposed while waiting.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    /// <exception cref="Exception">
+    /// The request failed: the exception of <paramref name="client"/> is rethrown unchanged. <c>TestServer</c> also throws those the application
+    /// did not handle; one thrown right after the response is a race, seen here only when it comes before the response is read.
+    /// </exception>
+    public Task<InteractionResult> PostAsync(
+        HttpClient client,
+        [StringSyntax(StringSyntaxAttribute.Uri)] string requestUri,
+        HttpInteractionOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentException.ThrowIfNullOrEmpty(requestUri);
+        return Owner.PostAsync(this, client, requestUri, options, cancellationToken);
+    }
 
     /// <summary>
     /// Finds the channel the interaction would happen in, without creating or checking anything else: its guild decides the shard that must be

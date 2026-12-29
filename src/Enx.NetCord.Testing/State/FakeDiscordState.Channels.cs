@@ -249,8 +249,10 @@ internal sealed partial class FakeDiscordState
     /// custom emoji that is not of the guild, unless the kept tag already has it) then the reaction emoji, and last the overwrites,
     /// entry by entry (the target, then, for the bot, what the entry grants beyond the stored one, judged with the category the channel
     /// is in once written), then their number. The tags sent replace the list; the posts lose those removed. Of <c>flags</c>, only the
-    /// bits of a forum or media channel are written. The conversion applies first, keeping the slowmode, so the other fields are checked and applied against the new type; a field the type has no use for is ignored. A group DM takes only <c>name</c> (empty clears
-    /// it) and <c>icon</c> (<c>null</c> removes it; ADR 0014, § 4). A refused <c>type</c> of a channel that converts carries the values the channel may take in
+    /// bits of a forum or media channel are written. The conversion applies first, keeping the slowmode, so the other fields are checked
+    /// and applied against the new type; a field the type has no use for is ignored. A group DM takes only <c>name</c> (empty clears
+    /// it) and <c>icon</c> (<c>null</c> removes it; ADR 0014, § 4). A refused <c>type</c> of a channel that converts carries the values
+    /// the channel may take in
     /// <see cref="StateFailure.Choices"/> (its own type and the conversions the caller may make, ascending).
     /// </summary>
     /// <param name="caller">The caller; the bot is refused a channel of a guild it is not a member of.</param>

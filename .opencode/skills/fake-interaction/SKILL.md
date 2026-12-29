@@ -305,7 +305,19 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   `InteractionResult`. Tests : suspendre par un signal du test ; pour retenir un handler **sans** le suspendre (la barrière
   l'attend alors), le bloquer (`ManualResetEventSlim.Wait(Ct)`, `World.BlockUntilAFaultIsKept`) ; un client qui se ferme
   n'est plus attendu par la barrière, donc son exception est toujours tardive.
-- Livraison HTTP signée (Hosting, M5-02) : à implémenter ; `interactions.md`, « Voies de livraison ».
+- **Voie HTTP signée** : `await request.PostAsync(http, HttpBotTestSupport.EndpointUri, cancellationToken: Ct)` (`PingAsync` pour un
+  `PING`), contre un bot de `HttpBotTestSupport` (`Interactions/Http/`) : `StartModulesAsync`, `StartAsync` (un handler) ou
+  `StartHandwrittenAsync`. Détail : `hosting.md`, « Voie HTTP ». Pièges :
+  - `TestServer` ne termine pas le corps à `CompleteAsync` et n'interrompt pas `SendAsync` à l'annulation : ne jamais lire une
+    réponse jusqu'à la fin du flux ni attendre `SendAsync` sans `WaitAsync` ;
+  - NetCord avale l'exception d'un handler : l'endpoint rend 200 sans corps. Une assertion dans le handler ne fait rien échouer :
+    sortir la valeur par un `TaskCompletionSource` ;
+  - ce que le bot fait après sa réponse s'attend par `WaitForAsync`, sur ce que le test affirme : `Followups` est à jour avant
+    `Requests` ;
+  - un appel retenu s'attend par `HttpBotTestSupport.WaitForHeldAsync`, jamais par un délai ; `.WaitAsync(Guard, Ct)` borne ce
+    qu'une régression bloquerait ;
+  - une nouvelle route à jeton se lie par `WebhookRoutes.Bind`, qui la retient pendant une livraison ;
+  - deux fakes à l'ID d'application par défaut ont la même clé : en donner un autre pour tester une clé étrangère.
 
 ## 4. Harnais Services (`src/Enx.NetCord.Testing.Services/`)
 

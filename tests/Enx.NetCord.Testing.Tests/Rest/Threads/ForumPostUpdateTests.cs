@@ -94,6 +94,22 @@ public sealed class ForumPostUpdateTests
     }
 
     [Fact]
+    [Parity(CreateKey)]
+    [Parity("40067")]
+    public async Task RequireTag_InAForumWithoutAnyTag_Returns40067()
+    {
+        var writer = Permissions.ViewChannel | Permissions.ReadMessageHistory | Permissions.SendMessages;
+        await using var f = ThreadTestContext.CreatePlain(writer | Permissions.ManageChannels);
+        var forum = f.Guild.ForumChannel("support");
+        await f.Rest.ModifyGuildChannelAsync(forum.Id, o => o.Flags = ChannelFlags.RequireTag, cancellationToken: Ct);
+        var post = new ForumGuildThreadProperties("title", new ForumGuildThreadMessageProperties { Content = "body" });
+
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 40067, () =>
+            f.Rest.CreateForumGuildThreadAsync(forum.Id, post, cancellationToken: Ct)
+        );
+    }
+
+    [Fact]
     [Parity(PatchKey)]
     [Parity("30047")]
     public async Task ModifyChannel_PostPinned_OneByForum()
