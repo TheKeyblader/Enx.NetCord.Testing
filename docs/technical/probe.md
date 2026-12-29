@@ -1348,7 +1348,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-163 | aucun ; exige `Guilds:G1`, `Users:Operator` et `Users:Second`, membres de `$G1` (0.a, 0.b) | aucun connu. Si 1 ne rend aucune mention, `2.0` arrête la run : elle ne tranche rien (le drapeau `SUPPRESS_NOTIFICATIONS` n'a jamais été observé) |
 | UR-176 | 4.a sans `Channels:Media` (clé facultative) ; 5.e et 6.e (`NotAutomated`) ; 2, 3 et 6 si `$G5` a `NEWS` ou une fonctionnalité modifiable (0.a) ; 1.c à 1.f hors geste passé (2 gestes) ; 1.d à 1.f si `NEWS` part avec `COMMUNITY` ; exige `Guilds:G5` sans Community | aucun connu : 1, 2.a, 2.b, 3, 5 et 6 n'ont jamais été observées (attendus : ADR 0018, fake permissif pour 5, `features` ignoré pour 6) |
 | UR-192 | 4.k (`NotAutomated`) ; 3, 9.a et 10 si le bot ou `@everyone` a la permission (0.c à 0.e) ; 2, 7, 8, 4 et 6 hors geste passé (5 gestes) ; exige la préparation de « Permissions (MP-UR192) » | aucun connu : seul le 400 `50013` d'un lot de positions a été observé (UR-024). Les attendus sont les réponses du fake ; « the fake before M4-REST-05B » (7, 9.a) et « the fake before M4-REST-05C » (1, 5, 11.b, 11.c, 12.a, 12.b, 13) nomment les anciennes |
-| UR-193 | 3.0 ou 1.0 en `mismatch` : la suite (3.c, 1, 2) ne part pas ; 1.e si 1.c est passé ; 2.a à 2.f hors geste passé (4 gestes), 2.a à 2.d et 2.f si le rôle invité n'est pas sous celui du bot (1.b) ; exige `Users:Second` et `Users:OtherBot` (hors de `$G1`) | aucun connu, jamais observé ; en 2.a à 2.d et 2.f, l'attendu applique au rôle géré de `$OtherBot` la règle que le fake n'a que pour celui de son bot (ADR 0019, H5) |
+| UR-193 | 3.0 ou 1.0 en `mismatch` : la suite (3.c, 1, 2) ne part pas ; 1.e si 1.c est passé ; 2.a à 2.f hors geste passé (4 gestes), 2.a à 2.d et 2.f si le rôle invité n'est pas sous celui du bot (1.b) ; exige `Users:Second` et `Users:OtherBot` (hors de `$G1`) | aucun connu, jamais observé ; en 2.a à 2.d et 2.f, l'attendu applique au rôle géré de `$OtherBot` la règle que le fake n'a que pour celui de son bot (H5 de `rest-validation.md`) |
 | UR-194 | 1.b si 1.a n'a pas posé le timeout ou hors geste passé, 3 hors geste passé (2 gestes) ; 3 pour un bot administrateur ; 3.b si le témoin 3.0 n'est pas passé (pas de `SEND_MESSAGES`) ; 4 sans `Guilds:G6` | aucun connu, jamais observé ; 2 est en `mismatch` pour un bot non administrateur |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
@@ -1967,7 +1967,7 @@ Libellés communs (`Scenarios/ScenarioLabels.cs`) :
 
 | Aide | Libellé | Sens |
 | --- | --- | --- |
-| `FormerFake(label, task)` | `… (the fake before PAR-…)` | ancienne réponse du fake, que l'observation a fait changer |
+| `FormerFake(label, task)` | `… (the fake before PAR-…)` | ancienne réponse du fake, qu'une observation ou une ADR a fait changer |
 | `FormerHypothesis(label, date)` | `… (the hypothesis before the run of AAAA-MM-JJ)` | ce que le point supposait d'une route que le fake ne faisait pas encore, avant l'observation |
 | `CurrentFakeUntil(label, task)` | `… (current fake, before PAR-…)` | réponse actuelle du fake, l'attendu principal étant une observation qu'il ne suit pas encore |
 
