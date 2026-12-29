@@ -5,7 +5,7 @@
 - **Auteur** : agent `architect`
 - **Tâches liées** : M1-ADR-04, M1-02, M1-04, M2-ADR-07, M3-ADR-09, M5-ADR-10 ; amendements : M1-ADR-04B,
   M1-ADR-04D, M1-ADR-04E, M1-REST-05C, M1-ADR-04F, M2-05C, M2-07C, M1-ADR-04G, M1-ADR-04K, M2-13C, M1-ADR-04M,
-  M3-ADR-VOICE, M3-ADR-PRESENCE, M1-ADR-04P, M1-ADR-04Q, M1-SEED-DM-01
+  M3-ADR-VOICE, M3-ADR-PRESENCE, M1-ADR-04P, M1-ADR-04Q, M1-SEED-DM-01, M4-ADR-04H
 - **Amendements** :
   - [04B — Adhésion du bot aux guildes seedées](#amendement-04b--adhésion-du-bot-aux-guildes-seedées)
     (**Accepté**, 2026-11-28)
@@ -32,6 +32,7 @@
   - [04P — Permissions d'un rôle par le seed](#amendement-04p--permissions-dun-rôle-par-le-seed) (**Proposé**, 2026-12-28)
   - [04Q — Stickers d'un message seedé](#amendement-04q--stickers-dun-message-seedé) (**Proposé**, 2026-12-28)
   - [04S — Utilisateur qui refuse les DM du bot](#amendement-04s--utilisateur-qui-refuse-les-dm-du-bot) (**Proposé**, 2026-12-29)
+  - [04H — Invitations par le seed](#amendement-04h--invitations-par-le-seed) (**Proposé**, 2026-12-29)
 
 ## Contexte
 
@@ -1735,3 +1736,107 @@ async Task SendMessage_ToAUserWhoRefusesDirectMessages_Returns50007()
   observés. Consignes : [`state.md`](../technical/state.md), « DM refusés par un utilisateur — à implémenter (M1-06K) », et
   [`rest-validation.md`](../technical/rest-validation.md), « Permissions des messages ». Tâche : M1-06K (rest-implementer).
   Points utilisateur à attribuer : forme de l'API ; test manuel du lieu, du statut et de l'ordre du refus.
+
+---
+
+## Amendement 04H — Invitations par le seed
+
+- **Statut** : Proposé
+- **Date** : 2026-12-29
+- **Tâche** : M4-ADR-04H, agent `architect` (lettre réservée depuis 04I ; implémentation : M4-REST-03D)
+
+### Contexte
+
+M4-REST-03, 03C et M3-03F ont livré les invitations : routes, permissions, `INVITE_CREATE` et `INVITE_DELETE`. Mais l'inviteur
+est toujours le bot et `uses` reste à 0 : aucune route ne laisse un bot accepter une invitation. Or un bot s'en sert surtout pour
+savoir **par laquelle** un membre est entré (il compare `uses` à chaque `GUILD_MEMBER_ADD`) et pour suivre celles que d'autres
+créent et révoquent. Sources : `resources/invite.mdx` (« Invite Metadata »), `events/gateway-events.mdx` (« Invites » : `uses`
+d'`INVITE_CREATE` « always will be 0 »), `discord-api-docs` @ `391bea74` ; rien sur une invitation épuisée.
+
+### Options
+
+Création : **A** `guild.Invite(channelId, …)` ; **B** sur les poignées de salon, comme tout ce qui appartient à un salon.
+Utilisations : **U1** un compteur donné à la création ; **U2** un geste `SetInviteUses`, un compteur qui bouge sans que personne
+n'entre ; **U3** une adhésion **par** cette invitation, `SeededMemberOptions.InviteCode` ; **U4** une méthode `guild.Join(code, …)`,
+seconde voie de création d'un membre (rejetée par 04M). Révocation par un tiers : **R1** rien ; **R2** `guild.DeleteInvite(code)`.
+
+### Décision
+
+**B, U1 avec U3, et R2.**
+
+- **`channel.Invite(inviterId, options)`** crée une invitation vers un salon texte, d'annonces, vocal, stage, forum ou media et
+  rend son **code**, que NetCord prend tel quel. Toujours une invitation nouvelle (réutiliser une invitation semblable est le
+  fait de la route), au code tiré du générateur d'IDs comme par la route, jamais choisi par le test. L'inviteur est un
+  utilisateur du fake, le bot compris ; il n'a pas à être membre, il a pu partir.
+- **`SeededInviteOptions`** : `MaxAge` (défaut de la route, 24 heures ; `TimeSpan.Zero`, jamais), `MaxUses` (0, illimité),
+  `Uses`, `Temporary` (rendu, sans effet : le fake n'expulse personne) et `CreatedAt` (défaut : l'horloge). Bornes de la route.
+  Refusées : une invitation née épuisée (`Uses` atteint un `MaxUses` non nul) ou déjà échue à l'horloge du fake.
+- **Entrer par une invitation** : `SeededMemberOptions.InviteCode`, sur les deux `guild.Member`. Dans le commit de l'adhésion,
+  `uses` augmente de un. L'invitation doit être vivante et de cette guilde, sinon rien n'est créé. Le bot n'entre pas ainsi.
+  `GUILD_MEMBER_ADD` ne dit pas l'invitation, comme chez Discord : le bot la retrouve en relisant les listes.
+- **Épuisement** : l'utilisation qui atteint `max_uses` supprime l'invitation dans le même commit, avec `INVITE_DELETE`, **avant**
+  `GUILD_MEMBER_ADD` (hypothèses : l'event et son rang ne sont rapportés que par des tiers). **Expiration** : la règle de l'état,
+  inchangée (invitation oubliée à l'échéance, sans event) ; le test avance l'horloge.
+- **`guild.DeleteInvite(code)`** : la révocation par un modérateur, opération de la route ; `INVITE_DELETE`.
+- **`INVITE_CREATE`** porte l'invitation telle qu'elle est seedée, `uses` compris : une invitation déjà utilisée se seede avant
+  la connexion du bot. Les conditions de permission des deux events (ADR 0019, § 7) ne changent pas.
+- **Règles communes**, celles de 04F : ni permission ni hiérarchie, refus d'état en `InvalidOperationException` sans rien écrire,
+  rien dans `Recorded.Requests`, guilde sans le bot acceptée.
+- **Hors du seed et rejeté** : cible d'une invitation vocale (stream, application), `role_ids` et utilisateurs ciblés
+  (M4-REST-03B), invitation sans inviteur, lien personnalisé, expulsion d'un membre temporaire ; A, U2, U4, R1.
+
+### API publique proposée
+
+```csharp
+// SeededTextChannel (text, announcement), SeededVoiceChannel (voice, stage), SeededForumChannel (forum, media)
+/// <summary>Creates an invite to this channel, as a member allowed to would, and returns its code.</summary>
+/// <remarks>Always a new invite. The Gateway sends INVITE_CREATE with the invite as seeded; no REST request is recorded.</remarks>
+/// <exception cref="ArgumentOutOfRangeException">A setting is outside the bounds of the route.</exception>
+/// <exception cref="ArgumentException">The invite would be born used up.</exception>
+/// <exception cref="InvalidOperationException">The channel or the inviter does not exist, or the invite would already be expired.</exception>
+public string Invite(ulong inviterId, SeededInviteOptions? options = null);
+/// <summary>Optional settings of a seeded invite; <see langword="null"/> means the defaults of the route: 24 hours, unlimited uses.</summary>
+public sealed class SeededInviteOptions
+{
+    public TimeSpan? MaxAge { get; init; }            // whole seconds; null for 24 hours, TimeSpan.Zero for an invite that never expires
+    public int MaxUses { get; init; }                 // 0 for unlimited, 100 at most
+    public int Uses { get; init; }                    // how many times it was used already; below a nonzero MaxUses
+    public bool Temporary { get; init; }              // temporary membership: returned as it is, never enforced
+    public DateTimeOffset? CreatedAt { get; init; }   // null for the fake's clock; the lifetime counts from it
+}
+// SeededMemberOptions — the invite the member joins through: a live invite of the guild, which counts one more use; its last use deletes it
+public string? InviteCode { get; init; }
+// SeededGuild
+/// <summary>Deletes an invite of this guild, as a moderator would; the Gateway sends INVITE_DELETE.</summary>
+/// <exception cref="InvalidOperationException">No live invite of this guild has this code. Nothing is written.</exception>
+public void DeleteInvite(string code);
+```
+
+```csharp
+async Task MemberJoins_ThroughAnInvite_TheBotFindsWhichOneWasUsed()
+{
+    await using var discord = FakeDiscord.Create();
+    var guild = discord.Seed.Guild("Test");
+    var (general, alice) = (guild.TextChannel("general"), guild.Member("alice"));
+    var lasting = general.Invite(alice, new() { MaxAge = TimeSpan.Zero, Uses = 41 });   // used 41 times before the test
+    var single = general.Invite(alice, new() { MaxUses = 1 });
+    using var client = await ConnectAsync(discord);                // test helper: Guilds | GuildUsers | GuildInvites, StartAsync, WaitForReadyAsync
+    var deleted = new List<string>();
+    client.InviteDelete += invite => { deleted.Add(invite.InviteCode); return default; };
+    guild.Member("bob", options: new() { InviteCode = lasting });
+    guild.Member("carol", options: new() { InviteCode = single }); // its last use deletes it
+    await discord.Gateway.FlushAsync();
+    var uses = (await client.Rest.GetGuildInvitesAsync(guild.Id)).ToDictionary(invite => invite.Code, invite => invite.Uses);
+    Assert.Equal(42, uses[lasting]);                               // bob came through it: one more use
+    Assert.False(uses.ContainsKey(single));
+    Assert.Equal([single], deleted);
+}
+```
+
+### Conséquences
+
+- Un type public, une méthode sur trois poignées, une propriété de `SeededMemberOptions`, une méthode de `SeededGuild`. Aucun
+  fait nouveau ; `uses` cesse d'être toujours nul dans l'état. Parité : notes des routes d'invitations (`uses` réel dans les
+  listes), d'`INVITE_CREATE`, d'`INVITE_DELETE` et de `GUILD_MEMBER_ADD` ; aucune ligne promue ni exclue. Consignes :
+  [`state.md`](../technical/state.md), « Invitations par le seed — à implémenter (M4-REST-03D) ». Tâche : M4-REST-03D
+  (rest-implementer). Points utilisateur à attribuer : forme de l'API ; test manuel de l'épuisement (event, rang).

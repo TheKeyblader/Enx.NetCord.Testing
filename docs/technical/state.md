@@ -3443,6 +3443,94 @@ non jugés). À reprendre dans la même tâche : la ligne `DiscordSeed.SetAccept
 | édition, suppression, réaction, pin et saisie non refusés ; écritures par jeton d'interaction non refusées | hypothèse | à attribuer |
 | `50278` jamais produit ; group DM non concerné | décision (aucune source sur leur emploi) | à attribuer |
 
+### Invitations par le seed — à implémenter (M4-REST-03D)
+
+Décision : [amendement 04H de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04h--invitations-par-le-seed)
+(statut « Proposé »). Rien n'est livré ; l'état des invitations tel qu'il est : « Invitations », plus haut.
+
+**Surface publique** :
+
+```csharp
+// Seed/SeededInviteOptions.cs
+public sealed class SeededInviteOptions { MaxAge; MaxUses; Uses; Temporary; CreatedAt; }   // five init-only properties
+
+// SeededTextChannel, SeededVoiceChannel, SeededForumChannel
+public string Invite(ulong inviterId, SeededInviteOptions? options = null);
+// SeededMemberOptions
+public string? InviteCode { get; init; }
+// SeededGuild
+public void DeleteInvite(string code);
+```
+
+`SeededCategory`, `SeededThread` et `SeededDMChannel` n'ont pas la méthode : la route n'y crée pas d'invitation.
+
+**`SeedGuard.CreateInvite(fake, channelId, inviterId, options)`**, arguments avant l'état (un seul refus rendu, `paramName`
+`options`) :
+
+| Étape | Refus | Message |
+| --- | --- | --- |
+| `MaxAge` négatif, non entier en secondes ou au-delà de `FakeDiscordState.MaxInviteMaxAge` | `ArgumentOutOfRangeException` | « An invite lasts a whole number of seconds, from 0 (it never expires) to 5184000. » |
+| `MaxUses` hors de 0 à `MaxInviteMaxUses` | `ArgumentOutOfRangeException` | « An invite is limited to 100 uses at most; 0 means unlimited. » |
+| `Uses` négatif | `ArgumentOutOfRangeException` | « An invite cannot have been used a negative number of times. » |
+| `MaxUses > 0` et `Uses >= MaxUses` | `ArgumentException` | « An invite used {uses} times out of {maxUses} no longer exists: seed fewer uses, then let a member join through it. » |
+
+Puis `fake.ThrowIfDisposed()` et `CreateChannelInvite(StateCaller.Fixture, …)`. `MaxAge` nul vaut `DefaultInviteMaxAge`.
+
+**État** (`State/Invites.cs`, `FakeDiscordState.Invites.cs`) :
+
+- `CreateInviteInput` gagne `Uses = 0` et `CreatedAt = null` (rangé en UTC ; nul = l'horloge). Le seed passe `Unique: true` :
+  jamais de réutilisation. `IsSimilarInvite` ne change pas : un `POST` du bot sans `unique` peut donc rendre une invitation
+  seedée **du bot**, de mêmes réglages et encore utilisable.
+- `CreateChannelInvite` : l'inviteur inconnu ⇒ `UnknownUser`, pour tout appelant, après le salon et avant la cible (par REST
+  c'est toujours le bot : inatteignable). Une invitation déjà échue (`IsExpiredAt(now)` avec le `CreatedAt` donné) ⇒
+  `StateFailureKind.InviteAlreadyExpired`, propre au seed, sans fabrique `DiscordError`, avant toute allocation ; message du
+  seed : « An invite created at {createdAt:O} that lasts {maxAge} seconds is already expired at the clock of this fake. ».
+  Le code vient de `NextInviteCode(now)` : **un ID du générateur est consommé**, comme par la route. `Fixture` saute les
+  permissions ; les refus de type de `ResolveInvitableChannel` restent pour tout appelant.
+- **Adhésion par une invitation** : `AddMemberInput` et l'entrée de `CreateUserAndMember` gagnent `InviteCode`. Contrôle commun,
+  sous le verrou, **après** les refus existants (accès, `UnknownUser`, `UserBanned`, `MemberAlreadyExists`, rôles, administrateur
+  en timeout) et avant toute écriture ou allocation : `PurgeExpiredInvitesUnderLock(now)`, puis invitation absente ou d'une
+  autre guilde ⇒ `UnknownInvite`. Écriture, dans le commit de l'adhésion : `Uses + 1` ; si `MaxUses > 0` et `Uses == MaxUses`,
+  l'invitation sort de `_invites`. Faits, dans l'ordre : `UserCreated` (utilisateur nouveau), `InviteDeleted` (épuisement
+  seulement, avec le `Uses` final), `MemberAdded`. Aucune route ne passe `InviteCode`.
+- **`DeleteInvite`** reçoit la guilde attendue du seed (`expectedGuildId`, nul par REST) : invitation d'une autre guilde ⇒
+  `UnknownInvite`. `Fixture` passe l'accès et la permission.
+- `InviteEntity.Uses` n'est plus « toujours 0 » : commentaires de `Invites.cs` et paragraphe « Invitations » à reprendre.
+
+**Seed, côté membre et révocation** :
+
+| Cas | Type | Message |
+| --- | --- | --- |
+| `InviteCode` vide | `ArgumentException`, `options` | « An invite code is not empty: leave InviteCode null for a member who joins without an invite. » |
+| `InviteCode` donné pour le bot (`Member(discord.ApplicationId, options)`) | `ArgumentException`, `options` | « The bot does not join a guild through an invite: leave InviteCode null. » |
+| `UnknownInvite` à l'adhésion ou à `DeleteInvite` | `InvalidOperationException` | « Invite '{code}' is not a live invite of guild {guildId}: it does not exist, belongs to another guild, has expired or was used up. » |
+| `DeleteInvite(null)` | `ArgumentNullException` | — |
+
+Un refus à l'adhésion ne crée ni utilisateur ni membre et ne consomme aucun ID.
+
+**Lectures et Gateway** : `uses` réel dans `GET /channels/{channel_id}/invites` et `GET /guilds/{guild_id}/invites` (masqué
+sans `MANAGE_GUILD`, comme aujourd'hui) ; `approximate_member_count` suit l'adhésion. Aucun code Gateway :
+`InviteDispatches.CreateOf` écrit déjà `invite.Uses`, et `InviteDeleted` passe par la règle de permission existante (« Ce que la
+Gateway dit au bot »). La note « `uses` (0) » de [`gateway.md`](gateway.md), « Invitations », est à reprendre.
+
+**Tests attendus** : `Facade/SeedInviteTests` (chaque réglage relu par un vrai `RestClient`, les six types de salon, bornes,
+invitation née épuisée ou échue, inviteur inconnu, inviteur non membre, invitation du bot réutilisée par son `POST`, un ID
+consommé, rien au journal, guilde sans le bot), `Facade/SeedInviteJoinTests` (`uses` + 1 par les deux `Member`, dernière
+utilisation, invitation inconnue, d'une autre guilde, échue après avance de l'horloge : rien de créé ; bot refusé ; banni refusé
+d'abord), `Facade/SeedInviteGatewayTests` (vrai `GatewayClient` : `INVITE_CREATE` aux valeurs seedées, `INVITE_DELETE` avant
+`GUILD_MEMBER_ADD` à l'épuisement, `DeleteInvite`, rien sans `MANAGE_CHANNELS`), `State/InviteStateTests`. Parité : notes des
+trois routes d'invitations de `rest.md` et d'`INVITE_CREATE`, `INVITE_DELETE`, `GUILD_MEMBER_ADD` de `gateway.md`, sans changer
+leur statut.
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| forme de l'API (poignées de salon, code rendu, `InviteCode` d'un membre, `DeleteInvite` sur la guilde) | décision à valider | à attribuer |
+| la dernière utilisation supprime l'invitation et envoie `INVITE_DELETE` | hypothèse (rapports de tiers, docs muettes) | à attribuer |
+| `INVITE_DELETE` avant `GUILD_MEMBER_ADD` | hypothèse | à attribuer |
+| `INVITE_CREATE` d'une invitation seedée déjà utilisée porte son `uses` (Discord : « always will be 0 ») | décision | à attribuer |
+| bornes de la route appliquées au seed, dont `max_age` ≤ 5184000 | hypothèse héritée de la route | UR-088 |
+| `temporary` rendu, jamais appliqué | décision (aucune connexion d'utilisateur n'est modélisée) | — |
+
 ## Permissions
 
 Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). **Livré** : le calcul, le rôle géré du bot
@@ -3908,6 +3996,7 @@ Aucun ne change une décision.
 | --- | --- |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M1-06K | amendement 04S de l'ADR 0004 : `Seed.SetAcceptsDirectMessages`, 403 `50007` à l'envoi dans le DM (« DM refusés par un utilisateur ») |
+| M4-REST-03D | amendement 04H de l'ADR 0004 : `Invite` sur les poignées de salon, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite` (« Invitations par le seed ») |
 | M4-REST-01D à 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01C livrés) : 01D forums (tags, posts, `PINNED`) ; 01F webhooks et interactions ; 01G (01E livré) : [`gateway.md`](gateway.md) |
 
 ## Tests
