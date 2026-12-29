@@ -115,7 +115,8 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
     {
         ["GUILD_CREATE"] = [("members", ["user", "id"]), ("presences", ["user", "id"]), ("voice_states", ["user_id"])],
         ["GUILD_MEMBERS_CHUNK"] = [("members", ["user", "id"]), ("presences", ["user", "id"])],
-        ["THREAD_MEMBERS_UPDATE"] = [("added_members", ["user_id"])],
+        // removed_member_ids is a list of bare IDs: the element is the account itself (empty path).
+        ["THREAD_MEMBERS_UPDATE"] = [("added_members", ["user_id"]), ("removed_member_ids", [])],
     };
 
     private readonly HashSet<string> _guilds = new(configuration.WhitelistedGuilds, StringComparer.Ordinal);

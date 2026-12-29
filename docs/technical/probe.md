@@ -1089,7 +1089,7 @@ dispatch de ses guildes, donc aussi ce qui parle d'un autre membre. `Screen` l'�
 | `VOICE_STATE_UPDATE`, `VOICE_CHANNEL_EFFECT_SEND` | `user_id` | idem |
 | `GUILD_CREATE` | `members[].user.id`, `presences[].user.id`, `voice_states[].user_id` | l'élément |
 | `GUILD_MEMBERS_CHUNK` | `members[].user.id`, `presences[].user.id` | l'élément |
-| `THREAD_MEMBERS_UPDATE` | `added_members[].user_id` (porte `member` et `presence`) | l'élément |
+| `THREAD_MEMBERS_UPDATE` | `added_members[].user_id` (porte `member` et `presence`), `removed_member_ids[]` (ID nus) | l'élément |
 
 - Un élément n'est gardé que si l'ID est une **chaîne** connue à ce chemin **et** que tout autre
   compte qu'il nomme est connu. Forme inattendue (liste qui n'en est pas une, élément sans ID,
