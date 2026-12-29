@@ -1401,8 +1401,8 @@ reçu), pas qu'elles sont sans effet : les dispatchs sautés avant l'op 11 sont 
 journal). 4.f ne répond à UR-136 que pour un `IDENTIFY` sans op 9 préalable.
 
 **Dépendances.** 4.g, 4.h, 4.m et 4.l dépendent de la session que 4.f ouvre : si A ne l'obtient
-pas, elles sont `inconclusive`. D'autres dépendances ne sont pas tenues par l'outil (`Needs` ne
-vaut que pour les étapes REST, `Precondition` arrêterait tout le reste du scénario) ; l'analyse
+pas, elles sont `inconclusive`. D'autres dépendances ne sont pas tenues par l'outil (`Needs` tient à
+une valeur capturée, pas à un verdict ; `Precondition` arrêterait tout le reste du scénario) ; l'analyse
 écarte, quel que soit leur verdict : 4.j si 4.b n'est pas `match`, 4.h et 4.m si 4.g ne l'est pas,
 4.l si 4.i ne l'est pas. Si 4.h reçoit « late INVALID_SESSION », écarter aussi 4.m, sur la même
 connexion. 7.d reprend la session de 7.c :
@@ -2018,18 +2018,6 @@ geste si elle n'est pas capturée. `InstructionTests` refuse toute autre `Ref` d
 catalogue. Le rappel « that was in another channel » de `HumanStepRunner` nomme le salon attendu
 quand l'utilisateur le connaît (`RunState.KnownName` : nom d'une ressource de `setup` ou alias de la
 configuration), et dit sinon « where the instruction says », sans étiquette ni ID.
-
-Un journal dont le `plan_hash` n'est pas celui du tableau date d'avant ces consignes : `report` le
-résume (il ne lit que le journal) et ses numéros d'étapes valent toujours pour `--steps`, requêtes et
-attendus étant les mêmes. Seule l'analyse signale l'écart.
-
-| Point | `plan_hash` |
-| --- | --- |
-| UR-194 | `023571c5` |
-| UR-209 | `051d0516` |
-| UR-210 | `e2ba4446` |
-| UR-212 | `785f0a64` |
-| UR-213 | `effb91e8` |
 
 **Au journal.** UR-208 3.r juge `owner_id` contre l'ID du webhook sur la réponse reçue, mais le
 journal l'écrit `third-party#n` (un webhook n'est pas un compte connu) : l'analyse lit le verdict
