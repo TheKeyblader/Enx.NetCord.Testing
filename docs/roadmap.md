@@ -41,7 +41,6 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [~] (gateway-implementer, lot M5-01C) M5-01D — Fin de M5-01C : `GatewayClientFactory` passe par `RestClientFactory.CreateConfiguration` ; `gateway.md`, `rest-pipeline.md` — gateway-implementer — M5-01C
 - [~] (rest-implementer, lot M5-01C ; livré, fin en M5-01D) M5-01C — Déplacer `GatewayClientFactory.CreateRestConfiguration` vers `Rest/` (reste de M5-01B) — rest-implementer — M5-01B
 - [ ] M4-REST-01I — Édition d'un message : allouer les ID de médias avant toute écriture (un générateur qui échoue laisse le message à moitié modifié ; défaut antérieur à 01F) — interactions-implementer — M4-REST-01F
-- [~] (architect, lot M5-DOC-01 ; APPROVE, corrections en cours) DOC-ARCH-01 — `architecture.md` : fils livrés (01B à 01G, `THREAD_LIST_SYNC`, webhooks et interactions dans un fil) ; ligne `hosting.md` de `docs/technical/README.md` — architect — M4-REST-01F
 - [~] (rest-implementer, lot M5-01C) M4-REST-01G-A — `PermissionNote` (`Assertions/GatewayFrameAssertionMessage.cs`) : `THREAD_CREATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE` : « The bot may not see the thread: it needs to see its parent channel and, for a private thread, to be in it or have MANAGE_THREADS. » ; `assertions.md` — rest-implementer — M4-REST-01G
 - [ ] MP-ADR-15H — (facultatif, à décider avec l'utilisateur) Amendement de l'ADR 0015 : la sonde pourrait ajouter et retirer `$Second` dans un fil créé par la run ; automatiserait UR-205 2 et 3 et une partie d'UR-221 — architect — MP-THREAD-01
 - [~] (docs-writer) DOC-THREAD-01 — Recette « fils et forums » des guides — docs-writer — M4-REST-01D
@@ -81,7 +80,6 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 
 ## M5 — Hosting
 
-- [~] (architect, lot M5-DOC-01 ; APPROVE, corrections en cours) M5-DOC-01 — (joindre : ADR 0010, encore proposée, § 3 et « Limites assumées » : le blocage d'un endpoint qui attend une route à jeton ne vaut que si son corps n'est pas entier, relecture M5-02 ; `interactions.md` et `hosting.md` dans l'index technique) `docs/architecture.md` et `docs/technical/README.md` : lots M5 (M5-02A et suivants) et fils (M4-REST-01B et suivants) livrés ; un seul lot, après M5-02 — architect — M5-02
 - [ ] M5-04 — (demande `dotnet publish` et le lancement du binaire, hors de la liste blanche du shell : accord de l’utilisateur ou job de CI) Publier un petit host en Native AOT et l'exécuter, pour prouver ce que les analyseurs ne montrent pas — test-engineer — M5-01
 - [ ] PAR-INT-HTTP-03 — Contrôler les fichiers d'un `FileUpload` soumis contre `file_types` (`interaction:5`) — interactions-implementer — M2-05
 - [~] (architect, lot M5-ERGO-01) M5-ERGO-01 — Lire la réponse du bot à une commande texte sur un host réel sans passer par le JSON brut de `Recorded` (amendement, puis implémentation ; rejoint M3-ADR-12D) — architect — M5-03

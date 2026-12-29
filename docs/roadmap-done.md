@@ -311,6 +311,7 @@ Implémentation :
 - [x] M4-REST-01H — Fait (merge M4-REST-01F, commit `1d6e4757` ; APPROVE) — Commande lancée dans un fil privé par un non-membre qui ne le voit pas : refuser — interactions-implementer — M4-REST-01B
 - [x] PAR-THREAD-01 — Fait (merge PAR-THREAD-01, commits `6919ea19`, `2639588e` ; APPROVE, MINOR traités) — Matrices après M4-T-02 et M4-T-01D : citer `ForumThreadsConformanceTests`, `ThreadObjectConformanceTests` et l'exception `CreatedThreadResponse.message` dans `rest.md` (routes de fils, membres, listes, forum), `ThreadEventsConformanceTests` dans `gateway.md` (`THREAD_*`, `GUILD_CREATE`) — parity-auditor — M4-T-02, M4-REST-01F, M4-REST-01G
 - [x] PAR-THREAD-02 — Fait (merge PAR-THREAD-01, commits `6919ea19`, `2639588e` ; APPROVE ; d’abord nommée PAR-REST-13, ID déjà pris) — Lignes ➖ de `…/users/@me/threads/archived/private` et `…/threads/search` ; `GetJoinedPrivateArchivedGuildThreadsAsync` de NetCord appelle `…/threads/archived/private` avec un `before` en Snowflake (écart à noter) — parity-auditor — M4-ADR-20
+- [x] DOC-ARCH-01 — Fait (merge M5-DOC-01, commits `27677b5e`, `88a823a3`, `309b56ae` ; APPROVE, MINOR traités) — `architecture.md` : fils livrés (01B à 01G, `THREAD_LIST_SYNC`, webhooks et interactions dans un fil) ; ligne `hosting.md` de `docs/technical/README.md` — architect — M4-REST-01F
 
 ## M5 — Hosting
 
@@ -326,6 +327,7 @@ Implémentation :
 - [x] M5-03 — Fait (merge M5-03, commits `683a8448`, `84ba93b7`, `e8accf1f` ; APPROVE, MINOR traités ; `hosting.md` et `services.md` avec M4-REST-01F ; UR-227) — (joindre si M5-02 ne l'a pas fait : ligne PAR-SEAM-05 du tableau « Lots » de `hosting.md` à retirer) Sample : host complet testé (gateway + HTTP) ; faire tourner `samples/SampleBot.Tests` sur le host réel du bot (`Program.cs`), pour ne plus enregistrer les modules deux fois (`SampleBotHarness`, relecture M2-T-01) — test-engineer — M5-02
 - [x] M5-02B — Fait (merge M4-REST-01G, commit `9c65f4f1` ; APPROVE) — `gateway.md`, « Barrières » : une requête à une route à jeton retenue pendant une livraison HTTP n'est pas vue par `FlushAsync`, qui n'en dépend pas (`hosting.md`, « Livraison en cours ») — gateway-implementer, à joindre à M4-REST-01G — M5-02
 - [x] PAR-INT-HTTP-02 — Fait (merge M4-REST-01F, commit `1d6e4757` ; APPROVE) — Remplacer `[Parity("field:member")]` (`ComputedPermissionsTests`), sans ligne, par `field:guild-context` ; tableau « Parité » de `hosting.md` : `harness:direct-http-transport` ✅ — interactions-implementer — PAR-INT-HTTP
+- [x] M5-DOC-01 — Fait (merge M5-DOC-01, commits `27677b5e`, `88a823a3`, `309b56ae` ; APPROVE, MINOR traités) — (joindre : ADR 0010, encore proposée, § 3 et « Limites assumées » : le blocage d'un endpoint qui attend une route à jeton ne vaut que si son corps n'est pas entier, relecture M5-02 ; `interactions.md` et `hosting.md` dans l'index technique) `docs/architecture.md` et `docs/technical/README.md` : lots M5 (M5-02A et suivants) et fils (M4-REST-01B et suivants) livrés ; un seul lot, après M5-02 — architect — M5-02
 
 ## M6 — Qualité, docs, release
 
