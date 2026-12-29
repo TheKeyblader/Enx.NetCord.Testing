@@ -62,7 +62,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] MP-POLL-01 — Scénarios de sonde d'UR-233 (P1 à P23) et d'UR-104 — discord-prober — M4-ADR-21
 - [ ] PAR-ERR-POLL — `errors.md` : `520001`, `520003`, `520006` ; ➖ justifiés de `520000`, `520002`, `520004` — parity-auditor — M4-ADR-21
 - [ ] M4-T-06 — Conformité de l'objet sondage et du message de type 46 — test-engineer — M4-REST-06A
-- [ ] DOC-HOST-02 — `hosting.md` : renommer « Lot préparatoire (M5-00) » ; à joindre au prochain lot qui touche ce fichier — interactions-implementer — M5-DOC-01
+- [~] (interactions-implementer, lot PAR-INT-HTTP-03) DOC-HOST-02 — `hosting.md` : renommer « Lot préparatoire (M5-00) » ; à joindre au prochain lot qui touche ce fichier — interactions-implementer — M5-DOC-01
 - [ ] DOC-POLL-01 — Recette « sondages » des guides — docs-writer — M4-REST-06B
 - [ ] M4-REST-07 — Scheduled events, stage instances, auto-moderation rules — rest-implementer — M1-REST-06
 - [ ] M4-REST-08 — Audit log (entrées générées par les mutations, `X-Audit-Log-Reason`) — rest-implementer — M1-REST-06
