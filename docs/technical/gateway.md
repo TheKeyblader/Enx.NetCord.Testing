@@ -42,7 +42,7 @@
 | `GatewayCloseCodes`, `DiscordGatewayCloseCode` | fichiers du même nom | libellés, destin de la session, reconnexion de NetCord ; énumération publique |
 | `GatewayIntentRules` | `GatewayIntentRules.cs` | bits documentés et privilégiés |
 | `EventIntents` | `EventIntents.cs` | intents requis par event, selon que le dispatch a une guilde et qu'il concerne le bot lui-même (`RequiredFor(nom, inGuild, concernsCurrentUser)`, `Allows(dispatch, intents)`) ; toute la liste des docs, events non encore produits compris |
-| `GatewayClientFactory` | `GatewayClientFactory.cs` | configurations de client Gateway, shardé ou non, et REST (« Fabriques ») |
+| `GatewayClientFactory` | `GatewayClientFactory.cs` | configurations de client Gateway, shardé ou non ; leur partie REST vient de `RestClientFactory` (« Fabriques ») |
 | `GatewayFlow`, `GatewayFlowMark` | `GatewayFlow.cs` | la frame que traite le flot d'exécution courant (`AsyncLocal`) : connexion, numéro de session, interaction (« Marque de flot ») |
 | `FakeGatewayLogger` | `FakeGatewayLogger.cs` | journal d'un client ou d'un shard : transmet tout à celui de l'appelant, garde l'exception d'un handler avec son interaction (« Journal du client ») |
 | `GatewayRoutes` | `../Rest/Routes/Gateway/GatewayRoutes.cs` | `GET /gateway`, `GET /gateway/bot` (« Sharding ») ; DTO dans `../Serialization/GatewayResponses.cs` |
@@ -1238,9 +1238,10 @@ projection des entrées nouvelles (`SnapshotFrom(_projectedFrames.Count)`) et co
 
 ## Fabriques
 
-`GatewayClientFactory` est la seule source des règles de branchement : elle construit une configuration neuve par
-client, REST compris ; celle de l'appelant n'est pas modifiée. `FakeDiscord` publie ces configurations (« API de
-branchement », plus bas) et ses propres fabriques les emploient : `CreateGatewayClient(c)` est
+`GatewayClientFactory` est la seule source des règles de branchement d'un client Gateway, `RestClientFactory`
+([`rest-pipeline.md`](rest-pipeline.md)) celle de la configuration REST, celle d'un client Gateway comprise. Chacune
+construit une configuration neuve par client ; celle de l'appelant n'est pas modifiée. `FakeDiscord` publie ces
+configurations (« API de branchement », plus bas) et ses propres fabriques les emploient : `CreateGatewayClient(c)` est
 `new GatewayClient(Token, CreateGatewayClientConfiguration(c))`, de même pour `CreateShardedGatewayClient` et
 `CreateRestClient`.
 
@@ -1274,7 +1275,7 @@ le fake ne construit pas lui-même (host, test). Le package Hosting n'a pas d'au
 | --- | --- |
 | `Token` (`IEntityToken`) | l'instance de `BotToken` que portent tous les clients du fake ; lisible après la fermeture |
 | `PublicKey` | `SigningKey.PublicKey` : `SigningKey` (interne) est l'unique `InteractionSigningKey.ForApplication(ApplicationId)` du fake, calculée à sa première utilisation ; lisible après la fermeture |
-| `CreateRestClientConfiguration(c)` | `GatewayClientFactory.CreateRestConfiguration` : transport du fake, `Version`, `DefaultRequestProperties` et `Logger` de l'appelant |
+| `CreateRestClientConfiguration(c)` | `RestClientFactory.CreateConfiguration`, sans journal de repli : transport du fake, `Version`, `DefaultRequestProperties` et `Logger` de l'appelant |
 | `CreateGatewayClientConfiguration(c)` | `GatewayClientFactory.CreateConfiguration` |
 | `CreateShardedGatewayClientConfiguration(c)` | `GatewayClientFactory.CreateShardedConfiguration` ; un nombre de shards invalide n'est refusé que par le constructeur du client |
 
@@ -1314,7 +1315,8 @@ où le fake peut la voir. `FakeGatewayLogger(inner, context, provider)`, un par 
   déclenche par `client.CloseAsync()` est donc retenue ; celle d'un handler né d'une autre frame ne l'est pas.
 - **`IsEnabled`** : celui du journal de l'appelant, `false` sans lui (NetCord ne le consulte pas).
 - **Journal REST.** Sans `RestClientConfiguration.Logger`, NetCord prend le `Logger` du client s'il est un `IRestLogger`,
-  ce que l'enveloppe masquerait. Client simple : `CreateRestConfiguration` fait ce repli sur le journal de l'appelant.
+  ce que l'enveloppe masquerait. Client simple : `GatewayClientFactory.CreateConfiguration` passe le journal de l'appelant,
+  s'il est un `IRestLogger`, comme `fallbackLogger` de `RestClientFactory.CreateConfiguration`, qui fait ce repli.
   Client shardé : NetCord appelle `LoggerFactory(null)` pour ce seul usage, et reçoit le journal de l'appelant **nu** ; la
   fabrique de l'appelant est appelée autant de fois que sans le fake. Avec un shard, le provider de ce shard est déjà créé
   (même ordre que pour la stratégie de reconnexion, « Connexion en mémoire »).
@@ -1461,14 +1463,6 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 
 - **M4-REST-06B** : `MESSAGE_POLL_VOTE_ADD` et `MESSAGE_POLL_VOTE_REMOVE` ([ADR 0021](../adr/0021-polls.md), § 8) :
   « Sondages ».
-- **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B
-  (livré) le journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
-  livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
-  rôles, bans, permissions de commandes ; M3-03C livré : catégorie parente d'un salon déplacé, UR-009 ; M3-03E livré : emojis et
-  stickers ; M3-03F livré : invitations ; M3-03G livré : webhooks) ; M3-04 (livré) les intents et `MESSAGE_CONTENT`, dont la partie REST
-  (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B (livré) la barrière d'un client
-  arrêté pendant une coupure ; M3-06 (livré) le sharding et les deux routes REST ; M3-07 (livré) les envois op 3, 4, 8 ; M3-07C (livré) la présence d'un tiers ; M3-08 (livré) `INTERACTION_CREATE` et
-  `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10A (livré) l'exposition du journal, M3-10B (livré) ses assertions ([`assertions.md`](assertions.md)) ; M3-11 (livré) `Dispatch`.
 
 ## Tests
 
