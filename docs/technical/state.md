@@ -2459,8 +2459,8 @@ comportement des messages de webhook (UR-187).
 Décision : [ADR 0021](../adr/0021-polls.md) (proposée). Le sondage est stocké à la création d'un message par la route de
 salon, par un webhook entrant, par le premier message d'un post de forum et par une interaction, et rendu partout
 (« Messages, pins et réactions », puce « Sondage »). Les votes (seed), la fin, le message de résultat, la passe des
-échéances, les deux routes, le refus `520003` et les sondages d'interaction sont livrés. **À implémenter** : les
-dispatchs de vote (06B). Côté interactions : [`interactions.md`](interactions.md), « Sondages ». Routes, refus, messages exacts et hypothèses P1 à P23 :
+échéances, les deux routes, le refus `520003`, les sondages d'interaction et les dispatchs de vote sont livrés. Côté
+interactions : [`interactions.md`](interactions.md), « Sondages ». Routes, refus, messages exacts et hypothèses P1 à P23 :
 [`rest-validation.md`](rest-validation.md), « Sondages » ; dispatchs : [`gateway.md`](gateway.md), « Sondages ».
 
 ### Modèle
@@ -4461,7 +4461,6 @@ Aucun ne change une décision.
 | M1-06K | amendement 04S de l'ADR 0004 : `Seed.SetAcceptsDirectMessages`, 403 `50007` à l'envoi dans le DM (« DM refusés par un utilisateur ») |
 | M4-REST-03D, 03E | amendement 04H de l'ADR 0004 : `Invite` sur les poignées de salon, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite` ; 03E : `uses` à 0 dans `INVITE_CREATE` (« Invitations par le seed ») |
 | PAR-PERM-06A, 06B | amendement 19B de l'ADR 0019 : emoji d'une autre guilde réduit à `:nom:` sans `USE_EXTERNAL_EMOJIS` (« Emojis externes dans le texte d'un message ») |
-| M4-REST-06B | dispatchs de vote ([ADR 0021](../adr/0021-polls.md)) : [`gateway.md`](gateway.md), « Sondages » ; rien à changer dans l'état |
 
 ## Tests
 

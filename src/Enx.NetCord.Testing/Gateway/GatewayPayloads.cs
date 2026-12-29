@@ -82,6 +82,7 @@ internal sealed class ReadyPayload
 [JsonSerializable(typeof(Dispatch.MessageReactionRemovePayload))]
 [JsonSerializable(typeof(Dispatch.MessageReactionRemoveAllPayload))]
 [JsonSerializable(typeof(Dispatch.MessageReactionRemoveEmojiPayload))]
+[JsonSerializable(typeof(Dispatch.PollVotePayload))]
 [JsonSerializable(typeof(Dispatch.ChannelPinsUpdatePayload))]
 [JsonSerializable(typeof(Dispatch.TypingStartPayload))]
 [JsonSerializable(typeof(Dispatch.GuildDeletePayload))]

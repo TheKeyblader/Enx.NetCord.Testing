@@ -2698,7 +2698,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   8. Un compte humain vote puis retire sa voix : events reçus sans `MESSAGE_CONTENT`, absence de `MESSAGE_UPDATE`, silence dans un salon non vu, `answer_counts` avant et après (P17, P20, P21).
   9. Un compte humain vote dans un fil archivé : vote accepté ou non, fil désarchivé ou non, events (P23).
   10. Créer un fil depuis un message à sondage, puis `expire` et votants sur le message de départ du fil (type 21).
-- **Résultat attendu (fake prévu)** : 1 ⇒ 400 `520003` partout ; 2 ⇒ 400 `520006`, 400 `520001`, 403 `50005` ; 5 ⇒ 400 `50035` ; 8 ⇒ `MESSAGE_POLL_VOTE_ADD` puis `_REMOVE`, sans `MESSAGE_UPDATE` ; 9 ⇒ vote impossible ; 10 ⇒ `520006`, puis `10008` ; pour le reste, relever et comparer aux hypothèses.
+  11. Interactions (M4-REST-06C) : `poll` dans un followup éphémère, puis dans un `defer` éphémère complété ; callback 7 sur un message à sondage ; `PATCH …/@original` avec `poll` sur une réponse déjà affichée ; le même sur un `defer`, avec `flags: 32768` ; premier followup `{"flags":64,"poll":…}` après un `defer` **public**. Relever statut, code et champ.
+- **Résultat attendu (fake prévu)** : 1 ⇒ 400 `520003` partout ; 2 ⇒ 400 `520006`, 400 `520001`, 403 `50005` ; 5 ⇒ 400 `50035` ; 8 ⇒ `MESSAGE_POLL_VOTE_ADD` puis `_REMOVE`, sans `MESSAGE_UPDATE` ; 9 ⇒ vote impossible ; 10 ⇒ `520006`, puis `10008` ; 11 ⇒ 400 `50035` au champ `poll` (les deux éphémères), 400 `520003`, sondage ignoré, 400 `50035`, 400 `50035` (hypothèse fragile : `flags: 64` est ailleurs ignoré après un `defer` public) ; pour le reste, relever et comparer aux hypothèses.
 - **Si différent** : ADR 0021 § 3 pour 1, sinon les lignes P1 à P23.
 - **Réponse** : _(à remplir)_
 
