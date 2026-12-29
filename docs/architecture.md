@@ -70,7 +70,7 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   livré par M1-06G : stickers d'un message seedé, `SeededMessageOptions.StickerIds`, ceux de la guilde du salon pour
   le bot, tout sticker du fake pour un tiers ; 04S, proposé, à implémenter par M1-06K : `Seed.SetAcceptsDirectMessages`,
   utilisateur qui refuse les DM du bot, 403 `50007` à l'envoi et non à l'ouverture ; 04H, proposé, à implémenter par
-  M4-REST-03D : invitations, `Invite` sur les poignées de salon, adhésion par `SeededMemberOptions.InviteCode`, qui compte une
+  M4-REST-03D et 03E : invitations, `Invite` sur les poignées de salon, adhésion par `SeededMemberOptions.InviteCode`, qui compte une
   utilisation et supprime l'invitation épuisée, `guild.DeleteInvite`),
   [ADR 0013](adr/0013-channel-hierarchy-and-types.md) § 6 (poignées de salons),
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) § 3 (DM, group DM ; amendement 14B, accepté, livré par

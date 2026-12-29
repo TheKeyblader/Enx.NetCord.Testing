@@ -394,6 +394,7 @@ async Task SendMessage_EmojiOfAnotherGuildWithoutThePermission_IsReducedToItsNam
   ligne de table, pas la règle du porteur. Parité : notes des routes de messages, d'`execute_webhook` et des callbacks, sans
   promotion. Consignes et hypothèses : [`state.md`](../technical/state.md), « Emojis externes dans le texte d'un message — à
   implémenter (PAR-PERM-06A, 06B) ».
-- Tâches : PAR-PERM-06A (rest-implementer : la règle, les routes de salon, le webhook entrant) ; PAR-PERM-06B
-  (interactions-implementer : les écritures d'une interaction) ; un scénario de sonde (discord-prober). Point utilisateur à
-  attribuer : test manuel (réduction ou refus, embeds et composants, emoji inconnu).
+- Tâches : PAR-PERM-06A (rest-implementer : la règle, les routes de salon, le premier message d'un post de forum, le webhook
+  entrant ; les écritures d'une interaction y restent exemptées) ; PAR-PERM-06B (interactions-implementer, **après 06A** dont
+  elle reprend l'édition partagée : les écritures d'une interaction) ; un scénario de sonde (discord-prober). Point utilisateur
+  à attribuer : test manuel (réduction ou refus, embeds et composants, emoji inconnu).

@@ -2566,6 +2566,8 @@ Décision : [amendement 19B de l'ADR 0019](../adr/0019-permissions.md#amendement
 - **Textes** : ceux de `MentionTextsOf`. Message ordinaire : `content`. Message `IS_COMPONENTS_V2` : le `content` de chaque
   Text Display, à toute profondeur, ce qui demande de réécrire le tableau de composants gardé (une aide de
   `MessageComponents`, par `Utf8JsonWriter`, sans réflexion). Rien d'autre du message n'est lu.
+- **Où** : à la création, dans `BuildMessageUnderLock`, que `CreateMessage` et `CreatePost` partagent ; la permission s'y lit
+  dans `permissionChannel`, comme `tts` et les mentions (le salon, ou le forum pour le premier message d'un post).
 - **Quand** : avant que l'entité ne garde le texte, donc avant `ApplyMentions` (les deux balisages ne se recouvrent pas). Les
   bornes de longueur et le contrôle de vide sont jugés sur le texte **envoyé** ; la réduction raccourcit toujours et ne vide
   jamais. À l'édition, la condition est celle des mentions : le texte n'est rejugé que si l'édition l'envoie (`content`, ou
@@ -2574,10 +2576,14 @@ Décision : [amendement 19B de l'ADR 0019](../adr/0019-permissions.md#amendement
   deux (par exemple `MessageWritePermissions(MentionEveryone, ExternalEmojis)`) évite un second booléen positionnel sur
   `ApplyMentions`, `RebuildEditedMentions`, `ApplyInteractionEditUnderLock`, `CreateResponseUnderLock` et
   `UpdateSourceMessageUnderLock`.
+- **Découpage** : 06B dépend de 06A, qui change la signature d'`ApplyInteractionEditUnderLock`, partagée par l'édition d'un
+  webhook entrant et par les interactions. 06A laisse les appelants d'interaction **exemptés** (ils passent « permis ») ; 06B
+  y met le bit d'`app_permissions`.
 
 | Opération qui écrit | Porteur | Tâche |
 | --- | --- | --- |
 | route de salon : `CreateMessage` (envoi, réponse, contenu propre d'un forward), `EditMessage` | appelant `Bot` : valeur **calculée** du salon, relue à chaque appel ; `Fixture` et salon privé exemptés | 06A |
+| création d'un post de forum : `CreatePost` (premier message, `BuildMessageUnderLock`) | appelant `Bot` : valeur **calculée** du forum (`permissionChannel`) ; `Fixture` exempté | 06A |
 | jeton d'un webhook entrant : `ExecuteWebhook`, `EditWebhookMessage` | `WebhookPermissionsUnderLock(webhook, channel)` : le créateur s'il est un bot (aucune permission s'il n'est plus membre) ; créateur non bot exempté | 06A |
 | interaction : callback 4, callback 7, followup, éditions par son jeton | bit `USE_EXTERNAL_EMOJIS` d'`InteractionSnapshot.AppPermissions`, telle que gardée, salon privé compris | 06B |
 
@@ -2594,7 +2600,8 @@ Décision : [amendement 19B de l'ADR 0019](../adr/0019-permissions.md#amendement
 retirée par `botPermissions` et par un overwrite ; forme animée ; emoji de la guilde du salon, d'application, ID inconnu gardés ;
 Text Display d'un message V2 ; salon privé exempté ; permission rendue ensuite, texte toujours réduit ; édition sans `content`,
 texte intact ; `MESSAGE_CREATE` reçu réduit par un vrai `GatewayClient` ; webhook créé par le bot et webhook `Fixture` ; seed
-exempté. 06B, `Interactions/ExternalEmojiWriteTests` : callback 4, callback 7, followup, édition d'`@original` ; DM du bot,
+exempté ; premier message d'un post de forum, permission retirée par un overwrite du forum ; réponse d'interaction encore
+intacte après 06A. 06B, `Interactions/ExternalEmojiWriteTests` : callback 4, callback 7, followup, édition d'`@original` ; DM du bot,
 group DM ; application sans utilisateur bot (`@everyone`). À reprendre : la fin de « Autres bits du même porteur »
 (« Permissions de mention ») et la phrase de [`rest-validation.md`](rest-validation.md), « Permissions des messages ».
 
@@ -3558,10 +3565,12 @@ non jugés). À reprendre dans la même tâche : la ligne `DiscordSeed.SetAccept
 | édition, suppression, réaction, pin et saisie non refusés ; écritures par jeton d'interaction non refusées | hypothèse | à attribuer |
 | `50278` jamais produit ; group DM non concerné | décision (aucune source sur leur emploi) | à attribuer |
 
-### Invitations par le seed — à implémenter (M4-REST-03D)
+### Invitations par le seed — à implémenter (M4-REST-03D, 03E)
 
 Décision : [amendement 04H de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04h--invitations-par-le-seed)
-(statut « Proposé »). Rien n'est livré ; l'état des invitations tel qu'il est : « Invitations », plus haut.
+(statut « Proposé »). Rien n'est livré ; l'état des invitations tel qu'il est : « Invitations », plus haut. M4-REST-03D
+(rest-implementer) : état et seed, tout ce qui suit sauf la ligne de la traduction Gateway ; M4-REST-03E (gateway-implementer,
+après 03D) : `uses` à 0 dans `INVITE_CREATE` (« Lectures et Gateway »).
 
 **Surface publique** :
 
@@ -3600,14 +3609,16 @@ Puis `fake.ThrowIfDisposed()` et `CreateChannelInvite(StateCaller.Fixture, …)`
   c'est toujours le bot : inatteignable). Une invitation déjà échue (`IsExpiredAt(now)` avec le `CreatedAt` donné) ⇒
   `StateFailureKind.InviteAlreadyExpired`, propre au seed, sans fabrique `DiscordError`, avant toute allocation ; message du
   seed : « An invite created at {createdAt:O} that lasts {maxAge} seconds is already expired at the clock of this fake. ».
-  Le code vient de `NextInviteCode(now)` : **un ID du générateur est consommé**, comme par la route. `Fixture` saute les
+  Un `CreatedAt` **postérieur** à l'horloge est accepté, sans contrôle : `created_at` le rend tel quel et `ExpiresAt` court
+  depuis lui. Le code vient de `NextInviteCode(now)` : **un ID du générateur est consommé**, comme par la route. `Fixture` saute les
   permissions ; les refus de type de `ResolveInvitableChannel` restent pour tout appelant.
 - **Adhésion par une invitation** : `AddMemberInput` et l'entrée de `CreateUserAndMember` gagnent `InviteCode`. Contrôle commun,
   sous le verrou, **après** les refus existants (accès, `UnknownUser`, `UserBanned`, `MemberAlreadyExists`, rôles, administrateur
   en timeout) et avant toute écriture ou allocation : `PurgeExpiredInvitesUnderLock(now)`, puis invitation absente ou d'une
   autre guilde ⇒ `UnknownInvite`. Écriture, dans le commit de l'adhésion : `Uses + 1` ; si `MaxUses > 0` et `Uses == MaxUses`,
   l'invitation sort de `_invites`. Faits, dans l'ordre : `UserCreated` (utilisateur nouveau), `InviteDeleted` (épuisement
-  seulement, avec le `Uses` final), `MemberAdded`. Aucune route ne passe `InviteCode`.
+  seulement, avec le `Uses` final), `MemberAdded`. Aucune route ne passe `InviteCode`. `MemberEntity` ne garde pas le code :
+  `source_invite_code`, `join_source_type` et `inviter_id` de `POST /guilds/{guild_id}/members-search` ne changent pas.
 - **`DeleteInvite`** reçoit la guilde attendue du seed (`expectedGuildId`, nul par REST) : invitation d'une autre guilde ⇒
   `UnknownInvite`. `Fixture` passe l'accès et la permission.
 - `InviteEntity.Uses` n'est plus « toujours 0 » : commentaires de `Invites.cs` et paragraphe « Invitations » à reprendre.
@@ -3624,16 +3635,21 @@ Puis `fake.ThrowIfDisposed()` et `CreateChannelInvite(StateCaller.Fixture, …)`
 Un refus à l'adhésion ne crée ni utilisateur ni membre et ne consomme aucun ID.
 
 **Lectures et Gateway** : `uses` réel dans `GET /channels/{channel_id}/invites` et `GET /guilds/{guild_id}/invites` (masqué
-sans `MANAGE_GUILD`, comme aujourd'hui) ; `approximate_member_count` suit l'adhésion. Aucun code Gateway :
-`InviteDispatches.CreateOf` écrit déjà `invite.Uses`, et `InviteDeleted` passe par la règle de permission existante (« Ce que la
-Gateway dit au bot »). La note « `uses` (0) » de [`gateway.md`](gateway.md), « Invitations », est à reprendre.
+sans `MANAGE_GUILD`, comme aujourd'hui) ; `approximate_member_count` suit l'adhésion. `InviteDeleted` passe par la règle de
+permission existante (« Ce que la Gateway dit au bot »), sans code Gateway. **`INVITE_CREATE` (M4-REST-03E,
+gateway-implementer)** : `InviteDispatches.CreateOf` écrit aujourd'hui `invite.Uses` ; il doit écrire la constante `0`
+(`gateway-events.mdx` : « always will be 0 »), seule ligne de code Gateway du lot, avec son test (vrai `GatewayClient`,
+invitation seedée à `Uses = 41` : l'event porte 0, la liste REST 41) et la note de [`gateway.md`](gateway.md), « Invitations ».
+Tant que 03E n'est pas livrée, l'event d'une invitation seedée déjà utilisée porte son compteur : écart à noter par 03D dans la
+ligne `INVITE_CREATE` de la parité.
 
 **Tests attendus** : `Facade/SeedInviteTests` (chaque réglage relu par un vrai `RestClient`, les six types de salon, bornes,
 invitation née épuisée ou échue, inviteur inconnu, inviteur non membre, invitation du bot réutilisée par son `POST`, un ID
 consommé, rien au journal, guilde sans le bot), `Facade/SeedInviteJoinTests` (`uses` + 1 par les deux `Member`, dernière
 utilisation, invitation inconnue, d'une autre guilde, échue après avance de l'horloge : rien de créé ; bot refusé ; banni refusé
-d'abord), `Facade/SeedInviteGatewayTests` (vrai `GatewayClient` : `INVITE_CREATE` aux valeurs seedées, `INVITE_DELETE` avant
-`GUILD_MEMBER_ADD` à l'épuisement, `DeleteInvite`, rien sans `MANAGE_CHANNELS`), `State/InviteStateTests`. Parité : notes des
+d'abord ; `source_invite_code` toujours `null` à `members-search`), `Facade/SeedInviteGatewayTests` (vrai `GatewayClient` :
+`INVITE_CREATE` aux réglages seedés, `uses` mis à part (03E), `INVITE_DELETE` avant `GUILD_MEMBER_ADD` à l'épuisement,
+`DeleteInvite`, rien sans `MANAGE_CHANNELS`), `State/InviteStateTests` (dont un `CreatedAt` futur, accepté). Parité : notes des
 trois routes d'invitations de `rest.md` et d'`INVITE_CREATE`, `INVITE_DELETE`, `GUILD_MEMBER_ADD` de `gateway.md`, sans changer
 leur statut.
 
@@ -3642,7 +3658,9 @@ leur statut.
 | forme de l'API (poignées de salon, code rendu, `InviteCode` d'un membre, `DeleteInvite` sur la guilde) | décision à valider | à attribuer |
 | la dernière utilisation supprime l'invitation et envoie `INVITE_DELETE` | hypothèse (rapports de tiers, docs muettes) | à attribuer |
 | `INVITE_DELETE` avant `GUILD_MEMBER_ADD` | hypothèse | à attribuer |
-| `INVITE_CREATE` d'une invitation seedée déjà utilisée porte son `uses` (Discord : « always will be 0 ») | décision | à attribuer |
+| `uses` d'`INVITE_CREATE` vaut toujours 0, même pour une invitation seedée déjà utilisée | documenté (`gateway-events.mdx`, « Invites ») | — |
+| `CreatedAt` postérieur à l'horloge accepté | décision | — |
+| l'adhésion ne garde pas l'invitation : `source_invite_code` reste `null` | décision (source d'adhésion non modélisée) | — |
 | bornes de la route appliquées au seed, dont `max_age` ≤ 5184000 | hypothèse héritée de la route | UR-088 |
 | `temporary` rendu, jamais appliqué | décision (aucune connexion d'utilisateur n'est modélisée) | — |
 
@@ -4111,7 +4129,7 @@ Aucun ne change une décision.
 | --- | --- |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M1-06K | amendement 04S de l'ADR 0004 : `Seed.SetAcceptsDirectMessages`, 403 `50007` à l'envoi dans le DM (« DM refusés par un utilisateur ») |
-| M4-REST-03D | amendement 04H de l'ADR 0004 : `Invite` sur les poignées de salon, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite` (« Invitations par le seed ») |
+| M4-REST-03D, 03E | amendement 04H de l'ADR 0004 : `Invite` sur les poignées de salon, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite` ; 03E : `uses` à 0 dans `INVITE_CREATE` (« Invitations par le seed ») |
 | PAR-PERM-06A, 06B | amendement 19B de l'ADR 0019 : emoji d'une autre guilde réduit à `:nom:` sans `USE_EXTERNAL_EMOJIS` (« Emojis externes dans le texte d'un message ») |
 | M4-REST-01F, 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01E livrés) : 01F webhooks et interactions ; 01G : [`gateway.md`](gateway.md) |
 
