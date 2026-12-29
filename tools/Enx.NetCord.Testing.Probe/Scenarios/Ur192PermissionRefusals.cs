@@ -7,8 +7,9 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
 /// UR-192: the order and the codes of the permission refusals (ADR 0019 § 2 and § 4; hypotheses H1 to H4, H9 and H16 to H20 of
-/// <c>rest-validation.md</c>). The expectation of a step is what the ADR has the fake do; no permission refusal but the batch of role
-/// positions has been observed.
+/// <c>rest-validation.md</c>). The expectation of a step is what the fake does, as the ADR has it; no permission refusal but the batch of
+/// role positions has been observed. The named alternative "(the fake before M4-REST-05B)" (or 05C) is what the fake answered before it
+/// judged the permissions of the roles (05B) and read the overwrites of the channels (05C).
 /// <para>
 /// The bot takes nothing from itself that it could not give back. A permission of a channel is denied by overwrites on temporary
 /// channels for a temporary role the run gives to the bot and takes back first: a denied <c>CONNECT</c> implicitly denies
@@ -19,8 +20,6 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 internal sealed class Ur192PermissionRefusals : IProbeScenario
 {
     private const string Lot05B = "M4-REST-05B";
-
-    // The fake does not read the overwrites yet: where the run denies by overwrite, it answers as if nothing were denied.
     private const string Lot05C = "M4-REST-05C";
 
     /// <inheritdoc />
@@ -232,17 +231,14 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
             .Needs(denied)
             .Json($$"""{"rate_limit_per_user": -1}""")
             .Expect(
-                Expect
-                    .Status(403)
-                    .Code(50013)
-                    .Or(CurrentFakeUntil("the form is judged, no permission", Lot05C), Expect.Status(400).Code(50035))
+                Expect.Status(403).Code(50013).Or(FormerFake("the form is judged, no permission", Lot05C), Expect.Status(400).Code(50035))
             );
 
         scenario
             .Step("5", "typing without SEND_MESSAGES")
             .Rest(HttpMethod.Post, $"/channels/{channels.Deny}/typing")
             .Needs(denied)
-            .Expect(Expect.Status(403).Code(50013).Or(CurrentFakeUntil("accepted", Lot05C), Expect.Status(204)));
+            .Expect(Expect.Status(403).Code(50013).Or(FormerFake("accepted", Lot05C), Expect.Status(204)));
 
         scenario
             .Step("9.b", "an overwrite that allows MANAGE_ROLES, by a bot that is no administrator")
@@ -270,7 +266,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
                 Expect
                     .Status(403)
                     .Code(50001)
-                    .Or(CurrentFakeUntil("readable", Lot05C), Expect.Status(200))
+                    .Or(FormerFake("readable", Lot05C), Expect.Status(200))
                     .Or("missing permission instead of access", Expect.Status(403).Code(50013))
             );
         scenario
@@ -281,7 +277,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
                 Expect
                     .Status(403)
                     .Code(50001)
-                    .Or(CurrentFakeUntil("readable", Lot05C), Expect.Status(200))
+                    .Or(FormerFake("readable", Lot05C), Expect.Status(200))
                     .Or("missing permission instead of access", Expect.Status(403).Code(50013))
             );
 
@@ -294,7 +290,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
                 Expect
                     .Status(403)
                     .Code(50013)
-                    .Or(CurrentFakeUntil("accepted", Lot05C), Expect.Status(200))
+                    .Or(FormerFake("accepted", Lot05C), Expect.Status(200))
                     .Or("missing access instead", Expect.Status(403).Code(50001))
             )
             .Observe("error message", "message");
@@ -302,7 +298,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
             .Step("12.b", "DELETE it without MANAGE_WEBHOOKS")
             .Rest(HttpMethod.Delete, $"/webhooks/{channels.WebhookOfDeny}")
             .Needs(denied)
-            .Expect(Expect.Status(403).Code(50013).Or(CurrentFakeUntil("deleted", Lot05C), Expect.Status(204)));
+            .Expect(Expect.Status(403).Code(50013).Or(FormerFake("deleted", Lot05C), Expect.Status(204)));
         scenario
             .Step("12.c", "GET it without MANAGE_WEBHOOKS: the application owns it")
             .Rest(HttpMethod.Get, $"/webhooks/{channels.WebhookOfDeny}")
@@ -314,7 +310,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
             .Rest(HttpMethod.Patch, $"/webhooks/{channels.WebhookOfOpen}")
             .Needs(denied)
             .Json($$"""{"channel_id": {{channels.Deny}} }""")
-            .Expect(Expect.Status(403).Code(50013).Or(CurrentFakeUntil("moved", Lot05C), Expect.Status(200)));
+            .Expect(Expect.Status(403).Code(50013).Or(FormerFake("moved", Lot05C), Expect.Status(200)));
 
         scenario
             .Step("3", "kick a member that does not exist without KICK_MEMBERS")
@@ -348,7 +344,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/roles/{plain}")
             .Needs(noMute)
             .Json($$"""{"permissions": "4194304"}""")
-            .Expect(Expect.Status(403).Code(50013).Or(CurrentFakeUntil("accepted", Lot05B), Expect.Status(200)))
+            .Expect(Expect.Status(403).Code(50013).Or(FormerFake("accepted", Lot05B), Expect.Status(200)))
             .Observe("error message", "message");
 
         scenario
@@ -418,7 +414,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
                     .Status(403)
                     .Code(50013)
                     .Or("400 like the hierarchy of the batch", Expect.Status(400).Code(50013))
-                    .Or(CurrentFakeUntil("accepted", Lot05B), Expect.Status(200))
+                    .Or(FormerFake("accepted", Lot05B), Expect.Status(200))
             );
         scenario
             .Step("8.c", "lock_permissions without MANAGE_ROLES")
