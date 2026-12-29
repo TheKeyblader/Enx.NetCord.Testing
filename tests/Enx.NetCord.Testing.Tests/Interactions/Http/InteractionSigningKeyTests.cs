@@ -34,7 +34,34 @@ public sealed class InteractionSigningKeyTests
         Assert.True(new HttpEventValidator(key.PublicKey).Validate(signature, Timestamp, BodyBytes));
     }
 
-    // Values of every size: a leading zero byte in R or S is rare, and a wrong padding would show only there.
+    // The highest byte of a public key is zero about once in 128, the sign bit aside: a wrong padding would show only there.
+    [Theory]
+    [InlineData(68, "00")]
+    [InlineData(104, "80")] // The sign bit of x, set on a zero byte.
+    public void PublicKey_HighestByteZero_IsPaddedAndAcceptedByTheVerifierOfNetCord(int offset, string highestByte)
+    {
+        var key = InteractionSigningKey.ForApplication(ApplicationId + (ulong)offset);
+
+        Assert.Equal(64, key.PublicKey.Length);
+        Assert.EndsWith(highestByte, key.PublicKey, StringComparison.Ordinal);
+        Assert.True(new HttpEventValidator(key.PublicKey).Validate(key.Sign(Timestamp, BodyBytes), Timestamp, BodyBytes));
+    }
+
+    // The same for R, the first half of the signature: this timestamp gives one whose highest byte is zero.
+    [Fact]
+    public void Sign_HighestByteOfRZero_IsPaddedAndAcceptedByTheVerifierOfNetCord()
+    {
+        const string timestamp = "1767225737";
+        var key = InteractionSigningKey.ForApplication(ApplicationId);
+
+        var signature = key.Sign(timestamp, []);
+
+        Assert.Equal(128, signature.Length);
+        Assert.Equal("00", signature[62..64]);
+        Assert.True(new HttpEventValidator(key.PublicKey).Validate(signature, timestamp, []));
+    }
+
+    // Many sizes of body. Some of these S have a zero highest byte; no R and no public key has one, the two tests above cover them.
     [Fact]
     public void Sign_ManyKeysAndBodies_IsAcceptedByTheVerifierOfNetCord()
     {
