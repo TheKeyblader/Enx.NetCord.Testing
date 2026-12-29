@@ -2,6 +2,7 @@ using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Enx.NetCord.Testing.Rest;
+using Enx.NetCord.Testing.State;
 using NetCord.Rest;
 using Xunit;
 
@@ -269,7 +270,7 @@ public sealed class RestPipelineAttachmentTests
                         MessagesKey,
                         _ => RestResult.NoContent(),
                         Validate,
-                        scope: RouteScope.Channel(),
+                        scope: RouteScope.Channel(RoutePermissions.None),
                         interactionAttacher: spy.Attacher
                     ),
                 ]

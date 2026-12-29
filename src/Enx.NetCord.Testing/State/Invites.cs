@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Enx.NetCord.Testing.State;
 
 // The invites of M4-REST-03: the entity, its detached values, the facts and the inputs. The operations are in FakeDiscordState.Invites.cs.
@@ -113,7 +115,11 @@ internal sealed record InviteDetails(
     UserSnapshot? TargetUser,
     int MemberCount,
     int PresenceCount
-);
+)
+{
+    /// <summary>Gets whether the reader may not see the invite metadata (<c>GET /guilds/{guild_id}/invites</c> without <c>MANAGE_GUILD</c>).</summary>
+    internal bool MetadataHidden { get; init; }
+}
 
 /// <summary>
 /// An invite was created (the Gateway turns it into <c>INVITE_CREATE</c>). Not committed when the request reused an existing invite.
@@ -145,6 +151,7 @@ internal sealed record InviteDeleted(long Number, InviteSnapshot Invite) : State
 /// <param name="TargetType">The type of target (1 or 2), or <see langword="null"/> for none.</param>
 /// <param name="TargetUserId">The user whose stream the invite shows (target type 1).</param>
 /// <param name="TargetApplicationId">The embedded application the invite opens (target type 2).</param>
+/// <param name="RoleIds">The roles the invite would give; judged against the permissions of the bot and not stored (nothing accepts an invite yet).</param>
 internal sealed record CreateInviteInput(
     ulong ChannelId,
     ulong InviterId,
@@ -154,5 +161,6 @@ internal sealed record CreateInviteInput(
     bool Unique = false,
     int? TargetType = null,
     ulong? TargetUserId = null,
-    ulong? TargetApplicationId = null
+    ulong? TargetApplicationId = null,
+    ImmutableArray<ulong> RoleIds = default
 );

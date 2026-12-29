@@ -13,10 +13,12 @@ namespace Enx.NetCord.Testing.Rest.Routes.Guilds;
 /// </remarks>
 internal static class GuildRoutes
 {
-    private static RouteScope Itself => RouteScope.Guild(GuildAccessProfile.Hidden, permissions: RoutePermissions.ModifyGuild);
+    private static RouteScope Itself =>
+        RouteScope.Guild(GuildAccessProfile.Hidden, RouteScopeOrder.BeforeValidation, permissions: RoutePermissions.ModifyGuild);
 
     // Reading the guild, its preview and its channels requires no permission (the list omits what the bot does not see).
-    private static RouteScope Read => RouteScope.Guild(GuildAccessProfile.Hidden, permissions: RoutePermissions.None);
+    private static RouteScope Read =>
+        RouteScope.Guild(GuildAccessProfile.Hidden, RouteScopeOrder.BeforeValidation, permissions: RoutePermissions.None);
 
     private static RouteScope Preview =>
         RouteScope.Guild(GuildAccessProfile.Hidden, RouteScopeOrder.AfterValidation, permissions: RoutePermissions.None);

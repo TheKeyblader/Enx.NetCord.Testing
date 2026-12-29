@@ -237,10 +237,9 @@ Calcul, rôle du bot et notions « vu » et « accessible » : [`state.md`](../.
 « Permissions » ; déclaration : [`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md), « Permission d'une
 route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Permissions ».
 
-- **Toute liaison à portée déclare** `RouteScope.Channel(permissions: …)` ou `RouteScope.Guild(…, permissions: …)` :
-  une constante de `RoutePermissions` (`None` quand elle n'exige rien à la portée), ajoutée aussi à
-  `DeclaredRoutePermissions` de `RouteScopeArchitectureTests`. Une famille pas encore livrée ne déclare rien et
-  figure dans `PendingRoutePermissions` avec sa tâche : on retire la ligne en déclarant.
+- **Toute liaison à portée déclare** `RouteScope.Channel(permissions: …)` ou `RouteScope.Guild(profile, order,
+  permissions: …)`, paramètre obligatoire : une constante de `RoutePermissions` (`None` quand elle n'exige rien à la
+  portée), ajoutée aussi à `DeclaredRoutePermissions` de `RouteScopeArchitectureTests`.
 - **L'opération d'état rejuge** avec la même constante, sous son verrou, après l'accès et avant sa cible
   (`CheckChannelPermissionsUnderLock`, `CheckPermissionsUnderLock`, ou l'argument `required` de `TryGetMessage`,
   `ResolveRole` et `ResolveMember`). Une permission qui dépend du corps ou de la cible n'est jugée que là (modèle :
@@ -709,9 +708,9 @@ guilde elle-même) ou **après** lui (sous-ressources d'une guilde). Description
 [`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md), « Portée » ; ordre des refus :
 [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Ordre des refus ».
 
-- **Déclarer** : `RouteBinding.Of(key, handler, validator, scope: RouteScope.Channel())` ou `scope:
-  RouteScope.Guild(profile, RouteScopeOrder.AfterValidation)` pour toute sous-ressource d'une guilde (l'ordre par
-  défaut, `BeforeValidation`, est celui de `/guilds/{guild_id}`). `profile` : `Hidden` pour `/guilds/{guild_id}`,
+- **Déclarer** : `RouteBinding.Of(key, handler, validator, scope: RouteScope.Channel(permissions))` ou `scope:
+  RouteScope.Guild(profile, RouteScopeOrder.AfterValidation, permissions)` pour toute sous-ressource d'une guilde
+  (l'ordre `BeforeValidation` est celui de `/guilds/{guild_id}`). `profile` : `Hidden` pour `/guilds/{guild_id}`,
   `…/preview` et les sous-ressources **observées** comme elles, `Denied` pour le reste ; il est **propre à chaque
   opération**, pas à la famille de routes (tableau de [`state.md`](../../../docs/technical/state.md),
   `GuildAccess`). Le nom du paramètre doit être dans le template. Une route à jeton, une commande d'application

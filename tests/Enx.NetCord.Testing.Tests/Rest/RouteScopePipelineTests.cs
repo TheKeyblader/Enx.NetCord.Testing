@@ -41,7 +41,7 @@ public sealed class RouteScopePipelineTests
                     return Answer(request.State.ResolveChannelScope(StateCaller.Bot, request.Scope.Id));
                 },
                 probe.Validate,
-                scope: RouteScope.Channel()
+                scope: RouteScope.Channel(RoutePermissions.None)
             ),
             RouteBinding.Of(
                 GuildHiddenKey,
@@ -51,7 +51,7 @@ public sealed class RouteScopePipelineTests
                     return Answer(request.State.ResolveGuildScope(StateCaller.Bot, request.Scope.Id, GuildAccessProfile.Hidden));
                 },
                 probe.Validate,
-                scope: RouteScope.Guild(GuildAccessProfile.Hidden)
+                scope: RouteScope.Guild(GuildAccessProfile.Hidden, RouteScopeOrder.BeforeValidation, RoutePermissions.None)
             ),
             RouteBinding.Of(
                 GuildDeniedKey,
@@ -61,7 +61,7 @@ public sealed class RouteScopePipelineTests
                     return Answer(request.State.ResolveGuildScope(StateCaller.Bot, request.Scope.Id, GuildAccessProfile.Denied));
                 },
                 probe.Validate,
-                scope: RouteScope.Guild(GuildAccessProfile.Denied)
+                scope: RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.BeforeValidation, RoutePermissions.None)
             ),
         ];
         return FakeDiscord.Create(options, RouteTable.Create(RouteInventory.All, bindings));
@@ -271,7 +271,7 @@ public sealed class RouteScopePipelineTests
                     : DiscordError.InvalidFormBody(new FormErrors().Add("name", "BASE_TYPE_REQUIRED", "This field is required"));
             },
             (request, _, _, _) => scopes.Add(request.TryGetScope(out ResolvedRouteScope scope) ? scope : null),
-            RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation)
+            RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation, RoutePermissions.None)
         );
         await using var discord = FakeDiscord.Create(options: null, RouteTable.Create(RouteInventory.All, [binding]));
         var guild = discord.Seed.Guild("Test");
@@ -397,7 +397,7 @@ public sealed class RouteScopePipelineTests
             },
             probe.Validate,
             (request, _, _, _) => scopeSeenByTheRefusalHook = request.TryGetScope(out ResolvedRouteScope _),
-            RouteScope.Channel(),
+            RouteScope.Channel(RoutePermissions.None),
             queryReader: (_, _) =>
             {
                 queryReads++;
@@ -439,7 +439,7 @@ public sealed class RouteScopePipelineTests
                             Assert.Throws<InvalidOperationException>(() => request.GetQueryPayload<Uri>());
                             return RestValidation.Valid(null);
                         },
-                        scope: RouteScope.Channel(),
+                        scope: RouteScope.Channel(RoutePermissions.None),
                         queryReader: (request, _) => request.GetQuery("after")
                     ),
                 ]
@@ -471,7 +471,11 @@ public sealed class RouteScopePipelineTests
     [Fact]
     public void Create_ABindingWhoseScopeParameterIsNotInItsTemplate_IsRejected()
     {
-        var binding = RouteBinding.Of("GET /users/{user_id}", _ => RestResult.NoContent(), scope: RouteScope.Channel());
+        var binding = RouteBinding.Of(
+            "GET /users/{user_id}",
+            _ => RestResult.NoContent(),
+            scope: RouteScope.Channel(RoutePermissions.None)
+        );
 
         var exception = Assert.Throws<RouteTableException>(() => RouteTable.Create(RouteInventory.All, [binding]));
 
@@ -484,7 +488,7 @@ public sealed class RouteScopePipelineTests
         var binding = RouteBinding.Of(
             "GET /webhooks/{webhook_id}/{webhook_token}",
             _ => RestResult.NoContent(),
-            scope: RouteScope.Channel("webhook_token")
+            scope: RouteScope.Channel(RoutePermissions.None, "webhook_token")
         );
 
         var exception = Assert.Throws<RouteTableException>(() => RouteTable.Create(RouteInventory.All, [binding]));

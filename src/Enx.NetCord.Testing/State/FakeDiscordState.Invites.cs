@@ -1,9 +1,11 @@
 using System.Collections.Immutable;
+using NetCord;
 
 namespace Enx.NetCord.Testing.State;
 
 // The invite routes of M4-REST-03: list by channel and by guild, create, read by code, delete. An invite is keyed by its code and belongs to
-// a guild channel; the permissions (MANAGE_CHANNELS, MANAGE_GUILD, CREATE_INSTANT_INVITE) are not required yet (M4-REST-03C).
+// a guild channel. The permissions of the bot (ADR 0019, M4-REST-03C) are judged here and, for a route with a scope, by the pipeline too;
+// reading an invite by its code takes none.
 internal sealed partial class FakeDiscordState
 {
     /// <summary>The lifetime of an invite that does not say, 24 hours (the documented default of <c>max_age</c>).</summary>
@@ -18,11 +20,15 @@ internal sealed partial class FakeDiscordState
     private const string InviteCodeAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     private const int InviteCodeLength = 8;
 
+    /// <summary>What shows the metadata of the invites of a guild, and what deletes any of them (<c>guild.mdx</c>, <c>invite.mdx</c>).</summary>
+    private static readonly RequiredPermissions ManageGuildInvites = RequiredPermissions.All(Permissions.ManageGuild);
+
     private readonly Dictionary<string, InviteEntity> _invites = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Lists the live invites of a guild channel in creation order (<c>GET /channels/{channel_id}/invites</c>). Refusals, in order: the
-    /// channel (<see cref="StateFailureKind.UnknownChannel"/>, <see cref="StateFailureKind.MissingAccess"/>), a private channel
+    /// channel (<see cref="StateFailureKind.UnknownChannel"/>, <see cref="StateFailureKind.MissingAccess"/>),
+    /// <see cref="RoutePermissions.ManageChannels"/> in it (<see cref="StateFailureKind.MissingPermissions"/>), a private channel
     /// (<see cref="StateFailureKind.CannotExecuteInDm"/>, "only usable for guild channels") and a category
     /// (<see cref="StateFailureKind.CannotExecuteOnChannelType"/>, hypothesis).
     /// </summary>
@@ -33,7 +39,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var access = ResolveInvitableChannel(caller, channelId);
+            var access = ResolveInvitableChannel(caller, channelId, RoutePermissions.ManageChannels);
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
@@ -50,10 +56,15 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Lists the live invites of a guild, in creation order (<c>GET /guilds/{guild_id}/invites</c>), the invites of every channel of the guild.
+    /// The bot needs <see cref="RoutePermissions.ListGuildInvites"/> in the guild; without <c>MANAGE_GUILD</c> the metadata of every invite
+    /// is hidden (<see cref="InviteDetails.MetadataHidden"/>).
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
-    /// <returns>The invites, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
+    /// <returns>
+    /// The invites, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or
+    /// <see cref="StateFailureKind.MissingPermissions"/>.
+    /// </returns>
     internal StateResult<ImmutableArray<InviteDetails>> ListGuildInvites(StateCaller caller, ulong guildId)
     {
         lock (_gate)
@@ -64,20 +75,28 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.ListGuildInvites) is { } missing)
+            {
+                return missing;
+            }
+
+            var hidden = CheckPermissionsUnderLock(caller, guild, channel: null, ManageGuildInvites) is not null;
             PurgeExpiredInvitesUnderLock(ReadClock());
             return _invites
                 .Values.Where(invite => invite.GuildId == guild.Id)
                 .OrderBy(invite => invite.Ordinal)
-                .Select(DetailsOf)
+                .Select(invite => DetailsOf(invite) with { MetadataHidden = hidden })
                 .ToImmutableArray();
         }
     }
 
     /// <summary>
     /// Creates an invite for a guild channel (<c>POST /channels/{channel_id}/invites</c>), or returns a similar one. Refusals, in order: the
-    /// channel and its type as <see cref="ListChannelInvites"/>, a target on a channel that is not a voice or stage channel
-    /// (<see cref="StateFailureKind.CannotExecuteOnChannelType"/>, hypothesis), a target user who does not exist
-    /// (<see cref="StateFailureKind.UnknownUser"/>). Unless <see cref="CreateInviteInput.Unique"/> is set, a live invite of the same
+    /// channel, <see cref="RoutePermissions.CreateInvite"/> in it and its type as <see cref="ListChannelInvites"/>, a target on a channel
+    /// that is not a voice or stage channel (<see cref="StateFailureKind.CannotExecuteOnChannelType"/>, hypothesis), a target user who does
+    /// not exist (<see cref="StateFailureKind.UnknownUser"/>), then, with <see cref="CreateInviteInput.RoleIds"/>,
+    /// <see cref="RoutePermissions.ManageRoles"/> in the guild and every role below the bot's highest one
+    /// (<see cref="StateFailureKind.MissingPermissions"/>). Unless <see cref="CreateInviteInput.Unique"/> is set, a live invite of the same
     /// channel, inviter and settings that is still usable is returned as it is and nothing is published (hypothesis: Discord's "similar
     /// invite"). A new invite gets a code derived from an ID of the snowflake generator, so it is deterministic for a given generator, and
     /// publishes an <see cref="InviteCreated"/>. The clock is read once.
@@ -91,7 +110,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = ResolveInvitableChannel(caller, input.ChannelId);
+            var access = ResolveInvitableChannel(caller, input.ChannelId, RoutePermissions.CreateInvite);
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
@@ -105,6 +124,11 @@ internal sealed partial class FakeDiscordState
             if (input.TargetUserId is { } targetUserId && !_users.ContainsKey(targetUserId))
             {
                 return new StateFailure(StateFailureKind.UnknownUser, targetUserId);
+            }
+
+            if (CheckInviteRolesUnderLock(caller, _guilds[channel.GuildId!.Value], input.RoleIds) is { } refused)
+            {
+                return refused;
             }
 
             var now = ReadClock();
@@ -166,8 +190,9 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Deletes an invite (<c>DELETE /invites/{code}</c>). Refusals, in order: an unknown or expired code
-    /// (<see cref="StateFailureKind.UnknownInvite"/>), then the guild of the invite (<see cref="StateFailureKind.MissingAccess"/> when the bot
-    /// is not a member: hypothesis). Publishes an <see cref="InviteDeleted"/>.
+    /// (<see cref="StateFailureKind.UnknownInvite"/>), the guild of the invite (<see cref="StateFailureKind.MissingAccess"/> when the bot
+    /// is not a member: hypothesis), then the permission of the bot: <c>MANAGE_CHANNELS</c> in the channel of the invite or
+    /// <c>MANAGE_GUILD</c> in the guild (<see cref="StateFailureKind.MissingPermissions"/>). Publishes an <see cref="InviteDeleted"/>.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="code">The invite code.</param>
@@ -186,9 +211,17 @@ internal sealed partial class FakeDiscordState
             }
 
             var access = _access.ResolveGuild(caller, invite.GuildId, GuildAccessProfile.Denied);
-            if (!access.IsSuccess)
+            if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
+            }
+
+            if (
+                CheckPermissionsUnderLock(caller, guild, _channels[invite.ChannelId], RoutePermissions.ManageChannels) is { } missing
+                && CheckPermissionsUnderLock(caller, guild, channel: null, ManageGuildInvites) is not null
+            )
+            {
+                return missing;
             }
 
             var details = DetailsOf(invite);
@@ -207,13 +240,19 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    // Resolves a channel for an invite operation: a private channel has no invites (50003) and neither has a category (50024, hypothesis).
-    private StateResult<ChannelEntity> ResolveInvitableChannel(StateCaller caller, ulong channelId)
+    // Resolves a channel for an invite operation: access, the permission of the route, then the type (a private channel has no invites,
+    // 50003, and neither has a category, 50024, hypothesis).
+    private StateResult<ChannelEntity> ResolveInvitableChannel(StateCaller caller, ulong channelId, RequiredPermissions required)
     {
         var access = _access.ResolveChannel(caller, channelId);
         if (!access.TryGetValue(out var channel))
         {
             return access.Failure;
+        }
+
+        if (CheckChannelPermissionsUnderLock(caller, channel, required) is { } missing)
+        {
+            return missing;
         }
 
         return ChannelTraits.Of(channel.Kind).Family switch
@@ -222,6 +261,36 @@ internal sealed partial class FakeDiscordState
             ChannelFamily.Category => new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channel.Id),
             _ => channel,
         };
+    }
+
+    // `role_ids` of an invite: the roles need MANAGE_ROLES, and the bot cannot give a role that is not below its highest one (channel.mdx,
+    // "Create Channel Invite"). An ID that is no role of the guild, @everyone included, is ignored, as the whole list is once accepted.
+    private StateFailure? CheckInviteRolesUnderLock(StateCaller caller, GuildEntity guild, ImmutableArray<ulong> roleIds)
+    {
+        if (roleIds.IsDefaultOrEmpty)
+        {
+            return null;
+        }
+
+        if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.ManageRoles) is { } missing)
+        {
+            return missing;
+        }
+
+        foreach (var roleId in roleIds)
+        {
+            if (
+                roleId != guild.Id
+                && _roles.TryGetValue(roleId, out var role)
+                && role.GuildId == guild.Id
+                && CheckRoleBelowBotUnderLock(caller, guild, role) is { } above
+            )
+            {
+                return above;
+            }
+        }
+
+        return null;
     }
 
     private static void ValidateInviteCaller(StateCaller caller)

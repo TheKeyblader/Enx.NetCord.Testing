@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using Enx.NetCord.Testing.State;
 
@@ -29,8 +30,9 @@ internal static class InviteValidators
     /// Validates <c>POST /channels/{channel_id}/invites</c> with the spec's <c>CreateGuildInviteRequest</c>: <c>max_age</c> (0-5184000, default
     /// 86400), <c>max_uses</c> (0-100), <c>temporary</c>, <c>unique</c>, <c>target_type</c> (1 or 2), <c>target_user_id</c>,
     /// <c>target_application_id</c>, <c>role_ids</c> (at most 250) and <c>target_user_ids</c> (at most 1000), all optional and nullable. The docs
-    /// say the body is required, but NetCord sends none when it has no properties, so an absent body means the defaults (hypothesis). The roles
-    /// and the target user list are validated and ignored (no role assignment on use, no list of target users yet). A <c>target_type</c> of 1
+    /// say the body is required, but NetCord sends none when it has no properties, so an absent body means the defaults (hypothesis). The
+    /// target user list is validated and ignored (no list of target users yet); the roles are validated and passed to the state, which
+    /// checks that the bot may give them and then drops them (no role assignment on use). A <c>target_type</c> of 1
     /// needs <c>target_user_id</c> and 2 needs <c>target_application_id</c> (hypothesis: <c>BASE_TYPE_REQUIRED</c>). The inviter is the caller.
     /// </summary>
     /// <param name="request">The request.</param>
@@ -59,8 +61,8 @@ internal static class InviteValidators
             var targetType = FormValidation.ReadEnumeration(root, "target_type", TargetTypes, errors);
             var targetUserId = ReadOptionalSnowflake(root, "target_user_id", errors);
             var targetApplicationId = ReadOptionalSnowflake(root, "target_application_id", errors);
-            ReadIgnoredIdList(root, "role_ids", MaxRoleIds, errors);
-            ReadIgnoredIdList(root, "target_user_ids", MaxTargetUserIds, errors);
+            var roleIds = ReadIdList(root, "role_ids", MaxRoleIds, errors);
+            _ = ReadIdList(root, "target_user_ids", MaxTargetUserIds, errors);
 
             // When the ID was sent but is not a snowflake, its conversion error cuts this one (UR-074).
             if (targetType == 1 && targetUserId is null)
@@ -84,7 +86,8 @@ internal static class InviteValidators
                         unique ?? false,
                         targetType,
                         targetUserId,
-                        targetApplicationId
+                        targetApplicationId,
+                        roleIds
                     )
                 )
                 : DiscordError.InvalidFormBody(errors);
@@ -123,20 +126,21 @@ internal static class InviteValidators
             ? id
             : null;
 
-    // The spec types these as a string, an array of unique snowflakes or null; an array is checked, a string and null pass, anything else is a bad type.
-    private static void ReadIgnoredIdList(JsonElement root, string name, int maxItems, FormErrors errors)
+    // The spec types these as a string, an array of unique snowflakes or null; an array is checked and returned, a string and null pass
+    // and give nothing, anything else is a bad type.
+    private static ImmutableArray<ulong> ReadIdList(JsonElement root, string name, int maxItems, FormErrors errors)
     {
         if (!root.TryGetProperty(name, out var element) || element.ValueKind is JsonValueKind.Null or JsonValueKind.String)
         {
-            return;
+            return [];
         }
 
         if (element.ValueKind == JsonValueKind.Array)
         {
-            FormValidation.ReadSnowflakeArray(root, name, 0, maxItems, unique: true, errors);
-            return;
+            return FormValidation.ReadSnowflakeArray(root, name, 0, maxItems, unique: true, errors) is { } ids ? [.. ids] : [];
         }
 
         FormValidation.AddBadType(errors, name, "array");
+        return [];
     }
 }
