@@ -2645,6 +2645,21 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-228 — Fils : retour de l'accès et `THREAD_LIST_SYNC` (`test-manuel`, complète UR-205 et UR-214)
+
+- **Statut** : Ouvert (scénario de sonde : à joindre à MP-THREAD-02)
+- **Origine** : M4-REST-01G (`b2acf56f`) ; ADR 0020
+- **Concerne** : `THREAD_LIST_SYNC`, `channel-visibility`, `THREAD_MEMBERS_UPDATE`
+- **Hypothèse / décision** : l'event part à chaque gain d'accès, même sans fil actif ; gagner `MANAGE_THREADS` dans un salon déjà vu compte comme un gain d'accès ; le bot ajouté à un fil dont il ne voit pas le parent n'en est pas prévenu.
+- **Procédure** (bot non administrateur) :
+  1. Lui rendre `VIEW_CHANNEL` sur un salon qui a un fil public et un fil privé dont il est membre ; relever l'ordre des events et le `d` brut.
+  2. Recommencer sur un salon sans aucun fil.
+  3. Lui donner `MANAGE_THREADS` dans un salon déjà vu qui a un fil privé dont il n'est pas membre.
+  4. Lui retirer `VIEW_CHANNEL` sur le parent, puis le faire ajouter au fil par un modérateur.
+- **Résultat attendu (fake)** : 1 ⇒ `CHANNEL_UPDATE` puis un seul `THREAD_LIST_SYNC`, dont `members` ne contient que l'adhésion du bot ; 2 ⇒ le même event, `threads` vide ; 3 ⇒ un `THREAD_LIST_SYNC` avec le fil privé ; 4 ⇒ aucun event.
+- **Si différent** : `State/FakeDiscordState.BotView.cs` et `Gateway/Dispatch/ThreadDispatches.cs`.
+- **Réponse** : _(à remplir)_
+
 ### UR-227 — Exemple : deux façons de tester, modules déclarés deux fois (`décision`)
 
 - **Statut** : Ouvert
