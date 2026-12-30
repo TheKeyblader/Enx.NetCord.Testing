@@ -11,6 +11,9 @@ description: Conventions de tests du dépôt Enx.NetCord.Testing (xUnit v3, nomm
 - Requêtes REST du bot : préférer `discord.Recorded.ShouldHaveRequested…` / `ShouldNotHaveRequested`
   (ADR 0012) au LINQ sur `Recorded.Requests` ; elles valident le motif de route et listent le
   journal en cas d'échec.
+- Ce que le bot a écrit dans un salon : après la barrière (`FlushAsync`, ou `WaitForCommandAsync`), lire
+  `discord.Messages.In(channelId)` avec `ShouldHaveSent…` ; `Recorded` sert à vérifier la requête elle-même, une
+  tentative refusée ou « rien nulle part » (`ShouldNotHaveSent` ne juge qu'un salon).
 - Frames Gateway : `await discord.Gateway.FlushAsync(ct)`, puis lire `discord.Recorded.GatewayFrames` avec
   `ShouldHaveDispatched…` / `ShouldHaveSent…` (`ShouldNotHave…`) ; voir `docs/technical/assertions.md`,
   « Assertions sur les frames Gateway ».
