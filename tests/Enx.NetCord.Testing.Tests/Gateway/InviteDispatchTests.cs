@@ -128,6 +128,33 @@ public sealed class InviteDispatchTests
     }
 
     [Fact, Parity("INVITE_CREATE")]
+    public async Task CreateInvite_WithAndWithoutRoles_RoleIdsAreOnlyWrittenForTheFirst()
+    {
+        // role_ids is optional in the docs, which do not say when it is absent: omitted without a role is a hypothesis (UR-230).
+        await using var discord = CreateWithClock(out _);
+        var guild = discord.Seed.Guild("Test");
+        var player = guild.Role("Player");
+        var helper = guild.Role("Helper");
+        var general = guild.TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        using var connection = await IdentifyRawAsync(discord, GatewayIntents.GuildInvites);
+
+        var withRoles = await rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties { RoleIds = [helper, player] },
+            cancellationToken: Ct
+        );
+        var withoutRoles = await rest.CreateGuildChannelInviteAsync(general.Id, cancellationToken: Ct);
+        var first = await ReceiveDispatchAsync(connection, "INVITE_CREATE");
+        var second = await ReceiveDispatchAsync(connection, "INVITE_CREATE");
+
+        Assert.Equal(withRoles.Code, first.GetProperty("code").GetString());
+        Assert.Equal([Id(helper), Id(player)], first.GetProperty("role_ids").EnumerateArray().Select(id => id.GetString()));
+        Assert.Equal(withoutRoles.Code, second.GetProperty("code").GetString());
+        Assert.False(second.TryGetProperty("role_ids", out _));
+    }
+
+    [Fact, Parity("INVITE_CREATE")]
     public async Task CreateInvite_StreamTarget_CarriesTheTargetUser()
     {
         await using var discord = CreateWithClock(out _);
