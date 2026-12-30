@@ -2335,7 +2335,7 @@ comportement des messages de webhook (UR-187).
   `allowed_mentions`, que le fake notifie. « Selon la création » reste jugé le plus probable, avec une confiance
   faible : aucune source officielle ne l'établit.
 - **Pièces conservées par une édition** (`RetainedAttachment(Id, Index)`, `State/Inputs.cs`) : `null` garde tout,
-  sinon seules les pièces nommées restent (`RetainAttachments`, `KeptAttachmentCount`). Un ID que le message n'a
+  sinon seules les pièces nommées restent (`PrepareEditedMediaUnderLock`, `KeptAttachmentCount`). Un ID que le message n'a
   pas refuse l'édition avant toute écriture (`UnknownAttachmentIndex`, la première faute seulement) : `400` `50035`
   `ATTACHMENT_NOT_FOUND` à `attachments.N` (`N` = position dans le tableau envoyé), observé sur l'édition d'un
   message de salon (UR-011, 4.d) et extrapolé au callback 7 (`data.attachments.N`,
@@ -2343,6 +2343,13 @@ comportement des messages de webhook (UR-187).
   (`InteractionWebhookRefusal.UnknownAttachment`) ; les issues portent `AttachmentIndex`. Il est jugé après l'auteur
   (`50005`) et avant les composants et `50006` (hypothèse). Une **création** (envoi, callback 4, followup) ignore
   encore un tel ID (non observé).
+- **ID d'une édition** (M4-REST-01I) : `EditMessage`, le callback 7 et les éditions par jeton (webhook entrant, interaction,
+  followup qui complète un callback 5) appellent, après tous les contrôles et avant toute écriture,
+  `PrepareEditedMediaUnderLock` : il rend les pièces que le message aura (conservées puis nouvelles) et les composants
+  complétés contre elles, et alloue tous les ID, ceux des fichiers puis ceux des médias. `ApplyEditedMedia` écrit
+  ensuite pièces, embeds (`attachment://` réécrit) et composants, sans rien allouer. Une faute du générateur laisse donc le
+  message tel quel, ne publie rien et, pour un callback 7, laisse l'interaction sans réponse initiale
+  (`Interactions/EditAllocationTests`).
 - **Drapeaux d'une édition** (`EditedFlags`, une seule fonction pour `EditMessage`, le callback 7 et les
   éditions par jeton) : une édition qui envoie `flags` change `SUPPRESS_EMBEDS` (posé ou retiré) et peut **poser**
   `IS_COMPONENTS_V2` (`1 << 15`), jamais le retirer (`message.mdx`, Edit Message : « the `IS_COMPONENTS_V2` flag
@@ -2391,8 +2398,8 @@ comportement des messages de webhook (UR-187).
   `divider` vrai et `spacing` 1 ; conteneur : `accent_color` `null`, `spoiler` faux ; miniature, galerie :
   `description` `null`, `spoiler` faux ; fichier : `name` et `size` `null`). Une miniature n'écrit pas `size` (le
   schéma de réponse ne l'a pas). `FakeDiscordState.CompleteComponents` — appelée par les sites qui
-  écrivent des composants (`CreateMessage`, `EditMessage`, `CreateResponseUnderLock`, `UpdateSourceMessageUnderLock`,
-  le followup, `ApplyInteractionEditUnderLock`, l'exécution d'un webhook), **après** le règlement des pièces jointes —
+  écrivent des composants (`CreateMessage`, `CreateResponseUnderLock`, le followup, l'exécution d'un webhook et, pour toute
+  édition, `PrepareEditedMediaUnderLock`), **après** le règlement des pièces jointes —
   complète d'abord les emojis personnalisés (`MessageComponents.HasCustomEmoji`, `CompleteEmojis`, voir le
   point suivant), puis appelle
   `MessageComponents.ResolveMedia`, qui donne à chaque média un `id` du générateur (`ResolveNewId` + `_assigned`,
@@ -2915,9 +2922,8 @@ handler lève).
 
 Décision : [amendement 19B de l'ADR 0019](../adr/0019-permissions.md#amendement-19b--use_external_emojis-dans-le-texte-dun-message)
 (statut « Proposé »). La règle suit celle des mentions (« Permissions de mention », dans « Messages, pins et réactions ») :
-même porteur, mêmes opérations, aucun refus. Livré pour les routes de salon, le premier message d'un post de forum et le
-webhook entrant (PAR-PERM-06A) ; les écritures d'une interaction gardent le texte envoyé (**à implémenter, PAR-PERM-06B**,
-ci-dessous).
+même porteur, mêmes opérations, aucun refus. Elle vaut pour les routes de salon, le premier message d'un post de forum, le
+webhook entrant (PAR-PERM-06A) et les écritures d'une interaction (PAR-PERM-06B).
 
 **Règle** (`ReduceExternalEmojis`, `FakeDiscordState.Messages.cs`, sous le verrou ; motif `EmojiRules.TextPattern()`,
 `[GeneratedRegex]`, `State/Expressions.cs`) :
@@ -2944,17 +2950,12 @@ ci-dessous).
 - **Seed** : `Fixture` est exempté par les routes de salon. `EditMessageContent` (tests de l'état seulement) ne passe pas
   par `ApplyMentions` et ne réduit rien.
 
-**À implémenter (PAR-PERM-06B).** `InteractionWritePermissions(interaction)` (`FakeDiscordState.Interactions.cs`) rend
-aujourd'hui `ExternalEmojis: true` quelle que soit `app_permissions` ; il suffit d'y retirer le
-`with { ExternalEmojis = true }` pour que le callback 4, le callback 7, les followups et les éditions par jeton, qui
-l'appellent tous, lisent le bit `USE_EXTERNAL_EMOJIS`. Rien d'autre à changer dans l'écriture.
-
 | Opération qui écrit | Porteur | Tâche |
 | --- | --- | --- |
 | route de salon : `CreateMessage` (envoi, réponse, contenu propre d'un forward), `EditMessage` | appelant `Bot` : valeur **calculée** du salon, relue à chaque appel ; `Fixture` et salon privé exemptés | 06A |
 | création d'un post de forum : `CreatePost` (premier message, `BuildMessageUnderLock`) | appelant `Bot` : valeur **calculée** du forum (`permissionChannel`) ; `Fixture` exempté | 06A |
 | jeton d'un webhook entrant : `ExecuteWebhook`, `EditWebhookMessage` | `WebhookPermissionsUnderLock(webhook, channel)` : le créateur s'il est un bot (aucune permission s'il n'est plus membre) ; créateur non bot exempté | 06A |
-| interaction : callback 4, callback 7, followup, éditions par son jeton | bit `USE_EXTERNAL_EMOJIS` d'`InteractionSnapshot.AppPermissions`, telle que gardée, salon privé compris | 06B |
+| interaction : callback 4, callback 7, followup, éditions par son jeton | `InteractionWritePermissions(interaction)` (`FakeDiscordState.Interactions.cs`) : bit `USE_EXTERNAL_EMOJIS` d'`InteractionSnapshot.AppPermissions`, telle que gardée, salon privé compris | 06B |
 
 - `app_permissions` ([`interactions.md`](interactions.md), « Permissions d'écriture ») : `BotDmPermissions` et
   `ResponsePermissions` ont le bit, `PrivateChannelPermissions` ne l'a pas. Une réponse d'interaction dans un group DM ou un DM
@@ -2966,10 +2967,9 @@ l'appellent tous, lisent le bit `USE_EXTERNAL_EMOJIS`. Rien d'autre à changer d
   menu, d'un sondage. Écarts connus, à noter dans les lignes de parité.
 
 **Tests.** `Rest/Messages/ExternalEmojiPermissionTests` couvre les routes, le post de forum, le webhook entrant, le seed
-et le DM ; son test `InteractionResponse_WithoutThePermission_IsNotJudgedYet` fige l'état d'avant 06B, qui le remplace.
-**Attendus de 06B**, `Interactions/ExternalEmojiWriteTests` : callback 4, callback 7, followup, édition d'`@original` ; DM
-du bot, group DM ; application sans utilisateur bot (`@everyone`). 06B reprend aussi la phrase de
-[`rest-validation.md`](rest-validation.md), « Permissions des messages ».
+et le DM. `Interactions/ExternalEmojiWriteTests` couvre les écritures d'une interaction : callbacks 4, 5 complété et 7,
+followup, éditions par jeton, éphémères, Text Display, fil, les quatre salons privés, application sans utilisateur bot
+(`@everyone`), installation utilisateur (l'invocateur), permission changée après la création, dispatch.
 
 | | Règle retenue | Statut |
 | --- | --- | --- |
@@ -3392,8 +3392,8 @@ seed les ont lus avant) :
   `CompleteComponents(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty` (la résolution des
   médias, « Médias des composants V2 », vaut pour le seed comme pour une route : un message seedé V2 qui a une miniature,
   une galerie ou un fichier **consomme des IDs du générateur**, un par média après l'ID du message, dans l'ordre du
-  document ; sans média, aucun ; un refus n'en consomme aucun). `CompleteComponents` a deux surcharges, `JsonElement?`
-  (entrée d'une création) et `JsonElement` (liste déjà connue, écrite par une édition).
+  document ; sans média, aucun ; un refus n'en consomme aucun). `CompleteComponents` rend `null` pour une
+  entrée `null` : `[]` à une création, « inchangés » à une édition.
 - `FindMessageComponentUnderLock` rend toujours le composant ou lève : un clic sur un composant que le message n'a pas
   est refusé pour **tout** message, seedé compris (`InvalidOperationException`, « it has no component » quand la liste est
   vide). `ComponentInteractionData.ComponentId` est un `int` non nul : `MessageComponents.IdOf` d'un composant trouvé est
@@ -4075,7 +4075,8 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
   prennent la valeur calculée du salon de l'interaction, ou du salon résolu ; `CurrentUserGuildOf` prend
   `GuildPermissionsUnderLock`. `BotDmPermissions`, `PrivateChannelPermissions`, `ResponsePermissions` et
   `InstalledApplicationPermissionsUnderLock` sont des règles à part (« Installations d'une interaction ») ; la dernière
-  applique au salon le seul overwrite d'`@everyone` avant de réduire aux permissions d'une réponse (hypothèse).
+  applique au salon le seul overwrite d'`@everyone` (hypothèse) et rend la valeur entière, que
+  `InvocationPermissionsUnderLock` réduit aux permissions d'une réponse et où `MaySendTtsUnderLock` lit le bit du `tts`.
 - **Qui est administrateur** : `HasAdministratorUnderLock` ne lit que les rôles. `IsOwnerOrAdministrator` (avec le
   propriétaire) juge le refus d'un timeout et la visibilité d'une commande (`HiddenCommandMessageUnderLock`), qui retire
   aussi `ADMINISTRATOR` des permissions comparées à `default_member_permissions` : le bit qu'un overwrite de salon
@@ -4518,7 +4519,6 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
-| PAR-PERM-06B | amendement 19B de l'ADR 0019 : sans `USE_EXTERNAL_EMOJIS`, les écritures d'une interaction réduisent aussi l'emoji d'une autre guilde à `:nom:` (« Emojis externes dans le texte d'un message ») |
 
 ## Tests
 

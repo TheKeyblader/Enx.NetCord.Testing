@@ -445,42 +445,13 @@ internal sealed partial class FakeDiscordState
         ((requested ?? 0) & CallbackMessageFlags) | (interaction.ForcesEphemeral ? EphemeralFlag : 0);
 
     /// <summary>
-    /// What the text an interaction writes may hold (ADR 0019, § 2), whoever created the message: <c>MENTION_EVERYONE</c> is read from the
-    /// <c>app_permissions</c> the interaction carries (<c>change-log.mdx</c>, 2022-06-29 and 2023-11-01), as sent, in a private channel and
-    /// for a user installation too. The external emojis are kept whatever they hold: <c>USE_EXTERNAL_EMOJIS</c> is not judged here yet
-    /// (amendment 19B). A filter, never a refusal.
+    /// What the text an interaction writes may hold (ADR 0019, § 2 and amendment 19B), whoever created the message: <c>MENTION_EVERYONE</c>
+    /// and <c>USE_EXTERNAL_EMOJIS</c> are read from the <c>app_permissions</c> the interaction carries (<c>change-log.mdx</c>, 2022-06-29 and
+    /// 2023-11-01), as sent, in a private channel and for a user installation too. Those of a private channel other than the DM with the bot
+    /// never hold <c>USE_EXTERNAL_EMOJIS</c> (<see cref="PrivateChannelPermissions"/>). A filter, never a refusal.
     /// </summary>
     private static MessageWritePermissions InteractionWritePermissions(InteractionSnapshot interaction) =>
-        MessageWritePermissions.From(interaction.AppPermissions) with
-        {
-            ExternalEmojis = true,
-        };
-
-    /// <summary>
-    /// Whether the messages an interaction creates keep their <c>tts</c> (<see cref="InteractionSnapshot.MaySendTts"/>): the
-    /// <c>SEND_TTS_MESSAGES</c>, in the channel, of whoever its <c>app_permissions</c> come from, read before they are cut to
-    /// <see cref="ResponsePermissions"/>, which do not include it. That is the bot user, or <c>@everyone</c> where the application is installed
-    /// without it (<c>change-log.mdx</c>, 2022-06-29), or the invoking user when only their installation authorizes the interaction (hypothesis).
-    /// A private channel keeps the <c>tts</c> (hypothesis), as a channel route does. Call only under the lock.
-    /// </summary>
-    private bool MaySendTtsUnderLock(ChannelEntity channel, GuildEntity? guild, InteractionOwners owners, ulong userPermissions)
-    {
-        if (guild is null)
-        {
-            return true;
-        }
-
-        var everyone = _roles[guild.Id].Permissions;
-        var bits = owners.GuildInstall is null
-            ? userPermissions
-            : BotChannelPermissionsUnderLock(guild, channel)
-                ?? (
-                    (everyone & AdministratorPermission) != 0
-                        ? AllPermissions
-                        : ApplyEveryoneOverwrite(everyone, guild, OverwrittenChannelUnderLock(channel))
-                );
-        return (bits & (ulong)Permissions.SendTtsMessages) != 0;
-    }
+        MessageWritePermissions.From(interaction.AppPermissions);
 
     /// <summary>
     /// An interaction whose request matched the state, ready to be committed by <see cref="CommitCommandInteractionUnderLock"/>: a command (with
@@ -1059,13 +1030,16 @@ internal sealed partial class FakeDiscordState
             return Refuse(interaction, input, InteractionCallbackRefusal.EmptyMessage, elapsed);
         }
 
-        // Allocated before anything is written: a fault of the generator leaves the interaction unacknowledged and the message as it was.
-        List<AttachmentValue> added = deferred || input.Message is not { } toUpload ? [] : AllocateAttachments(toUpload.Attachments, now);
+        // Before anything is written: a fault of the generator also leaves the interaction unacknowledged.
+        var data = deferred ? null : input.Message;
+        var media = data is null
+            ? default
+            : PrepareEditedMediaUnderLock(message, data.RetainedAttachments, data.Attachments, data.Components, now);
         var callback = new InteractionCallbackValue(input.Type, input.Data, now, deferred, ephemeral, input.Entry);
         interaction.Callback = callback;
         interaction.ResponseMessageId = message.Id;
         _interactionMessageIds.Add(message.Id);
-        if (deferred || input.Message is not { } data)
+        if (data is null)
         {
             // Nothing to write (a 6, or a 7 whose data is absent or null), but the message is still returned: the spec requires
             // resource.message for an UpdateMessageInteractionCallbackResponse (7), and the route reads response_message_loading from
@@ -1083,20 +1057,7 @@ internal sealed partial class FakeDiscordState
             message.Content = data.Content ?? string.Empty;
         }
 
-        RetainAttachments(message, data.RetainedAttachments);
-        message.Attachments.AddRange(added);
-        if (data.Embeds is { } embeds)
-        {
-            // The attachments are settled first: an embed refers to a file the message has once the update is applied (UR-107).
-            message.Embeds.Clear();
-            message.Embeds.AddRange(AttachmentLinks.Rewrite(embeds, channel.Id, message.Attachments));
-        }
-
-        if (data.Components is { } components)
-        {
-            message.Components = CompleteComponents(components, channel.Id, message.Attachments, now);
-        }
-
+        ApplyEditedMedia(message, media, data.Embeds);
         message.Flags = EditedFlags(message, data.Flags);
         RebuildEditedMentions(
             message,

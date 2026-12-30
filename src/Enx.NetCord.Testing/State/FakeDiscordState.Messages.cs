@@ -742,35 +742,18 @@ internal sealed partial class FakeDiscordState
             }
 
             var now = instant ?? ReadClock();
+            var media = PrepareEditedMediaUnderLock(message, input.RetainedAttachments, input.NewAttachments, input.Components, now);
             if (input.ChangeContent)
             {
                 message.Content = input.Content ?? string.Empty;
             }
 
-            RetainAttachments(message, input.RetainedAttachments);
             if (removesStickers)
             {
                 message.Stickers = [];
             }
 
-            if (input.NewAttachments is { Count: > 0 } added)
-            {
-                message.Attachments.AddRange(AllocateAttachments(added, now));
-            }
-
-            if (input.Embeds is not null)
-            {
-                // The attachments are settled first: an embed refers to a file the message has once the edit is applied.
-                message.Embeds.Clear();
-                message.Embeds.AddRange(AttachmentLinks.Rewrite(input.Embeds, channel.Id, message.Attachments));
-            }
-
-            if (input.Components is { } newComponents)
-            {
-                // The attachments are settled first: a file component names one the message has once the edit is applied.
-                message.Components = CompleteComponents(newComponents, channel.Id, message.Attachments, now);
-            }
-
+            ApplyEditedMedia(message, media, input.Embeds);
             message.Flags = EditedFlags(message, input.Flags);
 
             // Once the content, the components and the flags are settled: the mentions are read from the message as it now is.
@@ -809,12 +792,50 @@ internal sealed partial class FakeDiscordState
             ? message.Attachments.Count
             : message.Attachments.Count(attachment => retained.Any(kept => kept.Id == attachment.Id));
 
-    // Null keeps every attachment.
-    private static void RetainAttachments(MessageEntity message, IReadOnlyList<RetainedAttachment>? retained)
+    /// <summary>
+    /// The attachments a message has after an edit, those it keeps (all of them when <paramref name="retained"/> is <see langword="null"/>)
+    /// then its new files, and the components to store, <see langword="null"/> when the edit sends none. A file component names an attachment
+    /// the message has once the edit is applied. Every ID the edit needs is allocated here, those of the files before those of the media of the
+    /// components, and the message is not touched: when the generator fails, it is as it was. Call only under the lock, after every check and
+    /// before anything is written.
+    /// </summary>
+    private (List<AttachmentValue> Attachments, JsonElement? Components) PrepareEditedMediaUnderLock(
+        MessageEntity message,
+        IReadOnlyList<RetainedAttachment>? retained,
+        IReadOnlyList<NewAttachment>? files,
+        JsonElement? components,
+        DateTimeOffset now
+    )
     {
-        if (retained is not null)
+        List<AttachmentValue> attachments =
+        [
+            .. message.Attachments.Where(attachment => retained is null || retained.Any(kept => kept.Id == attachment.Id)),
+            .. AllocateAttachments(files, now),
+        ];
+        return (attachments, CompleteComponents(components, message.ChannelId, attachments, now));
+    }
+
+    /// <summary>
+    /// Writes what <see cref="PrepareEditedMediaUnderLock"/> prepared, and the embeds of the edit when it sends some: an <c>attachment://</c>
+    /// URL names a file the message has once the edit is applied (UR-107). Allocates nothing.
+    /// </summary>
+    private static void ApplyEditedMedia(
+        MessageEntity message,
+        (List<AttachmentValue> Attachments, JsonElement? Components) media,
+        IReadOnlyList<EmbedValue>? embeds
+    )
+    {
+        message.Attachments.Clear();
+        message.Attachments.AddRange(media.Attachments);
+        if (embeds is not null)
         {
-            message.Attachments.RemoveAll(attachment => !retained.Any(kept => kept.Id == attachment.Id));
+            message.Embeds.Clear();
+            message.Embeds.AddRange(AttachmentLinks.Rewrite(embeds, message.ChannelId, message.Attachments));
+        }
+
+        if (media.Components is { } components)
+        {
+            message.Components = components;
         }
     }
 
@@ -1037,19 +1058,17 @@ internal sealed partial class FakeDiscordState
     // Components V2 get their IDs and resolved attachments (MessageComponents.ResolveMedia). Components that need neither, or none, are stored as
     // given and consume no ID. Call only under the lock.
     private JsonElement? CompleteComponents(
-        JsonElement? components,
-        ulong channelId,
-        IReadOnlyList<AttachmentValue> attachments,
-        DateTimeOffset now
-    ) => components is { } value ? CompleteComponents(value, channelId, attachments, now) : null;
-
-    private JsonElement CompleteComponents(
-        JsonElement components,
+        JsonElement? sent,
         ulong channelId,
         IReadOnlyList<AttachmentValue> attachments,
         DateTimeOffset now
     )
     {
+        if (sent is not { } components)
+        {
+            return null;
+        }
+
         if (MessageComponents.HasCustomEmoji(components))
         {
             components = MessageComponents.CompleteEmojis(components, id =>
