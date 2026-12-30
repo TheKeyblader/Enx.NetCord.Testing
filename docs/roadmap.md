@@ -59,6 +59,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] DOC-ARCH-06 — `architecture.md` : 08B, 08C (et lots suivants livrés) — architect — M4-REST-08B, M4-REST-08C
 - [ ] M4-T-08 — Conformité du journal d'audit, ce que 08A à 08C n'ont pas couvert — test-engineer — M4-REST-08B, M4-REST-08C
 - [~] (docs-writer, test-engineer ; APPROVE, corrections en cours) DOC-AUDIT-01 — Recette : bot de modération et journal d'audit ; dire qu'un ban seedé sans modérateur n'écrit rien ; guides 01 (vers la ligne 491) et 03 (vers la ligne 580) : l'event du journal est envoyé — docs-writer, test-engineer — M4-REST-08C
+- [ ] DOC-AUDIT-02 — `07-recipes.md`, journal d'audit : liste des actions « pas encore » journalisées à réduire après 08D, 08E et 08F — docs-writer — M4-REST-08F
 - [ ] MP-AUDIT-01 — Sonde des hypothèses AL jouables (UR-243 à UR-245) — discord-prober — M4-REST-08A
 - [ ] M4-REST-09 — Entitlements/SKUs de test, soundboard, voice regions (`/gateway`, `/gateway/bot` livrées par M3-06) — rest-implementer — M1-03
 - [ ] M4-REST-10C — `ROLE_ICONS`, `ENHANCED_ROLE_COLORS`, stickers Lottie avec `VERIFIED`/`PARTNERED` (ADR 0018 § 6) — rest-implementer — M4-REST-10, MP-UR176
