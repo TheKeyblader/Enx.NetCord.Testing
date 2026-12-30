@@ -2710,7 +2710,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   9. Un compte humain vote dans un fil archivé : vote accepté ou non, fil désarchivé ou non, events (P23).
   10. Créer un fil depuis un message à sondage, puis `expire` et votants sur le message de départ du fil (type 21).
   11. Interactions (M4-REST-06C) : `poll` dans un followup éphémère, puis dans un `defer` éphémère complété ; callback 7 sur un message à sondage ; `PATCH …/@original` avec `poll` sur une réponse déjà affichée ; le même sur un `defer`, avec `flags: 32768` ; premier followup `{"flags":64,"poll":…}` après un `defer` **public** ; `defer`, `PATCH` du message en attente par la route de salon, puis followup avec `poll` seul. Relever statut, code et champ.
-  12. Sondage dont une réponse porte un emoji animé de la guilde, donné par son seul `id` : lire le message, voter pour elle, terminer, lire le message de résultat (M4-T-06 ; pas encore dans la sonde).
+  12. Sondage dont une réponse porte un emoji animé de la guilde, donné par son seul `id` : lire le message, voter pour elle, terminer, lire le message de résultat (M4-T-06 ; dans la sonde par MP-POLL-02).
 - **Résultat attendu (fake prévu)** : 1 ⇒ 400 `520003` partout ; 2 ⇒ 400 `520006`, 400 `520001`, 403 `50005` ; 5 ⇒ 400 `50035` ; 8 ⇒ `MESSAGE_POLL_VOTE_ADD` puis `_REMOVE`, sans `MESSAGE_UPDATE` ; 9 ⇒ vote impossible ; 10 ⇒ `520006`, puis `10008` ; 11 ⇒ 400 `50035` au champ `poll` (les deux éphémères), 400 `520003`, sondage ignoré, 400 `50035`, 400 `50035` (hypothèse fragile : `flags: 64` est ailleurs ignoré après un `defer` public), sondage créé ; 12 ⇒ hypothèse inverse du fake : Discord rendrait `name` et `animated` (le fake rend `name: null` et omet `victor_answer_emoji_name`), à relever ; pour le reste, relever et comparer aux hypothèses.
 - **Si différent** : ADR 0021 § 3 pour 1, sinon les lignes P1 à P23.
 - **Réponse** : _(à remplir)_
@@ -2734,9 +2734,10 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 ### UR-229 — Seed : DM refusés, invitations, emojis d'une autre guilde (`décision`)
 
 - **Statut** : Ouvert
-- **Origine** : lot ADR-SEED (`bb96c01e`, `388cd86a`, `58dbd615`) ; amendements 04S et 04H de l'ADR 0004, 19B de l'ADR 0019 ; 04S livré par M1-06K, le reste à implémenter
+- **Origine** : lot ADR-SEED (`bb96c01e`, `388cd86a`, `58dbd615`) ; amendements 04S et 04H de l'ADR 0004, 19B de l'ADR 0019 ; 04S livré par M1-06K, 04H par M4-REST-03D et 03E, 19B en cours (PAR-PERM-06A)
 - **Concerne** : `Seed.SetAcceptsDirectMessages`, `channel.Invite`, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite`, contenu des messages
 - **Hypothèse / décision** : (1) refuser les DM se règle par utilisateur, par un geste (`Seed.SetAcceptsDirectMessages(userId, false)`) ; l'ouverture du DM réussit, l'envoi rend 403 `50007`. (2) `general.Invite(inviterId, options)` rend le code ; un membre entre par `InviteCode`, ce qui compte une utilisation. (3) Sans `USE_EXTERNAL_EMOJIS`, l'emoji d'une autre guilde devient `:nom:` dans le texte, sans refus.
+- **Limite connue** : un membre entré par `InviteCode` ne garde pas la source de son adhésion ; `GuildUserInfo.SourceInviteCode` (`SearchGuildUsersAsync`) reste `null`, alors que Discord le remplit. L'amendement 04H l'écarte ; si ton bot s'en sert, dis-le (M4-REST-03H).
 - **Alternatives** : (1) réglage par guilde, comme sur Discord, ou option à la création ; (2) `guild.Invite(...)`, ou compteur réglé à la main ; (3) refuser le message, ou ne rien juger.
 - **Réponse** : _(à remplir)_
 
@@ -2747,9 +2748,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Concerne** : `50007`, `50278` ; `INVITE_DELETE`, `GUILD_MEMBER_ADD` ; `USE_EXTERNAL_EMOJIS`
 - **Procédure** :
   1. Un compte ferme ses DM pour la seule guilde commune : ouvrir le DM, envoyer un message valide, puis un corps invalide ; modifier un ancien message, réagir, saisir ; répondre à une commande lancée dans ce DM. Refaire avec un compte sans guilde commune.
-  2. Un compte entre par une invitation à une seule utilisation (bot avec `MANAGE_CHANNELS`, intents `GUILD_INVITES` et `GUILD_MEMBERS`) ; puis par une invitation illimitée.
+  2. Un compte entre par une invitation à une seule utilisation (bot avec `MANAGE_CHANNELS`, intents `GUILD_INVITES` et `GUILD_MEMBERS`) ; puis par une invitation illimitée. Refaire avec une invitation qui donne deux rôles, dont un supprimé avant l'arrivée : relever `roles` de `GUILD_MEMBER_ADD`, un éventuel `GUILD_MEMBER_UPDATE`, et `roles` de l'invitation lue sans `MANAGE_GUILD` ; créer deux invitations identiques sauf leurs rôles (même code ou non), puis une avec le rôle géré du bot (M4-REST-03F ; pas encore dans la sonde).
   3. Bot sans `USE_EXTERNAL_EMOJIS` : emoji d'une autre de ses guildes dans `content`, un embed, un bouton, un Text Display, par envoi, édition, webhook du bot et réponse d'interaction ; puis un emoji d'application et un ID inexistant.
-- **Résultat attendu (fake prévu)** : 1 ⇒ ouverture 200, envoi 403 `50007`, `50035` d'abord pour le corps invalide, le reste accepté ; 2 ⇒ `INVITE_DELETE` avant `GUILD_MEMBER_ADD`, invitation absente des listes ; `uses` augmente de un pour l'illimitée ; 3 ⇒ 200 et `:nom:` dans `content` et le Text Display ; relever le reste.
+- **Résultat attendu (fake prévu)** : 1 ⇒ ouverture 200, envoi 403 `50007`, `50035` d'abord pour le corps invalide, le reste accepté ; 2 ⇒ `INVITE_DELETE` avant `GUILD_MEMBER_ADD`, invitation absente des listes ; `uses` augmente de un pour l'illimitée ; rôles présents dès `GUILD_MEMBER_ADD`, le rôle supprimé ignoré, `roles` rendu à tous, deux codes différents, rôle géré écarté sans erreur ; 3 ⇒ 200 et `:nom:` dans `content` et le Text Display ; relever le reste.
 - **Si différent** : amendements 04S, 04H et 19B, et leurs consignes de `docs/technical/state.md`.
 - **Réponse** : _(à remplir)_
 

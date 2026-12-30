@@ -357,4 +357,84 @@ public sealed class RecipesGuideTests
         general.Vote(poll.Id, 1, alice);
         Assert.Throws<InvalidOperationException>(() => general.Vote(poll.Id, 2, alice)); // single choice
     }
+
+    // "Savoir qui a invité qui".
+    [Fact]
+    public async Task GuildUserAdd_UsesComparedWithTheCache_FindsTheInviter()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: Permissions.ManageGuild);
+        var (alice, bob) = (guild.Member("alice"), guild.Member("bob"));
+        var general = guild.TextChannel("general");
+        var fromAlice = general.Invite(alice);
+        general.Invite(bob);
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers });
+
+        // The bot under test: it remembers the uses, then looks for the invite whose uses went up.
+        var uses = new Dictionary<string, int>();
+        var invitedBy = new Dictionary<ulong, ulong>();
+        client.GuildUserAdd += async member =>
+        {
+            foreach (var invite in await client.Rest.GetGuildInvitesAsync(member.GuildId, cancellationToken: Ct))
+            {
+                if (invite.Uses > uses.GetValueOrDefault(invite.Code))
+                {
+                    invitedBy[member.Id] = invite.Inviter!.Id;
+                }
+
+                uses[invite.Code] = invite.Uses!.Value;
+            }
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        foreach (var invite in await client.Rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct))
+        {
+            uses[invite.Code] = invite.Uses!.Value;
+        }
+
+        var carol = guild.Member("carol", options: new() { InviteCode = fromAlice });
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(alice, invitedBy[carol]);
+    }
+
+    // "Invitation épuisée ou révoquée".
+    [Fact]
+    public async Task InviteDelete_LastUseThenRevocation_IsReceived()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: Permissions.ManageGuild | Permissions.ManageChannels);
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+        var single = general.Invite(alice, new SeededInviteOptions { MaxUses = 1 });
+        var other = general.Invite(alice);
+        using var client = discord.CreateGatewayClient(
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers | GatewayIntents.GuildInvites }
+        );
+        var events = new List<string>();
+        client.InviteDelete += invite =>
+        {
+            events.Add($"delete {invite.InviteCode}");
+            return default;
+        };
+        client.GuildUserAdd += member =>
+        {
+            events.Add("join");
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        guild.Member("bob", options: new() { InviteCode = single });
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([$"delete {single}", "join"], events);
+        var left = await client.Rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct);
+        Assert.Equal([other], left.Select(invite => invite.Code));
+
+        guild.DeleteInvite(other);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal($"delete {other}", events[^1]);
+    }
 }

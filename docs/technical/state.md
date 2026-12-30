@@ -3936,8 +3936,8 @@ jugé d'abord ; édition, suppression, réaction, pin et saisie acceptés ; envo
 ### Invitations par le seed
 
 Décision : [amendement 04H de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04h--invitations-par-le-seed)
-(statut « Proposé »). L'état des invitations : « Invitations », plus haut. Il reste à implémenter la traduction de `uses`
-dans `INVITE_CREATE` (M4-REST-03E, « Lectures et Gateway »).
+(statut « Proposé »), livré par M4-REST-03D (état, seed) et M4-REST-03E (`uses` d'`INVITE_CREATE`). L'état des invitations :
+« Invitations », plus haut.
 
 **Surface publique** :
 
@@ -4011,15 +4011,13 @@ Un refus à l'adhésion ne crée ni utilisateur ni membre et ne consomme aucun I
 
 **Lectures et Gateway** : `uses` réel dans `GET /channels/{channel_id}/invites` et `GET /guilds/{guild_id}/invites` (masqué
 sans `MANAGE_GUILD`) ; `approximate_member_count` suit l'adhésion. `InviteDeleted` passe par la règle de
-permission existante (« Ce que la Gateway dit au bot »), sans code Gateway. **`INVITE_CREATE` (M4-REST-03E,
-gateway-implementer), à implémenter** : `InviteDispatches.CreateOf` écrit `invite.Uses`, donc le compteur d'une
-invitation seedée déjà utilisée ; il doit écrire la constante `0` (`gateway-events.mdx` : « always will be 0 »), seule ligne
-de code Gateway du lot, avec son test (vrai `GatewayClient`, invitation seedée à `Uses = 41` : l'event porte 0, la liste
-REST 41) et la note de [`gateway.md`](gateway.md), « Invitations ».
+permission existante (« Ce que la Gateway dit au bot »), sans code Gateway. `InviteCreated` porte le `Uses` réel, mais
+`INVITE_CREATE` écrit toujours 0, même pour une invitation seedée déjà utilisée (`gateway-events.mdx` : « always will be 0 » ;
+[`gateway.md`](gateway.md), « Invitations »).
 
 **Tests** : `Facade/SeedInviteTests` (réglages relus par un vrai `RestClient`, bornes, refus),
 `Facade/SeedInviteJoinTests` (`uses`, épuisement, refus d'adhésion), `Facade/SeedInviteGatewayTests` (vrai
-`GatewayClient`, sans regarder `uses`), `State/InviteStateTests` (faits, atomicité, `CreatedAt` futur ou extrême).
+`GatewayClient` : `uses` à 0, ordre à l'épuisement, intents, permission), `State/InviteStateTests` (faits, atomicité, `CreatedAt` futur ou extrême).
 
 | Règle | Statut | Point |
 | --- | --- | --- |
@@ -4520,7 +4518,6 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
-| M4-REST-03E | amendement 04H de l'ADR 0004 : `uses` à 0 dans `INVITE_CREATE` (« Invitations par le seed ») |
 | PAR-PERM-06B | amendement 19B de l'ADR 0019 : sans `USE_EXTERNAL_EMOJIS`, les écritures d'une interaction réduisent aussi l'emoji d'une autre guilde à `:nom:` (« Emojis externes dans le texte d'un message ») |
 
 ## Tests
