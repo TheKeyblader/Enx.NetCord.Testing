@@ -800,8 +800,9 @@ Décision : [ADR 0017](../adr/0017-custom-emojis-and-stickers.md), § 3 ; faits 
   `GUILD_MEMBER_ADD`, dans l'ordre des faits (hypothèse, UR-230) ; l'adhésion de tout autre tiers, `GUILD_MEMBER_ADD` seul.
   Chaque event a son propre intent, et le bot sans `MANAGE_CHANNELS` ne reçoit que le second ([`state.md`](state.md),
   « Invitations par le seed »).
-- **Non écrits** : `target_application` (l'état n'a que son ID, la réponse REST ne le rend pas non plus) et `role_ids` (validés
-  puis oubliés) : M4-REST-03B. `type` n'est pas dans la table des docs ; NetCord le lit (`Invite.Type`) et prend son absence
+- **Non écrits** : `target_application` (l'état n'a que son ID, la réponse REST ne le rend pas non plus ; M4-REST-03B) et
+  `role_ids` (documenté, facultatif ; `InviteSnapshot`, que porte `InviteCreated`, n'a pas les rôles ; à implémenter,
+  M4-REST-03G). `type` n'est pas dans la table des docs ; NetCord le lit (`Invite.Type`) et prend son absence
   pour 0, une invitation de guilde, la seule que le fake connaisse.
 - **Sans fait, donc sans dispatch** : une invitation réutilisée (`unique` faux) et une invitation expirée.
 - **Salon supprimé** : un `INVITE_DELETE` par invitation vivante, en ordre de création, puis `CHANNEL_DELETE`. Les docs
@@ -1481,7 +1482,9 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 
 ## À implémenter
 
-Rien de décidé n'attend dans la Gateway ; les events non produits sont marqués † dans la table des intents.
+- **M4-REST-03G** : `role_ids` d'`INVITE_CREATE` (« Invitations »), une fois les rôles portés par `InviteSnapshot`.
+
+Les events non produits sont marqués † dans la table des intents.
 
 ## Tests
 
