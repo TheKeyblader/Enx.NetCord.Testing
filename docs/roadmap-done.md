@@ -358,6 +358,7 @@ Implémentation :
 - [x] M4-REST-08A — Fait (merge M4-REST-08A, commits `694fcb54`, `b344589a`, `5594ed3d` ; APPROVE, MINOR traités ; UR-242 à UR-245) — ADR 0023 : journal d'audit, socle (origine, raison, enregistreur, route de lecture) ; expulsion, ban, levée de ban ; `Ban` et `RemoveMember` du seed — rest-implementer — M4-ADR-23, M4-REST-07C
 - [x] M4-REST-07F — Fait (merge M4-REST-08A, commit `71df4f7b` ; APPROVE) — `PermissionNote` des assertions Gateway : les cinq `GUILD_SCHEDULED_EVENT_*` (et `AUTO_MODERATION_*` après 07E), `assertions.md` ; textes de `state.md`, `State/{ScheduledEvents,StageInstances,AutoModeration}.cs` qui disent encore la Gateway à venir ; AM10 de `rest-validation.md` : chaîne vide documentée (`change-log.mdx`), restent supposés l'ordre, le `""` d'un `matched_content` `null` et l'exception de mention — rest-implementer — M4-REST-07E, M4-REST-08A
 - [x] DOC-EVENT-01 — Fait (merge DOC-EVENT-01, commits `b48f025f`, `3118964`, `67aef1d`, `07ad646`, `9274ddb` ; APPROVE, MINOR traités ; UR-239 à UR-241) — Recettes : événements planifiés, scènes, auto-modération — docs-writer, test-engineer — M4-REST-07E
+- [x] DOC-ARCH-05 — Fait (merge DOC-ARCH-05, commits `1b07f4c8`, `2de934d3` ; APPROVE) — `architecture.md` : lots 07C, 07D, 07E, 08A livrés ; `interactions.md` (« `stage_instances`… vides ») — architect — M4-REST-07E, M4-REST-08A
 
 ## M5 — Hosting
 
