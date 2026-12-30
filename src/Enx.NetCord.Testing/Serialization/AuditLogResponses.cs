@@ -34,7 +34,7 @@ internal sealed class GuildAuditLogResponse
 }
 
 /// <summary>The Discord <c>AuditLogEntryResponse</c>. The Gateway event is this object plus <c>guild_id</c>.</summary>
-internal class AuditLogEntryResponse
+internal sealed class AuditLogEntryResponse
 {
     [JsonPropertyName("id")]
     public required string Id { get; init; }

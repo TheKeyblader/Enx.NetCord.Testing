@@ -2300,8 +2300,8 @@ de `after=0`.
 ### Rendu
 
 `Serialization/AuditLogResponses.cs` (`GuildAuditLogResponse`, `AuditLogEntryResponse`), contexte
-`FakeDiscordJsonContext`. `AuditLogEntryResponse` n'est pas `sealed` : le dispatch (08C) lui ajoute `guild_id`
-([`gateway.md`](gateway.md)).
+`FakeDiscordJsonContext`. `AuditLogEntryResponse` est `sealed` : le dispatch (`AuditLogDispatches`) n'en hérite pas, il
+recopie les propriétés de l'entrée sérialisée et ajoute `guild_id` ([`gateway.md`](gateway.md)).
 
 - **Réponse** : huit tableaux **toujours présents** (requis par la spec ; NetCord en fait huit dictionnaires et lève sur
   un `null` ou un ID en double) : `audit_log_entries`, `users`, `webhooks`, `threads`, `guild_scheduled_events`,

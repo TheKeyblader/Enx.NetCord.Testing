@@ -21,6 +21,8 @@ public sealed class GatewayFrameAssertionMessageTests
     private const string InviteNote = "MANAGE_CHANNELS in the channel of the invite";
     private const string ScheduledEventNote = "The bot may not see the scheduled event";
     private const string AutoModerationNote = "this event needs MANAGE_GUILD in the guild";
+    private const string AuditLogNote =
+        "The bot may lack a permission: this event needs VIEW_AUDIT_LOG in the guild. A gesture of the seed writes an audit log entry only when it names its author, such as with moderatorId.";
     private const string UnseenThreadNote =
         "The bot may not see the thread: it needs to see its parent channel and, for a private thread, to be in it or have MANAGE_THREADS.";
 
@@ -254,6 +256,7 @@ public sealed class GatewayFrameAssertionMessageTests
     [InlineData("AUTO_MODERATION_RULE_UPDATE", AutoModerationNote)]
     [InlineData("AUTO_MODERATION_RULE_DELETE", AutoModerationNote)]
     [InlineData("AUTO_MODERATION_ACTION_EXECUTION", AutoModerationNote)]
+    [InlineData("GUILD_AUDIT_LOG_ENTRY_CREATE", AuditLogNote)]
     [InlineData("STAGE_INSTANCE_CREATE", null)]
     [InlineData("THREAD_LIST_SYNC", null)]
     [InlineData("GUILD_MEMBER_ADD", null)]
@@ -272,7 +275,17 @@ public sealed class GatewayFrameAssertionMessageTests
             }
         )
         {
-            foreach (var note in new[] { UnseenChannelNote, BanNote, InviteNote, UnseenThreadNote, ScheduledEventNote, AutoModerationNote })
+            string[] notes =
+            [
+                UnseenChannelNote,
+                BanNote,
+                InviteNote,
+                UnseenThreadNote,
+                ScheduledEventNote,
+                AutoModerationNote,
+                AuditLogNote,
+            ];
+            foreach (var note in notes)
             {
                 Assert.Equal(note == expected, message.Contains(note, StringComparison.Ordinal));
             }

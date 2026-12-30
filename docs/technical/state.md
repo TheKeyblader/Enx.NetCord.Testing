@@ -4745,7 +4745,7 @@ ne sont pas mis en file (documenté, `threads.mdx`), sauf un `ThreadMembersUpdat
   - **échu** : l'horloge seule n'ouvre aucun commit, donc rien ne part, et le geste suivant se compare à une vue déjà rendue.
     Les events du fil arrivent de nouveau, sans que le bot ait reçu son `THREAD_CREATE`.
 
-## Journal d'audit (M4-REST-08A et 08B livrés ; 08D à 08F à implémenter)
+## Journal d'audit (M4-REST-08A à 08C livrés ; 08D à 08F à implémenter)
 
 Décision : [ADR 0023](../adr/0023-audit-log.md) (proposée). **08A est livré** : modèle, origine, enregistreur, lecture,
 expulsion, bans et gestes `Ban` et `RemoveMember`. **08B est livré** : `changes`, `options`, fusion, membres, messages,
@@ -4766,9 +4766,9 @@ hypothèses AL1 à AL20 : [`rest-validation.md`](rest-validation.md), section de
   l'élément de la liste par une copie au `Count` plus élevé, et le snapshot déjà publié garde le sien.
 - **Rangement** : `GuildEntity.AuditLog`, une liste par ordre de création, donc par ID croissant. Les entrées restent
   quand le bot part.
-- **Fait** : `AuditLogEntryCreated(Number, Entry)`, la guilde étant `Entry.GuildId`. Aucun contexte Gateway, et aucune
-  traduction avant 08C (`GatewayDispatches` l'ignore). Il n'est mis en file que si le bot a `VIEW_AUDIT_LOG` dans la
-  guilde (`IsWithheldFromBotUnderLock`).
+- **Fait** : `AuditLogEntryCreated(Number, Entry)`, la guilde étant `Entry.GuildId`. Aucun contexte Gateway :
+  `AuditLogDispatches` le traduit en `GUILD_AUDIT_LOG_ENTRY_CREATE` ([`gateway.md`](gateway.md)). Il n'est mis en file
+  que si le bot a `VIEW_AUDIT_LOG` dans la guilde (`IsWithheldFromBotUnderLock`).
 - **`AuditChange(string Key, AuditValue? Old, AuditValue? New)`**. `AuditValue` est une petite hiérarchie fermée de
   valeurs typées : `AuditText`, `AuditBoolean`, `AuditInstant`, `AuditNamedObjects` (les `{id, name}` de `$add` et
   `$remove`). **Aucun JSON sous le verrou** : `AuditLogWire` les sérialise (`rest-validation.md`, « Rendu »). 08D
@@ -4959,8 +4959,9 @@ refus), `AuditLogOriginTests` (la décision du pipeline par table, raison, requ�
 (72 à 75), `AuditLogMergeTests` (clé et fenêtre de fusion) et `AuditLogTestSupport` ; `Facade/SeedAuditLogTests` ;
 `Conformance/Rest/AuditLogConformanceTests`.
 
-Tests attendus des lots suivants : un test **par ligne du tableau des actions**, qui garde aussi les silences ;
-`Facade/SeedAuditLogGatewayTests` (08C). Chaque lot ajuste les tests existants qui comptent les faits ou les frames d'un
+L'event est testé par `Gateway/AuditLogDispatchTests` (08C).
+
+Tests attendus des lots suivants : un test **par ligne du tableau des actions**, qui garde aussi les silences. Chaque lot ajuste les tests existants qui comptent les faits ou les frames d'un
 bot connecté ou comparent un ID alloué.
 
 Tests exigés pour les deux exclusions de l'origine :
