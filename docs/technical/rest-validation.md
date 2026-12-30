@@ -932,7 +932,9 @@ Validateurs : `InviteValidators` (`Rest/Routes/Invites/InviteValidators.cs`) ; o
 guilde déclarent une portée. Pour les deux routes de salon, le rang 4 la résout, accès compris, **avant** la
 forme du corps (`10003`, `50001`, `50013` précèdent tout `50035` du corps) et leur validateur lit `request.Scope.Id` ;
 `GET /guilds/{guild_id}/invites` est une sous-ressource de guilde (rang 5 bis), sans validateur. Les deux routes
-`/invites/{code}` n'ont pas de portée (la guilde se déduit du code).
+`/invites/{code}` n'ont pas de portée (la guilde se déduit du code). Les refus du seed d'invitation
+(`channel.Invite`, `InviteCode`, `guild.DeleteInvite`) sont des exceptions .NET, sans code Discord : voir
+[`state.md`](state.md), « Invitations par le seed ».
 
 | Route | Phase 1 | Phase 2, dans l'ordre |
 | --- | --- | --- |
