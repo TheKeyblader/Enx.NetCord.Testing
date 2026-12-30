@@ -10,8 +10,8 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// user (<see cref="UserDispatches"/>), members (<see cref="MemberDispatches"/>), voice states (<see cref="VoiceDispatches"/>), presences (<see cref="PresenceDispatches"/>), roles (<see cref="RoleDispatches"/>), bans
 /// (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>), invites (<see cref="InviteDispatches"/>), emojis and
 /// stickers (<see cref="ExpressionDispatches"/>), webhooks (<see cref="WebhookDispatches"/>), scheduled events
-/// (<see cref="ScheduledEventDispatches"/>), stages (<see cref="StageInstanceDispatches"/>) and interactions
-/// (<see cref="InteractionDispatches"/>).
+/// (<see cref="ScheduledEventDispatches"/>), stages (<see cref="StageInstanceDispatches"/>), auto moderation
+/// (<see cref="AutoModerationDispatches"/>) and interactions (<see cref="InteractionDispatches"/>).
 /// </summary>
 internal static class GatewayDispatches
 {
@@ -112,6 +112,12 @@ internal static class GatewayDispatches
             StageInstanceCreated created => [StageInstanceDispatches.CreateOf(created)],
             StageInstanceUpdated updated => [StageInstanceDispatches.UpdateOf(updated)],
             StageInstanceDeleted deleted => [StageInstanceDispatches.DeleteOf(deleted)],
+
+            // What a triggered rule does (the message, the alert, the timeout) has its own facts, each before the execution it goes with.
+            AutoModerationRuleCreated created => [AutoModerationDispatches.CreateOf(created)],
+            AutoModerationRuleUpdated updated => [AutoModerationDispatches.UpdateOf(updated)],
+            AutoModerationRuleDeleted deleted => [AutoModerationDispatches.DeleteOf(deleted)],
+            AutoModerationActionExecuted executed => [AutoModerationDispatches.ExecutionOf(executed)],
 
             // The internal facts, the emojis of the application among them: Discord has no event for those.
             _ => [],
