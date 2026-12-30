@@ -53,7 +53,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] PAR-ERR-EVENT — `errors.md` : `10067`, `10070`, `30038`, `150006`, `180000`, `180002` ; justification de `10071`, `20031`, `200000`, `200001`, `240000` — parity-auditor — M4-REST-07C
 - [ ] M4-T-07 — Conformité des événements planifiés, scènes et règles d'auto-modération — test-engineer — M4-REST-07E
 - [ ] MP-EVENT-01 — Sonde des hypothèses SE, SI et AM jouables par le bot (UR-239 à UR-241) — discord-prober — M4-REST-07C
-- [~] (rest-implementer, gateway-implementer ; en relecture) M4-REST-08E — ADR 0023 : invitations (`DeleteInvite`), webhooks, emojis, stickers, fils — rest-implementer — M4-REST-08D
+- [~] (rest-implementer, gateway-implementer ; APPROVE, corrections en cours) M4-REST-08E — ADR 0023 : invitations (`DeleteInvite`), webhooks, emojis, stickers, fils — rest-implementer — M4-REST-08D
 - [ ] M4-REST-08F — ADR 0023 : événements, scènes, règles et leurs exécutions — rest-implementer — M4-REST-08E, M4-REST-07C
 - [ ] DOC-ARCH-06 — `architecture.md` : 08B, 08C (et lots suivants livrés) — architect — M4-REST-08B, M4-REST-08C
 - [ ] M4-T-08 — Conformité du journal d'audit, ce que 08A à 08D n'ont pas couvert — test-engineer — M4-REST-08B, M4-REST-08C
