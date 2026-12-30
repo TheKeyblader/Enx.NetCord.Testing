@@ -797,9 +797,9 @@ Décision : [ADR 0017](../adr/0017-custom-emojis-and-stickers.md), § 3 ; faits 
 - **Origine des faits** : `InviteCreated` par `POST /channels/{channel_id}/invites` et `channel.Invite` du seed ; `InviteDeleted`
   par `DELETE /invites/{code}`, `guild.DeleteInvite` du seed, la suppression du salon et l'épuisement.
 - **Épuisement** : un membre qui prend la dernière utilisation (`SeededMemberOptions.InviteCode`) donne `INVITE_DELETE` puis
-  `GUILD_MEMBER_ADD`, dans l'ordre des faits (hypothèse, UR-230) ; toute autre adhésion, `GUILD_MEMBER_ADD` seul. Chaque event a
-  son propre intent, et le bot sans `MANAGE_CHANNELS` ne reçoit que le second ([`state.md`](state.md), « Invitations par le
-  seed »).
+  `GUILD_MEMBER_ADD`, dans l'ordre des faits (hypothèse, UR-230) ; l'adhésion de tout autre tiers, `GUILD_MEMBER_ADD` seul.
+  Chaque event a son propre intent, et le bot sans `MANAGE_CHANNELS` ne reçoit que le second ([`state.md`](state.md),
+  « Invitations par le seed »).
 - **Non écrits** : `target_application` (l'état n'a que son ID, la réponse REST ne le rend pas non plus) et `role_ids` (validés
   puis oubliés) : M4-REST-03B. `type` n'est pas dans la table des docs ; NetCord le lit (`Invite.Type`) et prend son absence
   pour 0, une invitation de guilde, la seule que le fake connaisse.

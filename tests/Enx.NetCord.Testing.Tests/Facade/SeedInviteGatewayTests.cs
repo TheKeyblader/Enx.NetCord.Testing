@@ -148,7 +148,8 @@ public sealed class SeedInviteGatewayTests
         guild.Member("bob", options: new() { InviteCode = code });
         await discord.Gateway.FlushAsync(Ct);
 
-        Assert.Equal([expected], discord.Recorded.GatewayFrames.Skip(before).Select(frame => frame.EventName));
+        var dispatched = discord.Recorded.GatewayFrames.Skip(before).Where(frame => frame.EventName is not null);
+        Assert.Equal([expected], dispatched.Select(frame => frame.EventName));
     }
 
     [Fact, Parity("INVITE_DELETE")]
