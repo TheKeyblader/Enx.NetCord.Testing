@@ -788,12 +788,13 @@ internal static class FormValidation
 
     /// <summary>
     /// Reads the optional <c>file_types</c> of a file upload component or of an <c>ATTACHMENT</c> command option (<c>reference.mdx</c>,
-    /// "File Type Filtering"): at most 10 strings of 1 to 16 characters, each a group name or a dot-prefixed extension, each once whatever its
-    /// case. A repeated value is judged only when every item is valid. The codes are hypotheses; the values are not changed.
+    /// "File Type Filtering"): at most 10 strings of 1 to 16 characters, each a group name or a dot-prefixed extension. Extensions are
+    /// normalised to lower case (documented), so each value is judged unique after that; a group name is only taken in lower case. A repeated
+    /// value is judged only when every item is valid. The codes are hypotheses.
     /// </summary>
     /// <param name="root">The object that declares <c>file_types</c>; the errors are written under that name.</param>
     /// <param name="errors">The collector, scoped to <paramref name="root"/>.</param>
-    /// <returns>The valid values, in order: empty when absent, <c>null</c>, not an array or too long.</returns>
+    /// <returns>The valid values, normalised, in order: empty when absent, <c>null</c>, not an array or too long.</returns>
     public static IReadOnlyList<string> ReadFileTypes(JsonElement root, FormErrors errors)
     {
         ArgumentNullException.ThrowIfNull(errors);
@@ -806,7 +807,7 @@ internal static class FormValidation
         }
 
         var values = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         var valid = true;
         var unique = true;
         var index = 0;
@@ -833,8 +834,9 @@ internal static class FormValidation
             }
             else
             {
-                unique &= seen.Add(fileType);
-                values.Add(fileType);
+                var normalized = FileTypeFilter.Normalize(fileType);
+                unique &= seen.Add(normalized);
+                values.Add(normalized);
             }
         }
 

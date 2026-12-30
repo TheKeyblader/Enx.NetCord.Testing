@@ -2259,8 +2259,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M4-ADR-10, ADR 0018 § 6
-- **Concerne** : `50074`, `50086`, `ROLE_ICONS`, `ENHANCED_ROLE_COLORS`, `DISCOVERABLE`, stickers Lottie, `features` de `PATCH /guilds/{guild_id}`
-- **Hypothèse / décision** : étiquettes gardées et rendues, sans effet, jusqu'à M4-REST-10B, 10C et 10D ; le Lottie reste refusé par REST. Les paliers de boost ne sont pas planifiés.
+- **Concerne** : `ROLE_ICONS`, `ENHANCED_ROLE_COLORS`, `DISCOVERABLE`, stickers Lottie, `features` de `PATCH /guilds/{guild_id}`
+- **Hypothèse / décision** : étiquettes gardées et rendues, sans effet, jusqu'à M4-REST-10C et 10D (`50074` est livré par M4-REST-10B, UR-237) ; le Lottie reste refusé par REST. Les paliers de boost ne sont pas planifiés.
 - **Réponse** : _(à remplir)_
 
 ### UR-178 — `CHANNEL_UPDATE` de la catégorie : cas non observés (`test-manuel`, complète UR-009)

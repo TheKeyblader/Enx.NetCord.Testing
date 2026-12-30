@@ -148,7 +148,7 @@ public sealed class DiscordErrorTests
         Assert.DoesNotContain(nameof(DiscordError.CommandTooLarge), names);
 
         // Exact on purpose: a factory made internal (or a new one) changes the count and forces this number to be revisited.
-        Assert.Equal(85, names.Length);
+        Assert.Equal(86, names.Length);
     }
 
     [Fact]
@@ -489,6 +489,20 @@ public sealed class DiscordErrorTests
         Assert.Equal((HttpStatusCode.BadRequest, 50055, "Invalid Guild"), (error.Status, error.Code, error.Message));
         Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.BadRequest, 50055, out var simple));
         Assert.Equal(50055, simple.Code);
+    }
+
+    [Fact]
+    [Parity("50074")]
+    public void FromStateFailure_ChannelRequiredForCommunity_Maps50074()
+    {
+        var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.ChannelRequiredForCommunity, 1));
+
+        Assert.Equal(
+            (HttpStatusCode.BadRequest, 50074, "Cannot delete a channel required for Community guilds"),
+            (error.Status, error.Code, error.Message)
+        );
+        Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.BadRequest, 50074, out var simple));
+        Assert.Equal(50074, simple.Code);
     }
 
     [Theory]

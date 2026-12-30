@@ -367,6 +367,23 @@ public sealed class ChannelsConformanceTests
 
     [Fact]
     [Parity("DELETE /channels/{channel_id}")]
+    [Parity("50074")]
+    public async Task DeleteChannelAsync_RulesChannelOfACommunityGuild_Returns50074WithTheDiscordErrorEnvelope()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", features: [GuildFeatures.Community]);
+        var rules = guild.TextChannel("rules");
+        using var rest = discord.CreateRestClient();
+        await rest.ModifyGuildAsync(guild.Id, o => o.RulesChannelId = rules.Id, cancellationToken: Ct);
+
+        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteChannelAsync(rules.Id, cancellationToken: Ct));
+
+        Assert.Equal(50074, exception.Error!.Code);
+        ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}");
+    }
+
+    [Fact]
+    [Parity("DELETE /channels/{channel_id}")]
     public async Task DeleteChannelAsync_MediaChannel_ReturnsTheDeletedChannelAndConformsToGuildChannelResponse()
     {
         await using var discord = FakeDiscord.Create();

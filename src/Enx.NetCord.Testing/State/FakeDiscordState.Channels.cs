@@ -600,8 +600,10 @@ internal sealed partial class FakeDiscordState
     /// <param name="caller">The caller; the bot is refused a channel of a guild it is not a member of.</param>
     /// <param name="channelId">The channel ID.</param>
     /// <returns>
-    /// The channel, <see cref="StateFailureKind.UnknownChannel"/>, <see cref="StateFailureKind.MissingAccess"/> or
-    /// <see cref="StateFailureKind.MissingPermissions"/> (the <see cref="StateCaller.Bot"/> caller without <c>MANAGE_CHANNELS</c>).
+    /// The channel, <see cref="StateFailureKind.UnknownChannel"/>, <see cref="StateFailureKind.MissingAccess"/>,
+    /// <see cref="StateFailureKind.MissingPermissions"/> (the <see cref="StateCaller.Bot"/> caller without <c>MANAGE_CHANNELS</c>) or
+    /// <see cref="StateFailureKind.ChannelRequiredForCommunity"/> (the bot, on the rules or community updates channel of a
+    /// <c>COMMUNITY</c> guild; ADR 0018).
     /// </returns>
     internal StateResult<ChannelSnapshot> DeleteChannel(StateCaller caller, ulong channelId)
     {
@@ -618,6 +620,12 @@ internal sealed partial class FakeDiscordState
             if (CheckChannelPermissionsUnderLock(caller, channel, required) is { } missing)
             {
                 return missing;
+            }
+
+            // A control on what the bot asks, like CanCreate: the seed and the test commands are not subject to it.
+            if (caller == StateCaller.Bot && channel.GuildId is { } owner && IsRequiredForCommunity(_guilds[owner], channel.Id))
+            {
+                return new StateFailure(StateFailureKind.ChannelRequiredForCommunity, channel.Id);
             }
 
             var snapshot = SnapshotOfChannelUnderLock(channel);
@@ -674,6 +682,14 @@ internal sealed partial class FakeDiscordState
             return snapshot;
         }
     }
+
+    /// <summary>
+    /// Whether the channel is one a <c>COMMUNITY</c> guild cannot lose: its rules channel or its community updates channel
+    /// (<c>channel.mdx</c>, "Delete/Close Channel").
+    /// </summary>
+    private static bool IsRequiredForCommunity(GuildEntity guild, ulong channelId) =>
+        HasFeature(guild, GuildFeatures.Community)
+        && (guild.Settings.RulesChannelId == channelId || guild.Settings.PublicUpdatesChannelId == channelId);
 
     /// <summary>
     /// Removes a channel from the state with all its messages, the ephemeral responses of interactions included, and its webhooks, in the

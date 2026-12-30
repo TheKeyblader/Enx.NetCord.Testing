@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text.Json;
 using Enx.NetCord.Testing.State;
@@ -68,6 +69,60 @@ internal static partial class ComponentValidation
 
         CheckTextTotal(array, name, walk, errors);
         return array;
+    }
+
+    /// <summary>
+    /// The components of an accepted modal as Discord keeps them: as sent, but for the <c>file_types</c> of its file uploads, whose values are
+    /// in lower case (<see cref="FileTypeFilter.Normalize"/>).
+    /// </summary>
+    /// <param name="components">The array <see cref="ReadModalComponents"/> returned, without any error.</param>
+    /// <returns>A detached copy.</returns>
+    internal static JsonElement NormalizeModalComponents(JsonElement components)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            WriteNormalized(writer, components, isFileTypes: false);
+        }
+
+        using var document = JsonDocument.Parse(buffer.WrittenMemory);
+        return document.RootElement.Clone();
+    }
+
+    // Only a file upload has file_types: every string of an array of that name is one of its values.
+    private static void WriteNormalized(Utf8JsonWriter writer, JsonElement element, bool isFileTypes)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in element.EnumerateObject())
+                {
+                    writer.WritePropertyName(property.Name);
+                    WriteNormalized(writer, property.Value, property.NameEquals("file_types"));
+                }
+
+                writer.WriteEndObject();
+                break;
+
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in element.EnumerateArray())
+                {
+                    WriteNormalized(writer, item, isFileTypes);
+                }
+
+                writer.WriteEndArray();
+                break;
+
+            case JsonValueKind.String when isFileTypes:
+                writer.WriteStringValue(FileTypeFilter.Normalize(element.GetString()!));
+                break;
+
+            default:
+                element.WriteTo(writer);
+                break;
+        }
     }
 
     // Label (18): label 1-45 and component required, description 1-100 or null.

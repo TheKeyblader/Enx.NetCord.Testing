@@ -93,7 +93,8 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
     la conversion 0 → 5 par REST, semer la guilde avec `features: [GuildFeatures.News]` ;
   - **fonctionnalités de guilde** (ADR 0018) : ce qu'une fonctionnalité ouvre au bot est un contrôle de
     l'appelant dans l'état (`HasFeature`, lu par `CanCreate`/`CanBecome`), jamais un `switch` dans un handler,
-    et le seed n'y est pas soumis ; une règle nouvelle ajoute sa constante à `GuildFeatures`. Un test dont le
+    et le seed n'y est pas soumis ; une règle nouvelle ajoute sa constante à `GuildFeatures` (ou complète sa doc
+    XML). Un test dont le
     **bot** crée un salon d'annonces ou un stage sème `features: [GuildFeatures.News]` ou
     `[GuildFeatures.Community]` ;
   - tests : `ChannelsTestSupport.HasFieldError(exception, "type")` affirme qu'une branche de l'arbre `errors`
@@ -770,6 +771,9 @@ guilde elle-même) ou **après** lui (sous-ressources d'une guilde). Description
   `GuildAccess`). Le nom du paramètre doit être dans le template. Une route à jeton, une commande d'application
   ou `/users/…` **n'a pas** de portée. Une nouvelle route `Hidden` s'ajoute à
   `RouteScopeArchitectureTests.HiddenGuildOperations` avec le point UR qui la justifie.
+- **Préalable** (`precondition:`) : réservé à un ordre **observé** qui place une ressource secondaire du chemin
+  avant l'accès et le corps. Une seule lecture d'état sans écriture ni `GuildAccess`, IDs par `GetRouteId` ; la
+  liaison s'ajoute à la liste de `RouteScopeArchitectureTests` avec son point UR.
 - **Après le corps** : dans le validateur d'une portée `AfterValidation`, `request.Scope` **lève** (pas encore
   résolue) : lire `request.GetRouteId("guild_id")`. Le handler lit `Scope.Id` ou `GetRouteId`. Une route sans
   corps ni query n'a pas de validateur.

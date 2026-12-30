@@ -226,6 +226,9 @@ public sealed class InteractionModal
     /// <summary>Gets the modal title.</summary>
     public string Title { get; }
 
-    /// <summary>Gets the detached JSON array of the modal components, as the bot sent it.</summary>
+    /// <summary>
+    /// Gets the detached JSON array of the modal components, as the bot sent it, except for the extensions in <c>file_types</c>, which are in
+    /// lower case, as Discord normalizes them.
+    /// </summary>
     public JsonElement Components { get; }
 }

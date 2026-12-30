@@ -22,6 +22,14 @@ internal static class FileTypeFilter
     /// <returns><see langword="true"/> for a group name or a dot followed by at least one character.</returns>
     internal static bool IsDeclarable(string value) => Groups.ContainsKey(value) || (value.Length > 1 && value.StartsWith('.'));
 
+    /// <summary>
+    /// The form Discord keeps a declared value in: "Extensions are case-insensitive and are normalized to lowercase". A group name is already in
+    /// lower case.
+    /// </summary>
+    /// <param name="value">A declarable value.</param>
+    /// <returns>The value in lower case.</returns>
+    internal static string Normalize(string value) => value.ToLowerInvariant();
+
     /// <summary>Checks a file name against <c>file_types</c>; an empty list takes every file.</summary>
     /// <param name="fileTypes">The groups and extensions, as the bot declared them.</param>
     /// <param name="fileName">The name of the submitted file.</param>

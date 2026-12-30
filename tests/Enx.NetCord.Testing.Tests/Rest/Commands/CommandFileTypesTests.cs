@@ -156,14 +156,69 @@ public sealed class CommandFileTypesTests
 
     [Fact]
     [Parity(Create)]
-    public async Task CreateGlobalApplicationCommandAsync_GroupsAndExtensions_AreKeptAsSent()
+    public async Task CreateGlobalApplicationCommandAsync_GroupsAndExtensions_AreKeptInLowerCase()
+    {
+        // reference.mdx, "File Type Filtering": "Extensions are case-insensitive and are normalized to lowercase".
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+        string[] ten = ["image", "video", "audio", ".PDF", ".Tar.GZ", ".abcdefghijklmno", ".a", ".b", ".c", ".d"];
+        string[] kept = ["image", "video", "audio", ".pdf", ".tar.gz", ".abcdefghijklmno", ".a", ".b", ".c", ".d"];
+
+        var created = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, Upload(Attachment(ten)), cancellationToken: Ct);
+        var read = await rest.GetGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, cancellationToken: Ct);
+
+        Assert.Equal(kept, Assert.Single(created.Options!).FileTypes);
+        Assert.Equal(kept, Assert.Single(read.Options!).FileTypes);
+    }
+
+    [Theory]
+    [Parity(Create)]
+    [Parity(Overwrite)]
+    [Parity(Patch)]
+    [Parity(GuildCreate)]
+    [Parity(GuildOverwrite)]
+    [Parity(GuildPatch)]
+    [InlineData(Create)]
+    [InlineData(Overwrite)]
+    [InlineData(Patch)]
+    [InlineData(GuildCreate)]
+    [InlineData(GuildOverwrite)]
+    [InlineData(GuildPatch)]
+    public async Task RegisterCommand_UpperCaseExtension_IsReadBackInLowerCase(string route)
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        string[] ten = ["image", "video", "audio", ".PDF", ".tar.gz", ".abcdefghijklmno", ".a", ".b", ".c", ".d"];
+        var guild = discord.Seed.Guild("Test").Id;
+        var write = await WriteAsync(discord, rest, route, guild, [Attachment(".PNG")]);
 
-        var created = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, Upload(Attachment(ten)), cancellationToken: Ct);
+        await write();
 
-        Assert.Equal(ten, Assert.Single(created.Options!).FileTypes);
+        var commands = route is GuildCreate or GuildOverwrite or GuildPatch
+            ? await rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, guild, cancellationToken: Ct)
+            : (IReadOnlyList<ApplicationCommand>)await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct);
+        Assert.Equal([".png"], Assert.Single(Assert.Single(commands).Options!).FileTypes);
+    }
+
+    [Fact]
+    [Parity(Create)]
+    [Parity(Overwrite)]
+    public async Task BulkOverwriteGlobalApplicationCommandsAsync_SameExtensionInAnotherCase_KeepsTheVersion()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+        var created = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            Upload(Attachment(".PNG")),
+            cancellationToken: Ct
+        );
+
+        var overwritten = await rest.BulkOverwriteGlobalApplicationCommandsAsync(
+            discord.ApplicationId,
+            [Upload(Attachment(".png"))],
+            cancellationToken: Ct
+        );
+
+        var command = Assert.Single(overwritten);
+        Assert.Equal((created.Id, created.Version), (command.Id, command.Version));
     }
 }

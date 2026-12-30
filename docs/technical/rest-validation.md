@@ -89,7 +89,7 @@ phase 2 n'a qu'une feuille.
 | `TryReadArray` | un tableau ; absent et `null` = rien | `BASE_TYPE_BAD_TYPE` « Value must be of type array. » |
 | `TryReadObject` | un objet ; absent et `null` = rien | `MODEL_TYPE_CONVERT` au champ |
 | `ReadSnowflakeArray` | tableau de Snowflakes, taille et unicité | `BASE_TYPE_BAD_LENGTH`, `BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE` « Array values must be unique. » |
-| `ReadFileTypes` | le `file_types` d'un téléversement (19) et d'une option `ATTACHMENT` (11) : absent et `null` = vide ; 10 au plus (au-delà, les éléments ne sont pas lus), chacun 1 à 16, `image`, `video`, `audio` (en minuscules) ou `.extension` (`FileTypeFilter.IsDeclarable`, la table des groupes de la soumission) ; uniques sans tenir compte de la casse, jugé quand chaque élément est valide ; les valeurs sont gardées telles qu'envoyées | à `file_types` : `BASE_TYPE_BAD_TYPE`, `BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE` ; à `file_types.I` : `BASE_TYPE_BAD_TYPE`, `BASE_TYPE_BAD_LENGTH`, `FILE_TYPE_INVALID` « Value must be one of ('image', 'video', 'audio') or a dot-prefixed extension. » |
+| `ReadFileTypes` | le `file_types` d'un téléversement (19) et d'une option `ATTACHMENT` (11) : absent et `null` = vide ; 10 au plus (au-delà, les éléments ne sont pas lus), chacun 1 à 16, `image`, `video`, `audio` (en minuscules) ou `.extension` (`FileTypeFilter.IsDeclarable`, la table des groupes de la soumission) ; chaque valeur valide est passée en minuscules (`FileTypeFilter.Normalize`, normalisation documentée), l'unicité est jugée après, quand chaque élément est valide ; ce sont les valeurs normalisées qui sont rendues (un modal accepté est recopié par `ComponentValidation.NormalizeModalComponents`) | à `file_types` : `BASE_TYPE_BAD_TYPE`, `BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE` ; à `file_types.I` : `BASE_TYPE_BAD_TYPE`, `BASE_TYPE_BAD_LENGTH`, `FILE_TYPE_INVALID` « Value must be one of ('image', 'video', 'audio') or a dot-prefixed extension. » |
 | `AddRequired` | — | `BASE_TYPE_REQUIRED` « This field is required » |
 | `TryReadDateTime` | date-heure ISO 8601 | `DATE_TIME_TYPE_PARSE` « Could not parse {valeur}. Should be ISO8601. » (observé : UR-017, `before` des pins ; UR-019, `communication_disabled_until`) |
 | `AddChoices` | — | `BASE_TYPE_CHOICES` « Value must be one of (…). » |
@@ -624,6 +624,20 @@ compose la liste depuis `ChannelValidators.GuildChannelTypes` moins 5.
 | F4 | les refus des types 13 et 16 ont le rang de celui du type 14 | extrapolation (`50024` observé après la forme pour 14) | UR-176 |
 | F5 | la liste de dix valeurs d'un type hors liste (phase 1, tuple) ne dépend pas de la guilde : elle cite 5 sans `NEWS` comme avec | observé sans `NEWS` (3ᵉ exécution, 12.g) et avec (4ᵉ exécution ; 17.e a rendu « (0, 5) », `$G1` avait `NEWS`) | UR-004 |
 
+### Suppression d'un salon d'une communauté
+
+`DELETE /channels/{channel_id}`, appelant `Bot`, dans `FakeDiscordState.DeleteChannel` : après la portée (`10003`,
+`50001`) et `MANAGE_CHANNELS` (`50013`), le salon des règles ou des mises à jour d'une guilde `COMMUNITY` répond
+400 `50074` « Cannot delete a channel required for Community guilds » (`DiscordError.ChannelRequiredForCommunity`) ;
+rien n'est écrit ni dispatché. `50086` « Community server channels must be text channels » n'est pas produit : la
+table des codes le cite sans dire quelle requête le rend. Un réglage qui vise un salon vocal reste `INVALID_CHANNEL`
+(« Réglages d'une guilde »), et la conversion texte → annonces d'un salon requis reste acceptée.
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| les deux salons protégés, code et message | documenté (`channel.mdx` « Delete/Close Channel », `opcodes-and-status-codes.mdx`) | — |
+| statut 400 ; rang après l'accès et `50013` | hypothèse | UR-237 |
+
 ## `parent_id`
 
 Trois états sur le fil : clé absente = inchangé ; `null` = sortir de la catégorie ; ID = déplacer.
@@ -667,15 +681,15 @@ déclare ensuite si le **corps** est jugé avant ou après l'accès ; mécanisme
 « Ordre de la portée ». Cette section détaille E2 (« Observé, extrapolé, à confirmer »). Tests :
 `Rest/GuildRouteRefusalOrderTests.cs`.
 
-Ordre commun : (1) forme du chemin et de la query ; (2) préalable, s'il y en a un (aucun n'est livré) ; puis,
-selon la ligne, accès et corps ; enfin interception et opération d'état.
+Ordre commun : (1) forme du chemin et de la query ; (2) préalable, s'il y en a un (`GET` et `PATCH
+…/members/{user_id}` seulement) ; puis, selon la ligne, accès et corps ; enfin interception et opération d'état.
 
 | Routes | Après (1) et (2) | Observation | Point |
 | --- | --- | --- | --- |
 | `GET`, `PATCH /guilds/{guild_id}` | accès, puis corps | `PATCH` observé le 2026-12-10 : `{"name":""}` ⇒ 404 `10004`, guilde inconnue ou sans le bot ; `with_counts` du `GET` jugé en (1) : extrapolé d'UR-011 | UR-001 (9) |
 | `POST /guilds/{guild_id}/channels` | corps, puis accès | observé le 2026-12-10 : `{"name":""}` sur une guilde sans le bot ⇒ 400 `50035` (`BASE_TYPE_BAD_LENGTH` et `CHANNEL_NAME_INVALID` réunis) | UR-001 (9) |
-| `PATCH …/members/{user_id}` | préalable, à implémenter (PAR-REST-07B) : utilisateur (`10013`) ; corps, puis accès | observé le 2026-12-10 (2ᵉ lancement), guilde sans le bot : utilisateur inexistant ⇒ 404 `10013` avant `10004` et avant la forme du corps ; `communication_disabled_until` invalide (date illisible, ou plus de 28 jours) ⇒ 400 `50035` avant `10004` (les deux refus sont dans le validateur) | UR-019 |
-| `GET …/members/{user_id}` | préalable, à implémenter (PAR-REST-07B) : utilisateur (`10013`) ; accès | observé le 2026-12-10 (2ᵉ lancement) : `10013` avant `10004` | UR-019 |
+| `PATCH …/members/{user_id}` | préalable : utilisateur (`10013`) ; corps, puis accès | observé le 2026-12-10 (2ᵉ lancement), guilde sans le bot : utilisateur inexistant ⇒ 404 `10013` avant `10004` et avant la forme du corps ; `communication_disabled_until` invalide (date illisible, ou plus de 28 jours) ⇒ 400 `50035` avant `10004` (les deux refus sont dans le validateur) | UR-019 |
+| `GET …/members/{user_id}` | préalable : utilisateur (`10013`) ; accès | observé le 2026-12-10 (2ᵉ lancement) : `10013` avant `10004` | UR-019 |
 | autres routes à corps d'une sous-ressource : `POST …/roles`, `…/bulk-ban`, `…/members-search`, `…/emojis`, `…/stickers` ; `PATCH …/channels`, `…/roles`, `…/roles/{role_id}`, `…/members/@me`, `…/emojis/{emoji_id}`, `…/stickers/{sticker_id}` ; `PUT …/members/{user_id}`, `…/bans/{user_id}` | corps, puis accès | extrapolé des deux routes observées (amendement 05I, point 4) | à confirmer (UR-001, UR-132) |
 | routes sans corps d'une sous-ressource : les `GET`, les `DELETE`, `PUT` et `DELETE …/members/{user_id}/roles/{role_id}` | accès | l'ordre déclaré n'y change rien ; (1) avant l'accès : extrapolé des salons (E4, E7) | UR-011, UR-014, UR-132 |
 
@@ -688,12 +702,14 @@ selon la ligne, accès et corps ; enfin interception et opération d'état.
 - Timeout de `PATCH …/members/{user_id}` : les deux refus observés avant `10004` sont la date illisible
   (6.b, 6.c) et la borne de 28 jours (6.a), tous deux jugés par le validateur, donc avant tout accès à l'état
   (`ReadTimeout` lit l'instant par `request.TimeProvider`).
-- Préalable : seules les deux routes observées en auront un. Tant qu'il n'est pas livré, `GET` et `PATCH
-  …/members/{user_id}` cherchent l'utilisateur dans leur opération d'état, après l'accès. `DELETE
-  …/members/{user_id}` et `PUT …/bans/{user_id}` font de même, tant qu'une sonde ne dit pas autre chose
-  (MP-UR019B) ; `PUT …/members/{user_id}` ne le cherche pas (`CheckGuildMemberAdd` ne contrôle que la guilde et
-  le ban). Le membre (`10007`) vient après l'accès, donc après la forme du corps : hypothèse, seul `10013` est
-  observé avant elle.
+- Préalable : seules les deux routes observées en ont un (`MemberRoutes.RequireUser`). Pour elles, une guilde
+  inconnue répond aussi `10013` à un utilisateur inexistant (extrapolé de la guilde sans le bot). `DELETE
+  …/members/{user_id}` et `PUT …/bans/{user_id}` cherchent l'utilisateur dans leur opération d'état, après
+  l'accès, tant qu'une sonde ne dit pas autre chose (MP-UR019B) ; `PUT …/members/{user_id}` ne le cherche pas
+  (`CheckGuildMemberAdd` ne contrôle que la guilde et le ban). Le membre (`10007`) vient après l'accès, donc
+  après la forme du corps : hypothèse, seul `10013` est observé avant elle.
+- Corps illisible : UR-019 n'a envoyé que du JSON valide au mauvais type. `10013` avant un corps qui n'est pas du
+  JSON (`{`, sinon `50109`) est extrapolé, à confirmer (UR-237).
 - Sur une route « corps, puis accès », l'accès précède l'interception et les refus de phase 2 :
   `{"name":"x","type":14}` sur une guilde sans le bot répond l'accès (`50001`), non `50024` ; de même `10004`
   précède `50025`, `10011` et `40032` (observé, UR-019).
@@ -808,17 +824,18 @@ Validateurs : `MemberValidators` (`Rest/Routes/Members/MemberValidators.cs`). Op
 lus d'abord et réunis dans **un** `50035` (`NUMBER_TYPE_COERCE`), puis la query (listes), puis le corps (`50109`
 s'il est absent ou illisible, `MODEL_TYPE_CONVERT` à la racine s'il n'est pas un objet) et ses champs, **avant**
 l'accès à la guilde (portée `AfterValidation` ; la query est lue par les `ReadListMembersQuery` et
-`ReadSearchMembersQuery` de `MemberValidators`, les routes sans corps n'ont pas de validateur). Les routes
-littérales `…/members/@me` et `…/members/search` sont inventoriées à côté de `…/members/{user_id}` : le littéral
-l'emporte.
+`ReadSearchMembersQuery` de `MemberValidators`, les routes sans corps n'ont pas de validateur). `GET` et `PATCH
+…/members/{user_id}` cherchent d'abord l'utilisateur (préalable, `10013`), avant le corps et avant l'accès. Les
+routes littérales `…/members/@me` et `…/members/search` sont inventoriées à côté de `…/members/{user_id}` : le
+littéral l'emporte.
 
 | Route | Phase 1 (un seul `50035`) | Phase 2, dans l'ordre |
 | --- | --- | --- |
 | `GET …/members` | `limit` : entier de 1 à 1000, 1 par défaut (`NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX`) ; `after` : Snowflake | accès à la guilde |
 | `GET …/members/search` | `query` requis (`BASE_TYPE_REQUIRED`), 1 à 100 (`BASE_TYPE_BAD_LENGTH` « Must be between 1 and 100 in length. ») ; `limit` 1 à 1000, 1 par défaut | accès à la guilde |
-| `GET …/members/{user_id}` | les deux ID | `ResolveMember` |
+| `GET …/members/{user_id}` | les deux ID ; préalable `10013` | `ResolveMember` |
 | `DELETE …/members/{user_id}` | les deux ID | accès, `KICK_MEMBERS`, `ResolveMember`, hiérarchie, propriétaire |
-| `PATCH …/members/{user_id}` | tableau ci-dessous | `ResolveMember`, rôle géré, permissions et hiérarchie des champs envoyés (« Permission par route »), timeout (`InvalidMemberTimeout`, puis `MissingPermissions`), `UserNotConnectedToVoice`, `UnknownChannel`, `CannotExecuteOnChannelType` |
+| `PATCH …/members/{user_id}` | préalable `10013`, puis le tableau ci-dessous | `ResolveMember`, rôle géré, permissions et hiérarchie des champs envoyés (« Permission par route »), timeout (`InvalidMemberTimeout`, puis `MissingPermissions`), `UserNotConnectedToVoice`, `UnknownChannel`, `CannotExecuteOnChannelType` |
 | `PATCH …/members/@me` | `nick` ; `avatar`, `banner` (`GuildValidators.ReadImage`, `null` retire) ; `bio` 300 au plus, validé puis ignoré (un membre n'a pas de `bio`) | `ResolveMember` ; `CHANGE_NICKNAME` si `nick` est envoyé ; le membre est l'appelant (`request.Caller.UserId`) |
 | `PUT …/members/{user_id}` | `access_token` requis (`BASE_TYPE_REQUIRED`), 10240 au plus ; `nick`, `roles` (250 au plus), `mute`, `deaf`, `flags` vérifiés pour leur type | `CheckGuildMemberAdd` : accès, `CREATE_INSTANT_INVITE`, `UserBanned` ; puis le handler répond 403 `50025` (aucun jeton n'est valide), membre existant compris |
 | `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` | les trois ID | accès, `MANAGE_ROLES`, `UnknownRole` (rôle inconnu, d'une autre guilde ou `@everyone`), `UnknownUser` / `UnknownMember`, rôle géré, hiérarchie du rôle |
@@ -1080,9 +1097,9 @@ bornes de la spec sont jugées (`name` 1 à 32, `description` 100 au plus). `nul
 | `channel_types` | `BASE_TYPE_CHOICES` (types de la spec et 16 : `FormValidation.CommandChannelTypes`, **sans** 6 ni 21 de l'énumération observée du `type` d'un salon, hypothèse non alignée), `BASE_TYPE_ARRAY_UNIQUE` |
 | `file_types` (option `ATTACHMENT`) | `FormValidation.ReadFileTypes`, la règle d'un téléversement d'un modal (« Lecteurs communs »), à `options.N.file_types[.I]`, sous-commande et groupe compris (`options.N.options.M.…`) |
 
-Une option ne garde que les champs de son type ; les champs propres à un autre type ne sont pas lus. Les codes du `file_types` d'une commande et la casse des noms de groupe sont des hypothèses (UR-234). La
-documentation dit les extensions « normalized to lowercase » (`reference.mdx`, « File Type Filtering ») ; le fake rend
-les valeurs telles qu'envoyées.
+Une option ne garde que les champs de son type ; les champs propres à un autre type ne sont pas lus. Les codes du
+`file_types` d'une commande et la casse des noms de groupe sont des hypothèses (UR-234). La commande garde et rend les
+extensions en minuscules (documenté, `reference.mdx`, « File Type Filtering »).
 
 **Localisations** (`ReadLocalizations`) : un objet (`MODEL_TYPE_CONVERT` sinon) dont chaque clé est l'une des
 locales de `reference.mdx` (`BASE_TYPE_CHOICES` à `name_localizations.<clé>` sinon, la liste **sans guillemets**,
@@ -2237,7 +2254,7 @@ Les identifiants O et E sont ceux que citent le code, les tests et les matrices 
 | O4 | salon texte d'une guilde sans `NEWS` : « (0,) » pour 2 et 5 ; type courant ⇒ 200 | observé, reproduit par le fake | UR-004, UR-065 |
 | E1 | portée avant la validation sur les autres routes sous `/channels/{channel_id}` | observé le 2026-12-06 pour `POST …/messages` (`10003` et `50001` avant `50006`, corps `{}`) et `PUT …/reactions/{emoji_name}/@me` (`10003` avant l'emoji) ; autres routes et autres refus : extrapolation | UR-011, UR-014 ; UR-062 |
 | E2 | portée avant la validation sur les routes sous `/guilds/{guild_id}` | observé le 2026-12-10 pour `PATCH /guilds/{guild_id}` ; démentie pour `POST …/channels` (UR-001) et `PATCH …/members/{user_id}` (UR-019) : le corps y passe avant l'accès ; règle retenue (amendement 05I), livrée, et statut par route : « Ordre de la portée sous `/guilds/{guild_id}` » ; autres sous-ressources : à confirmer | UR-001, UR-019 ; UR-062, UR-132 |
-| E3 | ressource secondaire du chemin cherchée après la phase 1 | démentie le 2026-12-06 (UR-014) pour les réactions : le message passe avant la forme de l'emoji (jugée en phase 2). Démentie le 2026-12-10 (UR-019) pour l'utilisateur de `PATCH …/members/{user_id}` : `10013` avant la forme du corps ; fake non aligné (préalable, PAR-REST-07B : « Ordre de la portée sous `/guilds/{guild_id}` »). Messages : non probant ; membre (`10007`) et rôles : extrapolation | UR-014, UR-019 ; UR-011, UR-024 |
+| E3 | ressource secondaire du chemin cherchée après la phase 1 | démentie le 2026-12-06 (UR-014) pour les réactions : le message passe avant la forme de l'emoji (jugée en phase 2). Démentie le 2026-12-10 (UR-019) pour l'utilisateur de `PATCH …/members/{user_id}` : `10013` avant la forme du corps, suivie par un préalable (« Ordre de la portée sous `/guilds/{guild_id}` »). Messages : non probant ; membre (`10007`) et rôles : extrapolation | UR-014, UR-019 ; UR-011, UR-024 |
 | E4 | `50109` et query en phase 1, donc après la portée | observé pour le corps ; infirmée le 2026-12-06 (UR-011) pour la query, jugée avant la portée ; le fake la juge avant (pas 2 bis a sur les routes à portée) | UR-004 ; UR-011 |
 | E5 | commandes de guilde : validation avant l'accès | hypothèse | UR-048 |
 | E6 | routes à jeton : validation avant les règles du jeton | hypothèse | UR-005, UR-041 |
@@ -2280,7 +2297,10 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
+<<<<<<< HEAD
 | PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | M4-REST-07A, 07B, 07C | ADR 0022 : quinze routes, leurs corps, sept erreurs et les lignes de « Permission par route » (« Événements planifiés, stages et auto-modération ») |
 | M4-REST-03B | `guild_scheduled_event` de `GET /invites/{code}` : rendu quand `guild_scheduled_event_id` nomme un événement `SCHEDULED` ou `ACTIVE` de la guilde de l'invitation, omis sans erreur sinon (ADR 0022, § 7) ; après 07A |
+=======
+>>>>>>> feat/M4-REST-10B
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |

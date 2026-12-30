@@ -285,6 +285,17 @@ public sealed class RouteScopeArchitectureTests
     }
 
     [Fact]
+    public void Bindings_WithAPrecondition_AreOnlyThoseAnObservationOrdersBeforeTheAccess()
+    {
+        // ADR 0005, amendment 05I, point 5: a lookup before the access is reserved for an observed order. UR-019: the user of these two.
+        string[] observed = ["GET /guilds/{guild_id}/members/{user_id}", "PATCH /guilds/{guild_id}/members/{user_id}"];
+
+        var declared = RestRoutes.Bindings.Where(binding => binding.Precondition is not null).Select(binding => binding.Key);
+
+        Assert.Equal(observed, declared.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void HiddenGuildOperations_EveryKey_IsARealBindingUnderAGuild()
     {
         var bindings = RestRoutes.Bindings.Select(binding => binding.Key).ToHashSet(StringComparer.Ordinal);

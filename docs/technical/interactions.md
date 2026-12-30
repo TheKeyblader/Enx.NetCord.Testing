@@ -498,10 +498,10 @@ document (parent avant enfants) quand il est absent ou `0`, sans reprendre un `i
 `spacing`, `accent_color`) écrits en entiers (schémas `*ComponentResponse`), même envoyés en chaîne (`"1"`, que la phase 1
 accepte et que NetCord ne sait pas relire ; acceptation extrapolée du `type` d'un salon (UR-004), à confirmer (UR-098)). Un
 `id` en chaîne compte donc comme déjà présent (`IdOf`), et `TryCoerceIntegerField` lit toutes les écritures que
-`FormValidation.ReadEnumeration` accepte (`" 3 "`, `"+3"`, `"0_3"`, `true`). Un modal reste gardé tel qu'envoyé : ses entiers
-sont normalisés à la soumission (`ModalSubmissions.FromModal`), comme ses booléens. Les booléens (`BooleanFields` : `disabled`,
-`spoiler`, `divider`, `required`, `default` d'une case à cocher ; `default` d'une option, par `WriteOptions`) sont écrits en
-booléens JSON, quelle que soit l'écriture acceptée par la phase 1 (`"true"`, `"False"`, `1`, `"0"`…), et `ReadBool` les lit de même.
+`FormValidation.ReadEnumeration` accepte (`" 3 "`, `"+3"`, `"0_3"`, `true`). Un modal reste gardé tel qu'envoyé, sauf
+les extensions de ses `file_types`, en minuscules : ses entiers sont normalisés à la soumission
+(`ModalSubmissions.FromModal`), comme ses booléens. Les booléens (`BooleanFields` : `disabled`, `spoiler`,
+`divider`, `required`, `default` d'une case à cocher ; `default` d'une option, par `WriteOptions`) sont écrits en booléens JSON, quelle que soit l'écriture acceptée par la phase 1 (`"true"`, `"False"`, `1`, `"0"`…), et `ReadBool` les lit de même.
 `min_values`/`max_values`, entiers requis de la réponse, valent 1 pour un menu qui ne les donne pas ou les envoie `null`.
 **Un champ envoyé `null` est un champ omis**, dans un composant (`label`, `custom_id`, `emoji`, `sku_id`, `placeholder`,
 `default_values`, `channel_types`, `disabled`…) comme dans une option (`description`, `emoji`, `default`) : les schémas de
@@ -736,7 +736,9 @@ Un modal refusé ne change rien : aucun fait, pas de `Callback` ni de `Modal` ; 
 `RejectedCallbacks`, l'interaction reste sans réponse et le bot peut encore répondre. `ModalSubmit(opened)` ne reçoit donc que
 des modals valides.
 
-Un modal accepté est gardé **tel qu'envoyé** (`InteractionModal.Components`), ni normalisé ni complété. Un entier écrit en
+Un modal accepté est gardé **tel qu'envoyé** (`InteractionModal.Components`), sans être complété, à une exception près : les
+extensions des `file_types` d'un `FileUpload` sont gardées et rendues en minuscules
+(`ComponentValidation.NormalizeModalComponents` ; documenté, `reference.mdx`, « File Type Filtering »). Un entier écrit en
 chaîne (`"18"`) est accepté (extrapolé du `type` d'un salon (UR-004), à confirmer (UR-098)) : la soumission rend l'entier. Le
 Color Picker (28) d'un `Label` est refusé parce que NetCord ne l'a pas et que `ModalSubmit` ne saurait pas le remplir.
 

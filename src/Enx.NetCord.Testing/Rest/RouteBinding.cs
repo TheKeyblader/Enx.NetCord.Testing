@@ -38,6 +38,14 @@ internal delegate ulong? RestInteractionAttacher(FakeRestRequest request);
 /// <returns>The parsed query, read back with <see cref="FakeRestRequest.GetQueryPayload{T}"/>; ignored when <paramref name="errors"/> is not empty.</returns>
 internal delegate object? RestQueryReader(FakeRestRequest request, FormErrors errors);
 
+/// <summary>
+/// Looks up, at step 2 bis b, a resource of the path that Discord judges before the access and before the body (ADR 0005, amendment 05I,
+/// point 5). One state read that writes nothing and goes through no access check; only for an order that was observed.
+/// </summary>
+/// <param name="request">The detached request: the IDs of its path are read with <see cref="FakeRestRequest.GetRouteId"/>.</param>
+/// <returns>The refusal to answer, or <see langword="null"/> when the resource exists.</returns>
+internal delegate DiscordError? RestPrecondition(FakeRestRequest request);
+
 /// <summary>Binds a handler, and its optional structural validator, to the exact <c>METHOD /template</c> key of one inventoried operation.</summary>
 /// <param name="Key">The operation key, as in <see cref="RouteOperation.Key"/>.</param>
 /// <param name="Handler">The handler.</param>
@@ -63,6 +71,10 @@ internal delegate object? RestQueryReader(FakeRestRequest request, FormErrors er
 /// Reads the query of a route that declares a scope, before the scope is resolved (see <see cref="RestQueryReader"/>); <see langword="null"/>
 /// for a route without a query. Only a binding with a <paramref name="Scope"/> may declare one.
 /// </param>
+/// <param name="Precondition">
+/// Refuses a request before its scope and its body (see <see cref="RestPrecondition"/>); <see langword="null"/> for every route but those
+/// whose order was observed. Only a binding with a <paramref name="Scope"/> may declare one.
+/// </param>
 internal sealed record RouteBinding(
     string Key,
     RestRouteHandler Handler,
@@ -70,7 +82,8 @@ internal sealed record RouteBinding(
     RestRefusalRecorder? RefusalRecorder = null,
     RouteScope? Scope = null,
     RestInteractionAttacher? InteractionAttacher = null,
-    RestQueryReader? QueryReader = null
+    RestQueryReader? QueryReader = null,
+    RestPrecondition? Precondition = null
 )
 {
     /// <summary>Creates a binding from a synchronous handler.</summary>
@@ -84,6 +97,7 @@ internal sealed record RouteBinding(
     /// </param>
     /// <param name="interactionAttacher">The optional note of the interaction an answered attempt belongs to.</param>
     /// <param name="queryReader">The optional reader of the query of a scoped route, run before the body and the scope.</param>
+    /// <param name="precondition">The optional refusal that comes before the scope and the body of a scoped route.</param>
     /// <returns>The binding.</returns>
     public static RouteBinding Of(
         string key,
@@ -92,7 +106,8 @@ internal sealed record RouteBinding(
         RestRefusalRecorder? refusalRecorder = null,
         RouteScope? scope = null,
         RestInteractionAttacher? interactionAttacher = null,
-        RestQueryReader? queryReader = null
+        RestQueryReader? queryReader = null,
+        RestPrecondition? precondition = null
     ) =>
         new(
             key,
@@ -101,6 +116,7 @@ internal sealed record RouteBinding(
             refusalRecorder,
             scope,
             interactionAttacher,
-            queryReader
+            queryReader,
+            precondition
         );
 }

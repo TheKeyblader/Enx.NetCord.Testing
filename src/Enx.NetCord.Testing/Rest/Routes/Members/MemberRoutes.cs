@@ -53,12 +53,13 @@ internal static class MemberRoutes
             MemberSearchValidators.ValidateSearch,
             scope: DeniedRead
         ),
-        RouteBinding.Of("GET /guilds/{guild_id}/members/{user_id}", GetMember, scope: HiddenRead),
+        RouteBinding.Of("GET /guilds/{guild_id}/members/{user_id}", GetMember, scope: HiddenRead, precondition: RequireUser),
         RouteBinding.Of(
             "PATCH /guilds/{guild_id}/members/{user_id}",
             ModifyMember,
             MemberValidators.ValidateModifyMember,
-            scope: Scope(GuildAccessProfile.Hidden, RoutePermissions.None)
+            scope: Scope(GuildAccessProfile.Hidden, RoutePermissions.None),
+            precondition: RequireUser
         ),
         RouteBinding.Of(
             "PUT /guilds/{guild_id}/members/{user_id}",
@@ -82,6 +83,11 @@ internal static class MemberRoutes
             scope: Scope(GuildAccessProfile.Denied, RoutePermissions.ManageRoles)
         ),
     ];
+
+    // Observed (UR-019): reading or modifying a member answers 10013 for a user that does not exist before the guild and before the body.
+    // The member itself (10007) stays judged by the operation, after the access. No other member route was observed so.
+    private static DiscordError? RequireUser(FakeRestRequest request) =>
+        request.State.FindUser(request.GetRouteId("user_id")) is null ? DiscordError.UnknownUser() : null;
 
     private static RestResult ListMembers(FakeRestRequest request)
     {

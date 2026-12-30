@@ -469,6 +469,16 @@ public sealed class RouteScopePipelineTests
     }
 
     [Fact]
+    public void Create_ABindingWithAPreconditionAndNoScope_IsRejected()
+    {
+        var binding = RouteBinding.Of("GET /users/{user_id}", _ => RestResult.NoContent(), precondition: _ => null);
+
+        var exception = Assert.Throws<RouteTableException>(() => RouteTable.Create(RouteInventory.All, [binding]));
+
+        Assert.Contains("precondition", Assert.Single(exception.Problems), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Create_ABindingWhoseScopeParameterIsNotInItsTemplate_IsRejected()
     {
         var binding = RouteBinding.Of(

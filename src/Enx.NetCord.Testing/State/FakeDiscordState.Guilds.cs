@@ -214,7 +214,7 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// The only reading of the features of a guild, by ordinal comparison: the rules that make a channel depend on the guild
-    /// (<c>CanBecome</c> and <c>CanCreate</c>) go through it.
+    /// (<c>CanBecome</c>, <c>CanCreate</c> and <c>IsRequiredForCommunity</c>) go through it.
     /// </summary>
     private static bool HasFeature(GuildEntity guild, string name) => guild.Features.Contains(name, StringComparer.Ordinal);
 
