@@ -2672,15 +2672,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Résultat attendu** : 1. 403 `50013` ; 2. 400 `50035` ; 3. `before` seul compte ; 4. 400 `50035` sur `reason`, 200, 400 ; 5. raison présente dans l'entrée ; 6. huit listes toujours présentes ; 7. les deux sont listés, le webhook sans `token`.
 - **Réponse** : _(à remplir)_
 
-### UR-242 — Journal d'audit : API et limites (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M4-ADR-23, ADR 0023 (« Proposée »)
-- **Concerne** : `Ban`, `RemoveMember`, `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`, `SetMemberMute`, `SetMemberDeaf`, `DeleteInvite`, `DeleteMessage` ; M4-REST-08A à 08F
-- **Hypothèse / décision** : 1. neuf gestes du seed prennent `moderatorId` et `reason`, facultatifs ; un geste sans modérateur n'écrit aucune entrée, alors que Discord en écrit une. Un modérateur qui agit sur lui-même écrit une entrée, sauf départ et message supprimé par son auteur. 2. Le test lit le journal par `GetGuildAuditLogAsync` et l'event : ni lecteur `discord.AuditLog`, ni assertion dédiée. 3. Suppressions répétées réunies en une entrée pendant cinq minutes (durée rapportée par des tiers) ; rétention de 45 jours appliquée à la lecture. 4. `changes` tirés des champs que le fake garde ; actions 21, 28, 41, 80 à 82, 121, 130 et suivantes jamais produites. 5. Raison de plus de 512 caractères refusée sur toute écriture du bot. 6. Un bot connecté avec *Guild Moderation* reçoit un event de plus par geste journalisé : un test qui compte les events peut changer. 7. Les paramètres facultatifs ajoutés ne changent rien à un appel, mais un geste passé comme groupe de méthodes (`Action<ulong> a = channel.DeleteMessage;`) doit devenir une lambda.
-- **Alternative** : propriétaire de la guilde pour auteur par défaut ; une portée `ActingAs(membre)`.
-- **Réponse** : _(à remplir)_
-
 ### UR-241 — Auto-modération : refus et déclenchement (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -2708,15 +2699,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Résultat attendu** : 1. 400 `50035`, codes `GUILD_SCHEDULED_EVENT_SCHEDULE_PAST` et `…_SCHEDULE_INVALID` ; 2. 400 `180000`, puis lisible par son ID et absent de la liste ; 3. 400 `50035` sur `status` ; 4. 404 `10070` ; 5. `GUILD_SCHEDULED_EVENT_DELETE` avant `CHANNEL_DELETE` ; 6. deux `GUILD_SCHEDULED_EVENT_UPDATE`, statuts 2 puis 3 ; 7. 400 `50035` sur `channel_id`, puis 200 ; 8. 404 `10003`, et non 403 `50013` ; 9. `creator` toujours rendu ; 10. 400 `50035`, puis `status` ignoré ; 11. `CHANNEL_UPDATE` seul, sans `GUILD_SCHEDULED_EVENT_*` ; 12. `creator` présent, `user_count` absent ; 13. `…_USER_ADD`, puis `…_USER_REMOVE`, sans `…_UPDATE` ; 14. liste remplie.
 - **Réponse** : _(à remplir)_
 
-### UR-238 — Événements planifiés, scènes et auto-modération : API et limites (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M4-ADR-22, ADR 0022 (« Proposée »)
-- **Concerne** : `SeededGuild`, `SeededTextChannel`, `SeededVoiceChannel`, `SeededThread` ; M4-REST-07A à 07E
-- **Hypothèse / décision** : 1. le fake enregistre et valide les règles d'auto-modération sans juger aucun contenu ; le test déclenche une règle par `TriggerAutoModeration`, qui rend `null` si le message est bloqué. Une règle mal écrite n'est pas détectée, et un message du bot n'est jamais bloqué. 2. Douze gestes de seed, par ID, sans poignée d'événement ; la règle s'écrit avec `AutoModerationRuleProperties` de NetCord. 3. Un événement externe suit ses heures ; un événement vocal ou de stage attend qu'on le démarre. Récurrence et fins automatiques (salon vide) absentes. 4. Un événement terminé reste lisible par son ID. 5. Passer un événement en externe par `ModifyGuildScheduledEventAsync` est refusé : les docs exigent `channel_id: null`, que NetCord n'envoie pas (UR-239, étape 7). 6. `custom_message` jusqu'à 300 caractères (spec) et non 150 (docs).
-- **Alternative** : juger `keyword_filter` et les regex dans le fake (coûteux, syntaxe Rust) ; une poignée `SeededScheduledEvent`.
-- **Réponse** : _(à remplir)_
-
 ### UR-237 — Salons obligatoires d'une communauté : `50074` et `50086` (`test-manuel`, complète UR-177)
 
 - **Statut** : Ouvert
@@ -2725,34 +2707,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse / décision** : dans une guilde `COMMUNITY`, supprimer le salon des règles ou des mises à jour rend 400 `50074`, jugé après `50001` et `50013`. Le seed n'y est pas soumis. `50086` n'est pas produit : les docs donnent le code et son message, sans la requête qui le déclenche.
 - **Procédure** : sur une guilde de test `COMMUNITY` : 1. avec *Manage Channels*, supprimer le salon des règles, puis celui des mises à jour ; 2. recommencer sans cette permission ; 3. convertir le salon des règles en salon d'annonces ; 4. donner un salon vocal à `rules_channel_id`. Relever le statut HTTP de `50074`, et toute requête qui rend `50086`. 5. sur n'importe quelle guilde, `PATCH` d'un membre dont l'ID d'utilisateur n'existe pas, avec un corps JSON illisible (`{`) (PAR-REST-07B ; couvert par `run UR-019`, étape 9.b).
 - **Résultat attendu** : 1. 400 `50074` ; 2. 403 `50013` ; 3. conversion acceptée ; 4. 400 `50035` ; 5. 404 `10013`, et non 400 `50109`.
-- **Réponse** : _(à remplir)_
-
-### UR-236 — Sonde : terminer un sondage du bot (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : MP-POLL-01 ; ADR 0015 § 7 et § 9
-- **Concerne** : `tools/Enx.NetCord.Testing.Probe/Rest/SideEffectRoutes.cs` ; UR-233, étapes 2, 3, 7.b et 10
-- **Hypothèse / décision** : la sonde refuse la route `expire`, car la fin d'un sondage publie un message qui mentionne son auteur, et `answers/5`, dont le numéro est lu comme un ID. On garde ces refus : assouplir une garde de sûreté demande ton accord. Ces étapes restent manuelles.
-- **Alternative** : une exception nommée, limitée à un sondage que le bot a créé pendant la run (il ne mentionne alors que lui-même) ; tâche MP-ADR-15I.
-- **Réponse** : _(à remplir)_
-
-### UR-235 — Messages d'un salon : lecture, attente et assertions (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M5-ERGO-01, M3-ADR-12D ; amendement 12E de l'ADR 0012 (« Proposé », `d8c64111`, `3599e8dd`)
-- **Concerne** : `discord.Messages`, `ChannelMessages`, `ChannelMessagesAssertions` ; `docs/technical/assertions.md`, « Messages d'un salon »
-- **Hypothèse / décision** :
-  1. La lecture vient de l'état : un message envoyé puis supprimé n'est plus dans `Sent` (alternative : un journal des envois).
-  2. `Sent` suit l'auteur et le type : un message du bot posé par le seed en fait partie, un avis d'épinglage non, une réponse différée encore en attente non plus (elle reste dans `All`).
-  3. Les assertions s'appellent `ShouldHaveSent…`, comme celles des frames Gateway (alternative : `ShouldHaveSentMessage…`).
-  4. Elles portent sur la photographie `discord.Messages.In(id)` (alternative : `discord.Messages.ShouldHaveSentOnce(id, …)`).
-  5. `WaitForAsync` prend une condition sur la photographie entière, comme celle des interactions (alternative : `WaitForSentAsync(predicate)`).
-  6. La lecture constate les échéances du salon (archivage d'un fil, fin d'un sondage), comme `GetResult`.
-  7. Le message d'échec cite les dix dernières requêtes refusées, sans filtre par salon.
-  8. Un handler `MESSAGE_CREATE` qui lève n'interrompt pas `WaitForAsync`, qui attend jusqu'au délai du test (à traiter avec UR-156 si tu veux l'inverse).
-- **Livré** : M5-ERGO-01A et 01B (`4758cb07`) ; utilisé dans les samples par M5-ERGO-01C.
-- **Retours d'usage** (M5-ERGO-01C) : rien ne dit « le bot n'a rien envoyé nulle part » (`ShouldNotHaveSent` juge un seul salon ; `Recorded.ShouldNotHaveRequested` reste la voie) ; la note d'échec conseille `FlushAsync` même quand l'attente est déjà faite.
-- **Si différent** : réviser l'amendement 12E, puis le code, les samples et les guides.
 - **Réponse** : _(à remplir)_
 
 ### UR-234 — Fichiers admis par un `FileUpload` : `file_types` (`test-manuel`, complète UR-195)
@@ -3191,6 +3145,52 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Réponse** : _(à remplir)_
 
 ## Traités
+
+### UR-242 — Journal d'audit : API et limites (`décision`)
+
+- **Statut** : Traité (2026-12-30), décisions 1 à 7 confirmées par l'utilisateur
+- **Origine** : M4-ADR-23, ADR 0023 (« Proposée »)
+- **Concerne** : `Ban`, `RemoveMember`, `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`, `SetMemberMute`, `SetMemberDeaf`, `DeleteInvite`, `DeleteMessage` ; M4-REST-08A à 08F
+- **Hypothèse / décision** : 1. neuf gestes du seed prennent `moderatorId` et `reason`, facultatifs ; un geste sans modérateur n'écrit aucune entrée, alors que Discord en écrit une. Un modérateur qui agit sur lui-même écrit une entrée, sauf départ et message supprimé par son auteur. 2. Le test lit le journal par `GetGuildAuditLogAsync` et l'event : ni lecteur `discord.AuditLog`, ni assertion dédiée. 3. Suppressions répétées réunies en une entrée pendant cinq minutes (durée rapportée par des tiers) ; rétention de 45 jours appliquée à la lecture. 4. `changes` tirés des champs que le fake garde ; actions 21, 28, 41, 80 à 82, 121, 130 et suivantes jamais produites. 5. Raison de plus de 512 caractères refusée sur toute écriture du bot. 6. Un bot connecté avec *Guild Moderation* reçoit un event de plus par geste journalisé : un test qui compte les events peut changer. 7. Les paramètres facultatifs ajoutés ne changent rien à un appel, mais un geste passé comme groupe de méthodes (`Action<ulong> a = channel.DeleteMessage;`) doit devenir une lambda.
+- **Alternative** : propriétaire de la guilde pour auteur par défaut ; une portée `ActingAs(membre)`.
+- **Réponse** : 2026-12-30 : ok. Un geste du seed sans modérateur n'écrit aucune entrée ; pas d'auteur par défaut. ADR 0023 à accepter (M4-ADR-22-ACC).
+
+### UR-238 — Événements planifiés, scènes et auto-modération : API et limites (`décision`)
+
+- **Statut** : Traité (2026-12-30), décisions 1 à 6 confirmées par l'utilisateur
+- **Origine** : M4-ADR-22, ADR 0022 (« Proposée »)
+- **Concerne** : `SeededGuild`, `SeededTextChannel`, `SeededVoiceChannel`, `SeededThread` ; M4-REST-07A à 07E
+- **Hypothèse / décision** : 1. le fake enregistre et valide les règles d'auto-modération sans juger aucun contenu ; le test déclenche une règle par `TriggerAutoModeration`, qui rend `null` si le message est bloqué. Une règle mal écrite n'est pas détectée, et un message du bot n'est jamais bloqué. 2. Douze gestes de seed, par ID, sans poignée d'événement ; la règle s'écrit avec `AutoModerationRuleProperties` de NetCord. 3. Un événement externe suit ses heures ; un événement vocal ou de stage attend qu'on le démarre. Récurrence et fins automatiques (salon vide) absentes. 4. Un événement terminé reste lisible par son ID. 5. Passer un événement en externe par `ModifyGuildScheduledEventAsync` est refusé : les docs exigent `channel_id: null`, que NetCord n'envoie pas (UR-239, étape 7). 6. `custom_message` jusqu'à 300 caractères (spec) et non 150 (docs).
+- **Alternative** : juger `keyword_filter` et les regex dans le fake (coûteux, syntaxe Rust) ; une poignée `SeededScheduledEvent`.
+- **Réponse** : 2026-12-30 : ok. Le fake ne juge aucun contenu ; `TriggerAutoModeration` déclenche une règle. L'hypothèse du point 5 reste à observer (UR-239, étape 7). ADR 0022 à accepter (M4-ADR-22-ACC).
+
+### UR-236 — Sonde : terminer un sondage du bot (`décision`)
+
+- **Statut** : Traité (2026-12-30), alternative retenue par l'utilisateur
+- **Origine** : MP-POLL-01 ; ADR 0015 § 7 et § 9
+- **Concerne** : `tools/Enx.NetCord.Testing.Probe/Rest/SideEffectRoutes.cs` ; UR-233, étapes 2, 3, 7.b et 10
+- **Hypothèse / décision** : la sonde refuse la route `expire`, car la fin d'un sondage publie un message qui mentionne son auteur, et `answers/5`, dont le numéro est lu comme un ID. On garde ces refus : assouplir une garde de sûreté demande ton accord. Ces étapes restent manuelles.
+- **Alternative** : une exception nommée, limitée à un sondage que le bot a créé pendant la run (il ne mentionne alors que lui-même) ; tâche MP-ADR-15I.
+- **Réponse** : 2026-12-30 : ok pour l'exception nommée, limitée à un sondage que le bot a créé pendant la run ; amendement en MP-ADR-15I, puis code de la sonde.
+
+### UR-235 — Messages d'un salon : lecture, attente et assertions (`décision`)
+
+- **Statut** : Traité (2026-12-30), décisions 1 à 8 confirmées par l'utilisateur
+- **Origine** : M5-ERGO-01, M3-ADR-12D ; amendement 12E de l'ADR 0012 (« Proposé », `d8c64111`, `3599e8dd`)
+- **Concerne** : `discord.Messages`, `ChannelMessages`, `ChannelMessagesAssertions` ; `docs/technical/assertions.md`, « Messages d'un salon »
+- **Hypothèse / décision** :
+  1. La lecture vient de l'état : un message envoyé puis supprimé n'est plus dans `Sent` (alternative : un journal des envois).
+  2. `Sent` suit l'auteur et le type : un message du bot posé par le seed en fait partie, un avis d'épinglage non, une réponse différée encore en attente non plus (elle reste dans `All`).
+  3. Les assertions s'appellent `ShouldHaveSent…`, comme celles des frames Gateway (alternative : `ShouldHaveSentMessage…`).
+  4. Elles portent sur la photographie `discord.Messages.In(id)` (alternative : `discord.Messages.ShouldHaveSentOnce(id, …)`).
+  5. `WaitForAsync` prend une condition sur la photographie entière, comme celle des interactions (alternative : `WaitForSentAsync(predicate)`).
+  6. La lecture constate les échéances du salon (archivage d'un fil, fin d'un sondage), comme `GetResult`.
+  7. Le message d'échec cite les dix dernières requêtes refusées, sans filtre par salon.
+  8. Un handler `MESSAGE_CREATE` qui lève n'interrompt pas `WaitForAsync`, qui attend jusqu'au délai du test (à traiter avec UR-156 si tu veux l'inverse).
+- **Livré** : M5-ERGO-01A et 01B (`4758cb07`) ; utilisé dans les samples par M5-ERGO-01C.
+- **Retours d'usage** (M5-ERGO-01C) : rien ne dit « le bot n'a rien envoyé nulle part » (`ShouldNotHaveSent` juge un seul salon ; `Recorded.ShouldNotHaveRequested` reste la voie) ; la note d'échec conseille `FlushAsync` même quand l'attente est déjà faite.
+- **Si différent** : réviser l'amendement 12E, puis le code, les samples et les guides.
+- **Réponse** : 2026-12-30 : ok. La lecture montre l'état actuel du salon, sans journal des envois. Amendement 12E à accepter (M3-ADR-12E-ACC).
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
 
