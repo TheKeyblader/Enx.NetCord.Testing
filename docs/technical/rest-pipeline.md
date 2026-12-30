@@ -103,6 +103,7 @@ l'état, sauf la lecture de portée et l'opération du handler.
 | 2 | politique de l'opération : `RestCaller.Satisfies(entry.Operation.Security)` ; puis absence de handler ; puis **lecture du corps** (`ReadBodyAsync`, une fois, en octets) ; `X-Audit-Log-Reason` et locale | 401 code `0` ; route non implémentée |
 | 2 bis | liaisons à portée : forme du chemin et de la query (`ReadRouteForm`), puis portée si la liaison la juge avant le corps (`ApplyScope`, `BeforeValidation`) | `50035` (ID du chemin ou query mal formés), `10003`, `10004`, `50001` |
 | 3 | validateur de l'opération (phase 1) ; la charge utile validée est attachée par `WithPayload` | `50109`, `50035`, `50006` |
+| 3, fin | raison du journal d'audit (`CheckAuditLogReason`), sur les seules requêtes qui reçoivent une origine | `50035` sur `reason` (plus de 512 caractères) |
 | 3 bis | portée si la liaison la juge après le corps (`AfterValidation`) | `10004`, `50001` |
 | 4 | annulation vérifiée ; `Interceptions.TryTake(key)` ; effet ; annulation vérifiée ; handler | erreur injectée, 429 injecté ; refus d'état (phase 2) |
 | 5 | `FakeRestResponse.From(result)` : statut de l'opération, JSON ou aucun corps | — |
@@ -129,8 +130,14 @@ Précisions :
   (`DiscordError.FromStateFailure`). Il ne compose ni JSON d'erreur ni réponse HTTP.
 - **Matérialisation.** `Materialize` pose `application/json` quand la réponse a un corps ;
   `Allow` va dans les en-têtes de contenu.
+- **Origine du journal d'audit** (ADR 0023). Autour de l'appel du handler, le pipeline pose dans l'état qui signe les
+  entrées écrites par son opération (`FakeDiscordState.ActAs`) : le bot et la raison de la requête quand
+  `ReceivesAuditOrigin(caller, method, template)` est vraie (appelant `Bot`, méthode autre que `GET`, template sans
+  segment `{…token}`), sinon personne. Il la pose dans les deux cas, pour que rien d'hérité du flot de l'appelant ne
+  signe une requête. Aucun handler ni aucune liaison n'y touche ([`state.md`](state.md), « Origine »).
 - **En-têtes lus pour les handlers.** `FakeRestRequest.AuditLogReason` : `X-Audit-Log-Reason`
-  décodé d'URL, `null` s'il est absent ; seuls les bans s'en servent. `FakeRestRequest.Locale` :
+  décodé d'URL, `null` s'il est absent, vide ou fait d'espaces ; les validateurs des bans la recopient sur le ban, et
+  le pipeline la joint à l'origine du journal d'audit. `FakeRestRequest.Locale` :
   `X-Discord-Locale` tel quel, sinon la balise d'`Accept-Language` de plus grande qualité (valeur
   décodée d'URL avant découpe ; `*`, `q <= 0` et `q > 1` ignorés).
 

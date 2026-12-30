@@ -934,7 +934,8 @@ un validateur.
   `delete_message_days` sont tous deux envoyés, les **secondes l'emportent** (hypothèse : la doc ne dit rien) et
   les deux sont validés. NetCord n'écrit `delete_message_seconds` que s'il est non nul : `{}` est le corps courant.
 - La raison est l'en-tête `X-Audit-Log-Reason` (`FakeRestRequest.AuditLogReason`), que le validateur recopie dans
-  son payload (`BanUserInput.Reason`, `BulkBanInput.Reason`) ; l'état la stocke, ce n'est pas un journal d'audit.
+  son payload (`BanUserInput.Reason`, `BulkBanInput.Reason`) ; l'état la stocke sur le ban, et l'entrée du journal
+  d'audit porte la même (« Journal d'audit »).
 - **Un lot où un échec n'en est pas un** : dans `bulk-ban`, un utilisateur inconnu, protégé (le bot, le
   propriétaire, un membre hors d'atteinte du bot), déjà banni ou cité deux fois va dans `failed_users` **sans erreur HTTP** ; seul « aucun
   utilisateur banni » (liste vide comprise) est une erreur : 500 `500000` « Failed to ban users » (statut
@@ -977,7 +978,8 @@ Corps du `POST` (`CreateGuildInviteRequest`), chaque champ facultatif et nullabl
   corps **absent** n'est pas une erreur : NetCord n'en envoie pas quand `InviteProperties` est `null`, alors que
   les docs exigent `{}` (hypothèse, à confirmer (UR-088)). Un corps `multipart/form-data` (`target_users_file`) n'est pas
   servi : `50109`.
-- Le `X-Audit-Log-Reason` est accepté, rien n'est stocké (aucun journal d'audit).
+- Le `X-Audit-Log-Reason` est accepté, rien n'est stocké : ces routes n'écrivent pas encore au journal d'audit
+  (M4-REST-08E).
 - Le code de l'invitation est **dérivé du générateur de Snowflakes** (voir `state.md`), pas d'un `Random`.
 
 ## Webhooks
@@ -1824,7 +1826,7 @@ Décision : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md) (
 
 NetCord : `GetGuildScheduledEventsAsync` envoie toujours `with_user_count=` ; `GetGuildScheduledEventUsersAsync` pagine
 par `after`, par lots de 100, avec `with_member=`, et s'arrête à une page incomplète. `X-Audit-Log-Reason` est accepté
-sur les routes d'écriture, rien n'est stocké.
+sur les routes d'écriture, rien n'est stocké (journal d'audit de ces objets : M4-REST-08F).
 
 ### Corps
 
@@ -1994,7 +1996,7 @@ dépôt. Les lignes de parité restent 🟡 « à confirmer » tant que le point
 | SI10 | aucun message système de stage n'est écrit : ni `STAGE_START` (27) à l'ouverture, ni `STAGE_END` (28) à la fermeture, ni `STAGE_SPEAKER` (29), ni `STAGE_TOPIC` (31) au changement de sujet | types documentés (`message.mdx`), sans dire quand ni où ils sont postés : hors périmètre (ADR 0022, § 10), écart à mesurer |
 | AM1 | règle inconnue, ou d'une autre guilde ⇒ 404, code `0` | aucun code documenté ; à lire sur le vrai Discord |
 | AM2 | septième règle `KEYWORD`, ou deuxième d'un autre type ⇒ 400 `50035` sur `trigger_type`, code et texte inventés | limites documentées (« Trigger Types ») ; forme : hypothèse |
-| AM3 | `custom_message` jusqu'à 300 caractères (spec) et non 150 (docs) ; `duration_seconds` de 0 à 2419200 ; `mention_total_limit` de 0 à 50 ; `actions` requis à la création et `duration_seconds` requis pour `TIMEOUT` (docs), bien que la spec les rende facultatifs ou nullables ; `trigger_metadata` requis et non `null` à la création d'une règle de type 4 ou 6 (spec, `DefaultKeywordListUpsertRequest`, `UserProfileUpsertRequest`) ; toute autre clé de `metadata` et de `trigger_metadata` nullable | conflits spec ↔ docs : la borne large est retenue comme pour `max_age` (UR-088), l'exigence des docs pour les champs requis |
+| AM3 | `custom_message` jusqu'à 300 caractères (spec) et non 150 (docs) ; `duration_seconds` de 0 à 2419200 ; `mention_total_limit` de 0 à 50 ; `actions` requis à la création et `duration_seconds` requis pour `TIMEOUT` (docs), bien que la spec les rende facultatifs ou nullables ; `trigger_metadata` requis et non `null` à la création d'une règle de type 4 ou 6 (spec, `DefaultKeywordListUpsertRequest`, `UserProfileUpsertRequest`) ; toute autre clé de `metadata` et de `trigger_metadata` nullable | conflits spec ↔ docs : la borne large est retenue comme pour `max_age` (UR-088), l'exigence des docs pour `actions` et `duration_seconds` ; celle de `trigger_metadata` vient de la spec, pas des docs |
 | AM4 | `TIMEOUT` hors des déclencheurs 1 et 5, `trigger_type` 6 sans `event_type` 2 (et l'inverse) ⇒ 400 `50035`, codes inventés ; aucune autre combinaison n'est refusée | compatibilités documentées ; forme : hypothèse |
 | AM5 | action `TIMEOUT` sans `MODERATE_MEMBERS` ⇒ 403 `50013`, à la création et à tout `PATCH` qui envoie `actions` | permission documentée ; statut et portée : hypothèse |
 | AM6 | salon d'alerte hors de la guilde ou sans messages ⇒ 400 `50035` inventé ; rôles et salons exemptés non cherchés ; rien n'est nettoyé à la suppression d'un rôle ou d'un salon | hypothèse |
@@ -2070,6 +2072,7 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | 05B | `GET …/bans`, `GET …/bans/{user_id}` | `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` | — |
 | 05B | `PUT …/bans/{user_id}` | `BAN_MEMBERS` | membre sous le bot ; un non-membre n'a pas de rang ; propriétaire et bot refusés pour tout appelant |
 | 05B | `DELETE …/bans/{user_id}` | `BAN_MEMBERS` | — |
+| 08A | `GET …/audit-logs` | `VIEW_AUDIT_LOG` | — |
 | 05B | `POST …/bulk-ban` | `BAN_MEMBERS` et `MANAGE_GUILD` | membre hors d'atteinte ⇒ `failed_users` |
 | 05C | `PATCH`, `DELETE /channels/{channel_id}` | `MANAGE_CHANNELS` | `permission_overwrites` envoyé : `MANAGE_ROLES`, puis les bits (« Overwrites de salon », plus bas) |
 | 05C | `PUT`, `DELETE /channels/{channel_id}/permissions/{overwrite_id}` | `MANAGE_ROLES` | `PUT` : les bits (plus bas) ; `DELETE` : aucun |
@@ -2270,61 +2273,67 @@ Hypothèses propres au lot 05B, qu'UR-192 ne teste pas (**UR-201**) :
 - dans le lot de positions de rôles, la position d'arrivée est jugée comme le rôle, et une entrée sans `position` l'est
   aussi.
 
-## Journal d'audit — à implémenter (M4-REST-08A à 08F)
+## Journal d'audit (M4-REST-08A)
 
-Décision : [ADR 0023](../adr/0023-audit-log.md) (proposée). Rien n'est livré. Modèle, origine d'une entrée,
-enregistreur, lecture et table des actions par opération : [`state.md`](state.md), section de même nom. Code attendu :
-`Rest/Routes/AuditLog/` (route, lecteur de query, rendu), deux retouches de `RestPipeline` (08A), puis rien d'autre dans
-`Rest/` : les lots 08B à 08F n'écrivent que dans l'état et le seed.
+Décision : [ADR 0023](../adr/0023-audit-log.md) (proposée). Modèle, origine d'une entrée, enregistreur, lecture et table
+des actions par opération : [`state.md`](state.md), section de même nom. Dans `Rest/` : `Routes/AuditLog/`
+(`AuditLogRoutes`, `AuditLogValidators`, `AuditLogWire`) et `RestPipeline` (`ReceivesAuditOrigin`,
+`CheckAuditLogReason`) ; les lots 08B à 08F n'écrivent que dans l'état et le seed, et le rendu de ce qu'ils ajoutent.
 
-### Route (08A)
+### Route
 
-`GET /guilds/{guild_id}/audit-logs` : sous-ressource de guilde (`RouteScope.Guild`, profil `Denied`), permission
-**déclarée** `RoutePermissions.ViewAuditLog` (à ajouter : `VIEW_AUDIT_LOG`), lecteur de query déclaré par la liaison,
-aucun corps. Ordre : forme du chemin et de la query (un seul `50035`), puis `10004` ou `50001` (AL1), puis `50013`,
-puis `ListAuditLog`. Ligne à ajouter à « Permission par route » : `GET …/audit-logs`, déclarée, rien dans l'opération.
+`GET /guilds/{guild_id}/audit-logs` : sous-ressource de guilde (`RouteScope.Guild`, profil `Denied`,
+`AfterValidation`), permission **déclarée** `RoutePermissions.ViewAuditLog`, lecteur de query déclaré par la liaison
+(`AuditLogValidators.ReadListQuery`), aucun corps. Ordre : forme du chemin et de la query (un seul `50035`), puis
+`10004` ou `50001` (AL1), puis `50013`, puis `ListAuditLog`.
 
 | Paramètre | Lecteur | Règle |
 | --- | --- | --- |
 | `user_id`, `target_id`, `before`, `after` | `ReadQuerySnowflake` | `target_id` : dans la spec, pas dans les docs (AL3) |
-| `action_type` | entier | une valeur de `AuditLogActionTypes` de la spec, sinon `BASE_TYPE_CHOICES` (`FormatChoices`) ; une action que le fake ne produit pas rend une liste vide (AL2) |
+| `action_type` | `ReadQueryInteger` | une valeur de `AuditLogActionTypes` de la spec, recopiée dans `AuditLogValidators`, sinon `BASE_TYPE_CHOICES` (`AddChoices`) ; une action que le fake ne produit pas rend une liste vide (AL2) |
 | `limit` | `ReadQueryInteger`, 1 à 100 | 50 par défaut |
 
 Succès : 200. NetCord (`GetGuildAuditLogAsync`) envoie `user_id` et `action_type` s'ils sont donnés, puis `limit=100`,
 puis `before=` l'ID de la dernière entrée reçue ; il s'arrête à une page incomplète. Avec `Direction = After` il part
 de `after=0`.
 
-### Rendu (08A)
+### Rendu
 
-DTO dans `Serialization/`, contexte `FakeDiscordJsonContext`. Le DTO d'entrée sert aussi au dispatch, qui lui ajoute
-`guild_id` ([`gateway.md`](gateway.md)).
+`Serialization/AuditLogResponses.cs` (`GuildAuditLogResponse`, `AuditLogEntryResponse`), contexte
+`FakeDiscordJsonContext`. `AuditLogEntryResponse` n'est pas `sealed` : le dispatch (08C) lui ajoute `guild_id`
+([`gateway.md`](gateway.md)).
 
 - **Réponse** : huit tableaux **toujours présents** (requis par la spec ; NetCord en fait huit dictionnaires et lève sur
   un `null` ou un ID en double) : `audit_log_entries`, `users`, `webhooks`, `threads`, `guild_scheduled_events`,
-  `auto_moderation_rules`, et `integrations`, `application_commands`, toujours vides (AL4).
-- **Entrée** : `id`, `action_type`, `user_id`, `target_id` (chaîne ou `null`, toujours présent) ; `changes` omis quand
-  il est vide, `options` et `reason` omis quand ils sont nuls.
+  `auto_moderation_rules`, `integrations` et `application_commands`. Les deux derniers sont toujours vides (AL4) ;
+  `webhooks`, `threads`, `guild_scheduled_events` et `auto_moderation_rules`, typés par les DTO des routes de ces
+  objets, restent vides tant qu'aucune action ne les vise (08E, 08F).
+- **Entrée** : `id`, `action_type`, `user_id`, `target_id` (chaîne ou `null`, toujours présent) ; `reason` omis quand
+  il est nul.
+- `users` contient toujours l'auteur de chaque entrée rendue : `RestAuditLogEntry.User` lève sinon.
+
+À implémenter (08B et suivants), `changes` omis quand il est vide, `options` omis quand il est nul :
+
 - **`options`** : toutes les valeurs sont des **chaînes** (spec : `additionalProperties: string`), nombres compris :
   `"count": "3"`, `"type": "0"`. NetCord les relit en nombres.
 - **Changement** : `key` ; `old_value` et `new_value` omis quand le côté est absent (documenté). La valeur est écrite
   par un `Utf8JsonWriter`, d'après le type de l'`AuditValue`, dans la forme du champ de l'objet : Snowflake et
   permissions en chaîne, instant ISO 8601, overwrite comme dans le salon. Aucune réflexion.
-- **Objets liés** : le DTO que la route de l'objet rend déjà ; un webhook sans `token` (AL4). `users` contient toujours
-  l'auteur de chaque entrée rendue : `RestAuditLogEntry.User` lève sinon.
+- **Objets liés** : le DTO que la route de l'objet rend déjà ; un webhook sans `token` (AL4).
 
-### Raison (08A)
+### Raison
 
 | Règle | Où | Statut |
 | --- | --- | --- |
-| en-tête décodé de son encodage URL ; un échappement mal formé est gardé tel quel | `RestPipeline.ReadAuditLogReason`, déjà livré | documenté (« URL-encoded UTF-8 characters ») |
-| vide ou fait d'espaces ⇒ pas de raison | origine posée par le pipeline | hypothèse (AL12) |
-| plus de 512 points de code ⇒ 400 `50035`, `reason` : `BASE_TYPE_MAX_LENGTH`, « Must be 512 or fewer in length. » | `RestPipeline`, après le validateur de la route et avant la portée tardive et l'interception ; réponse à part, jamais réunie aux erreurs du corps. Jugée sur les **seules requêtes qui reçoivent une origine** (`state.md`, « Origine ») : appelant bot, méthode autre que `GET`, route sans jeton ; ailleurs l'en-tête est ignoré, quelle que soit sa longueur | borne documentée ; forme, rang et étendue (toute écriture, journalisée ou non ; jamais un `GET`) : hypothèse (AL12) |
+| en-tête décodé de son encodage URL ; un échappement mal formé est gardé tel quel | `RestPipeline.ReadAuditLogReason` | documenté (« URL-encoded UTF-8 characters ») |
+| vide ou fait d'espaces ⇒ pas de raison, pour l'entrée comme pour le ban | `FakeDiscordState.NormalizeAuditLogReason` | hypothèse (AL12) |
+| plus de 512 points de code ⇒ 400 `50035`, `reason` : `BASE_TYPE_MAX_LENGTH`, « Must be 512 or fewer in length. » | `RestPipeline.CheckAuditLogReason`, après le validateur de la route et avant la portée tardive et l'interception ; réponse à part, jamais réunie aux erreurs du corps. Jugée sur les **seules requêtes qui reçoivent une origine** (`state.md`, « Origine ») : appelant bot, méthode autre que `GET`, route sans jeton ; ailleurs l'en-tête est ignoré, quelle que soit sa longueur | borne documentée ; forme, rang et étendue (toute écriture, journalisée ou non ; jamais un `GET`) : hypothèse (AL12) |
 | `reason` dans un corps ou une query : ignoré, comme toute clé inconnue | validateurs, rien à faire | documenté (`change-log.mdx`, v10) |
 | la raison va à l'entrée de toute opération qui en écrit une | origine | documenté pour les routes que les docs citent ; `DELETE` d'un message, d'un événement planifié et les routes de pins dépréciées : hypothèse (AL12) |
 
 Le pipeline pose l'origine autour de l'appel du handler pour une écriture du bot hors route à jeton (`state.md`,
-« Origine ») : à écrire dans [`rest-pipeline.md`](rest-pipeline.md), « Étapes d'une tentative », par 08A. La raison d'un ban reste lue
-par `BanValidators` : le ban et son entrée la partagent. La note « `X-Audit-Log-Reason` […] rien n'est stocké » de
+« Origine » ; [`rest-pipeline.md`](rest-pipeline.md), « Étapes d'une tentative »). La raison d'un ban reste lue par
+`BanValidators` : le ban et son entrée la partagent. La note « `X-Audit-Log-Reason` […] rien n'est stocké » de
 « Événements planifiés, stages et auto-modération » tombe avec 08F.
 
 ### Hypothèses
@@ -2410,6 +2419,6 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
-| M4-REST-08A | ADR 0023 : `GET /guilds/{guild_id}/audit-logs`, son rendu, la borne de 512 de `X-Audit-Log-Reason` et sa ligne de « Permission par route » (« Journal d'audit ») ; 08B à 08F n'y changent que le statut des hypothèses |
+| M4-REST-08B à 08F | ADR 0023 : rendu de `changes`, `options` et des objets liés, statut des hypothèses (« Journal d'audit ») |
 | M4-REST-03B | `guild_scheduled_event` de `GET /invites/{code}` : rendu quand `guild_scheduled_event_id` nomme un événement `SCHEDULED` ou `ACTIVE` de la guilde de l'invitation, omis sans erreur sinon (ADR 0022, § 7) |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
