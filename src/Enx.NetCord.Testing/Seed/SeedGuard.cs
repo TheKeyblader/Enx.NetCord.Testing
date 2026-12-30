@@ -854,9 +854,9 @@ internal static class SeedGuard
     /// <param name="moderatorId">The member who signs the audit log entry, or <see langword="null"/> to write none.</param>
     /// <param name="reason">The reason of the audit log entry, or <see langword="null"/> for none.</param>
     /// <exception cref="ArgumentNullException"><paramref name="roleIds"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">A role is <c>@everyone</c>.</exception>
+    /// <exception cref="ArgumentException">A role is <c>@everyone</c>, or <paramref name="reason"/> is too long or given without a moderator.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild, the user or a role does not exist, or the user is not a member.</exception>
+    /// <exception cref="InvalidOperationException">The guild, the user or a role does not exist, or the user or the moderator is not a member.</exception>
     public static void SetMemberRoles(
         FakeDiscord fake,
         ulong guildId,
@@ -883,8 +883,9 @@ internal static class SeedGuard
     /// <param name="moderatorId">The member who signs the audit log entry, or <see langword="null"/> to write none.</param>
     /// <param name="reason">The reason of the audit log entry, or <see langword="null"/> for none.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="nickname"/> is too long.</exception>
+    /// <exception cref="ArgumentException"><paramref name="reason"/> is too long, or given without a moderator.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild or the user does not exist, or the user is not a member.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist, or the user or the moderator is not a member.</exception>
     public static void SetMemberNickname(
         FakeDiscord fake,
         ulong guildId,
@@ -911,8 +912,9 @@ internal static class SeedGuard
     /// <param name="moderatorId">The member who signs the audit log entry, or <see langword="null"/> to write none.</param>
     /// <param name="reason">The reason of the audit log entry, or <see langword="null"/> for none.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="duration"/> is out of bounds.</exception>
+    /// <exception cref="ArgumentException"><paramref name="reason"/> is too long, or given without a moderator.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user is not a member, or the member cannot be timed out.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user or the moderator is not a member, or the member cannot be timed out.</exception>
     public static void SetMemberTimeout(
         FakeDiscord fake,
         ulong guildId,
@@ -1008,8 +1010,9 @@ internal static class SeedGuard
     /// <param name="mute">Whether the member is muted by the guild.</param>
     /// <param name="moderatorId">The member who signs the audit log entry, or <see langword="null"/> to write none.</param>
     /// <param name="reason">The reason of the audit log entry, or <see langword="null"/> for none.</param>
+    /// <exception cref="ArgumentException"><paramref name="reason"/> is too long, or given without a moderator.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user is not a member, or is not in voice.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user or the moderator is not a member, or the user is not in voice.</exception>
     public static void SetMemberMute(FakeDiscord fake, ulong guildId, ulong userId, bool mute, ulong? moderatorId, string? reason) =>
         SetMemberVoice(fake, new UpdateMemberInput(guildId, userId, Mute: mute), moderatorId, reason);
 
@@ -1020,8 +1023,9 @@ internal static class SeedGuard
     /// <param name="deaf">Whether the member is deafened by the guild.</param>
     /// <param name="moderatorId">The member who signs the audit log entry, or <see langword="null"/> to write none.</param>
     /// <param name="reason">The reason of the audit log entry, or <see langword="null"/> for none.</param>
+    /// <exception cref="ArgumentException"><paramref name="reason"/> is too long, or given without a moderator.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user is not a member, or is not in voice.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user or the moderator is not a member, or the user is not in voice.</exception>
     public static void SetMemberDeaf(FakeDiscord fake, ulong guildId, ulong userId, bool deaf, ulong? moderatorId, string? reason) =>
         SetMemberVoice(fake, new UpdateMemberInput(guildId, userId, Deaf: deaf), moderatorId, reason);
 

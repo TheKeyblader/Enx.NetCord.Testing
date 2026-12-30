@@ -289,11 +289,10 @@ public sealed class SeededGuild
     /// checked. The state publishes the same change as <c>PATCH /guilds/{guild_id}/members/{user_id}</c>, which the Gateway sends as
     /// <c>GUILD_MEMBER_UPDATE</c>, only if the set of roles changes; no REST request is recorded and no ID is allocated unless a
     /// moderator is named: the audit log entry takes one. With one, one <c>MEMBER_ROLE_UPDATE</c> entry lists the roles added and removed.
-    /// The roles of
-    /// the bot count at once in its computed permissions. The bot always keeps its managed role (<see cref="BotRoleId"/>), whatever the
-    /// list: an empty list leaves it that role and what it grants, <c>ADMINISTRATOR</c> by default. To give the bot fewer permissions, seed
-    /// the guild with the <c>botPermissions</c> of <c>DiscordSeed.Guild</c>, or call <see cref="SetRolePermissions"/> on
-    /// <see cref="BotRoleId"/>.
+    /// The roles of the bot count at once in its computed permissions. The bot always keeps its managed role (<see cref="BotRoleId"/>),
+    /// whatever the list: an empty list leaves it that role and what it grants, <c>ADMINISTRATOR</c> by default. To give the bot fewer
+    /// permissions, seed the guild with the <c>botPermissions</c> of <c>DiscordSeed.Guild</c>, or call <see cref="SetRolePermissions"/>
+    /// on <see cref="BotRoleId"/>.
     /// </remarks>
     /// <param name="userId">The ID of a member of the guild.</param>
     /// <param name="roleIds">The complete list of the roles of the member, other than <c>@everyone</c>; duplicates count once. Read and copied at the call.</param>

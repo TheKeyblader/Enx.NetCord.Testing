@@ -1,9 +1,11 @@
+using System.Globalization;
 using Enx.NetCord.Testing.State;
 using Enx.NetCord.Testing.Tests.State;
 using NetCord;
 using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Rest.AuditLog.AuditLogTestSupport;
+using static Enx.NetCord.Testing.Tests.Rest.Users.UsersTestSupport;
 using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
 
 namespace Enx.NetCord.Testing.Tests.Rest.AuditLog;
@@ -40,6 +42,38 @@ public sealed class MessageAuditLogTests
         );
         Assert.Empty(entry.Changes);
         Assert.Equal((general.Id, 1, null), (entry.Options!.ChannelId!.Value, entry.Options.Count!.Value, entry.Options.MessageId));
+    }
+
+    [Fact]
+    [Parity(Route)]
+    [Parity(Delete)]
+    public async Task DeleteMessageAsync_MessageOfAWebhook_WritesAMessageDeleteAboutTheWebhookWhichIsNoUser()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var webhook = await rest.CreateWebhookAsync(general.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+        var message = await rest.ExecuteWebhookAsync(
+            webhook.Id,
+            webhook.Token,
+            new WebhookMessageProperties { Content = "from a webhook" },
+            wait: true,
+            cancellationToken: Ct
+        );
+
+        await rest.DeleteMessageAsync(general.Id, message!.Id, cancellationToken: Ct);
+
+        var entry = Assert.Single(await ReadLogAsync(rest, guild.Id), e => e.ActionType == AuditLogEvent.MessageDelete);
+        Assert.Equal((discord.ApplicationId, webhook.Id), (entry.UserId!.Value, entry.TargetId!.Value));
+        using var body = await ReadJsonAsync(
+            rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/audit-logs", cancellationToken: Ct),
+            Ct
+        );
+        Assert.Equal(
+            [discord.ApplicationId.ToString(CultureInfo.InvariantCulture)],
+            body.RootElement.GetProperty("users").EnumerateArray().Select(user => user.GetProperty("id").GetString())
+        );
     }
 
     [Fact]

@@ -3796,9 +3796,12 @@ Décision : [amendement 04G de l'ADR 0004](../adr/0004-fake-discord-public-api.m
 ```csharp
 public void Typing(ulong userId);
 public void EditMessage(ulong messageId, string content);
-public void DeleteMessage(ulong messageId);
+public void DeleteMessage(ulong messageId, ulong? moderatorId = null, string? reason = null); // SeededDMChannel: messageId only
 public void RemoveReaction(ulong messageId, string emoji, ulong userId, bool burst = false);
 ```
+
+`SeededThread` porte aussi `DeleteMessage`, avec les trois paramètres. `moderatorId` et `reason` sont ceux du journal
+d'audit (« Journal d'audit », « Seed »).
 
 **`SeedGuard`** : quatre méthodes, dans l'ordre de toutes les autres (arguments, `fake.ThrowIfDisposed()`, opération
 d'état avec `StateCaller.Fixture`, refus traduit), sans retour.
@@ -3807,7 +3810,7 @@ d'état avec `StateCaller.Fixture`, refus traduit), sans retour.
 | --- | --- | --- |
 | `TriggerTyping(fake, channelId, userId)` | aucun | `TriggerTyping(Fixture, channelId, userId)` |
 | `EditMessage(fake, channelId, messageId, content)` | `ArgumentNullException.ThrowIfNull(content)` | `EditMessage(Fixture, new EditMessageInput(channelId, messageId, ChangeContent: true, Content: content))` : rien d'autre n'est renseigné, donc ni embeds, ni pièces, ni composants, ni drapeaux, et `AllowedMentions` nul (mentions reconstruites avec le défaut du message édité : « Mentions par défaut ») |
-| `DeleteMessage(fake, channelId, messageId)` | aucun | `DeleteMessage(Fixture, channelId, messageId)` (le snapshot rendu est ignoré) |
+| `DeleteMessage(fake, channelId, messageId, moderatorId, reason)` | `reason` contrôlée (`ReadModeratorReason` : 512 caractères au plus, jamais sans `moderatorId`) | `DeleteMessage(Fixture, channelId, messageId)`, sous l'origine du modérateur (`ActAsModerator`) ; le snapshot rendu est ignoré |
 | `RemoveReaction(fake, channelId, messageId, emoji, userId, burst)` | `SeedGuard.ReadEmoji`, partagé avec `AddReaction` : `ArgumentNullException`, puis `ReactionEmoji.TryParse` ⇒ `ArgumentException` | `RemoveReaction(Fixture, channelId, messageId, parsed, userId, burst)` |
 
 Comme `Message`, `EditMessage` ne borne pas la longueur du contenu : c'est la validation de la route qui la juge.
@@ -3885,14 +3888,16 @@ public sealed class SeededMemberOptions { RoleIds; Nickname; TimedOutFor; Joined
 // SeededGuild
 public ulong Member(string username, ulong? id = null, SeededMemberOptions? options = null);
 public ulong Member(ulong userId, SeededMemberOptions? options = null);
-public void SetMemberRoles(ulong userId, IEnumerable<ulong> roleIds);
-public void SetMemberNickname(ulong userId, string? nickname);
-public void SetMemberTimeout(ulong userId, TimeSpan? duration);
+public void SetMemberRoles(ulong userId, IEnumerable<ulong> roleIds, ulong? moderatorId = null, string? reason = null);
+public void SetMemberNickname(ulong userId, string? nickname, ulong? moderatorId = null, string? reason = null);
+public void SetMemberTimeout(ulong userId, TimeSpan? duration, ulong? moderatorId = null, string? reason = null);
 ```
 
 Les cinq méthodes délèguent à `SeedGuard` (`CreateUserAndMember`, `AddMember`, `SetMemberRoles`, `SetMemberNickname`,
 `SetMemberTimeout`). `guild.Member` ne se convertit pas en groupe de méthodes à un argument (`ids.Select(guild.Member)`),
-le paramètre facultatif n'étant pas comblé : écrire la lambda.
+le paramètre facultatif n'étant pas comblé : écrire la lambda. Il en va de même, depuis les paramètres du journal
+d'audit, pour `DeleteMessage` des poignées de salon et de fil (pas celle d'un DM : `ids.ForEach(channel.DeleteMessage)`
+ne compile plus) et pour `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`, `SetMemberMute` et `SetMemberDeaf`.
 
 **Arguments, avant l'état** (un seul refus rendu, rien lu de l'état ; `paramName` = `options` pour une option, le nom de
 l'argument pour un geste). Une seule lecture sert aux options et aux gestes (`SeedGuard.ReadMemberRoles`,
@@ -3903,6 +3908,7 @@ l'argument pour un geste). Une seule lecture sert aux options et aux gestes (`Se
 | rôles (`RoleIds`, `roleIds`) | énumérés **une fois**, copiés ; doublons confondus, ordre de première apparition ; `null` en option = aucun | geste : `ArgumentNullException` si `roleIds` est nul ; un élément égal à l'ID de la guilde ⇒ `ArgumentException` |
 | pseudo (`Nickname`, `nickname`) | `null` ou vide = aucun | plus de `MaxMemberNickLength` (32) **points de code** (`EnumerateRunes`, la mesure de `FormValidation.CheckMaxLength`) ⇒ `ArgumentOutOfRangeException` |
 | durée (`TimedOutFor`, `duration`) | `null` = pas de timeout (option) ou timeout levé (geste) | `<= TimeSpan.Zero` ou `> TimeSpan.FromDays(MaxMemberTimeoutDays)` ⇒ `ArgumentOutOfRangeException` |
+| `reason` (gestes) | lue **avant** les autres arguments (`ReadModeratorReason`) ; vide ou faite d'espaces = aucune | plus de 512 caractères, ou sans `moderatorId` ⇒ `ArgumentException` |
 | `JoinedAt` | aucun contrôle (ni l'horloge, ni l'ID de l'utilisateur) ; le seed le passe tel quel, l'état le ramène en UTC | aucun |
 
 `MaxMemberNickLength` est une constante de l'état, à côté de `MaxMemberTimeoutDays` (`FakeDiscordState.Members.cs`) ;
@@ -4005,7 +4011,7 @@ et `SetMemberDeaf`, `Seed/SeededVoiceStateOptions.cs` (`SelfMute`, `SelfDeaf`). 
 | --- | --- | --- |
 | `JoinVoice(fake, channelId, userId, options)` | `userId == fake.ApplicationId` et `options` non nul ⇒ `ArgumentException` (`options`) | `JoinVoiceChannel` avec `flags` nul pour le bot, sinon les réglages demandés (`options` nul : faux tous deux) |
 | `LeaveVoice(fake, channelId, userId)` | aucun | `LeaveVoiceChannel` |
-| `SetMemberMute`, `SetMemberDeaf(fake, guildId, userId, value)` | aucun | `UpdateGuildMember` avec `Mute` ou `Deaf` seul |
+| `SetMemberMute`, `SetMemberDeaf(fake, guildId, userId, value, moderatorId, reason)` | `reason` contrôlée (`ReadModeratorReason`) | `UpdateGuildMember` avec `Mute` ou `Deaf` seul, sous l'origine du modérateur |
 
 `UserNotConnectedToVoice` est traduit dans chacune, avant `Unwrap`, car son message dépend du geste (tableau des
 messages ci-dessus) ; les autres refus prennent les descriptions génériques.

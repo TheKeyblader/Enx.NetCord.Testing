@@ -306,6 +306,24 @@ public sealed class SeedAuditLogTests
         Assert.Equal((general.Id, message), (entry.Options!.ChannelId!.Value, entry.Options.MessageId!.Value));
     }
 
+    [Fact]
+    public async Task Pin_ByAUserWhoIsNotAMember_WritesAnEntrySignedByThem()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var stranger = discord.Seed.User("stranger");
+        var general = guild.TextChannel("general");
+        var message = general.Message("rules", alice);
+        using var rest = discord.CreateRestClient();
+
+        general.Pin(message, stranger);
+
+        var entry = Assert.Single(await ReadLogAsync(rest, guild.Id));
+        Assert.Equal((AuditLogEvent.MessagePin, stranger, alice), (entry.ActionType, entry.UserId!.Value, entry.TargetId!.Value));
+        Assert.Equal("stranger", entry.User!.Username);
+    }
+
     [Theory]
     [InlineData("roles")]
     [InlineData("nickname")]
