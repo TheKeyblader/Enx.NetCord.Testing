@@ -1200,7 +1200,7 @@ nouvelle entrée par `GuildAuditLogEntryCreate` (intent `GuildModeration`, non p
 il lui faut la permission `VIEW_AUDIT_LOG` : sans elle, la lecture répond `50013` et aucun event n'arrive.
 
 **Ce qui est journalisé** pour l'instant : expulsion, ban et levée de ban ; pseudo, rôles, timeout, sourdine
-et déplacement vocal d'un membre ; suppression (simple ou en masse), épinglage et désépinglage de messages.
+(micro et casque), déplacement et déconnexion vocale d'un membre ; suppression (simple ou en masse), épinglage et désépinglage de messages.
 La guilde, les salons, les rôles eux-mêmes, les invitations, webhooks, emojis, stickers, fils, événements,
 scènes et règles d'auto-modération ne le sont pas encore.
 
@@ -1275,8 +1275,11 @@ Assert.Equal(2, entry.Options!.Count);
 ```
 
 Les suppressions du même auteur par le même modérateur, dans le même salon et à moins de cinq minutes de la
-création de l'entrée, sont réunies : aucun nouvel event, seul `count` augmente, à relire par REST. Un bot qui
-compte les suppressions ne doit donc pas compter les events.
+création de l'entrée, sont réunies : aucun nouvel event, seul `count` augmente, à relire par REST, et l'entrée
+garde la raison de la première suppression. Un bot qui compte les suppressions ne doit donc pas compter les
+events.
+
+Un geste sans effet (ban répété, pseudo identique) n'écrit rien non plus.
 
 Un message supprimé par son auteur n'écrit rien : l'absence d'entrée ne désigne donc pas l'auteur à coup sûr
 sur Discord, où l'entrée peut aussi arriver en retard. Dans le fake, elle est lisible dès le premier event
@@ -1307,7 +1310,7 @@ La règle vaut pour `RemoveMember` (qui, sans modérateur, est un départ), `Set
 `SetMemberNickname`, `SetMemberTimeout`, `SetMemberMute`, `SetMemberDeaf` et `DeleteMessage`, ainsi que pour
 les builders du seed. `Pin` écrit son entrée, car il nomme déjà son auteur. Un DM n'a pas de journal.
 
-Ces gestes lèvent une exception pour un modérateur qui n'est pas membre de la guilde, pour une `reason` de
+Les gestes qui prennent `moderatorId` lèvent une exception pour un modérateur qui n'est pas membre de la guilde, pour une `reason` de
 plus de 512 caractères et pour une `reason` sans `moderatorId` (sauf `Ban`, qui la garde sur le ban).
 
 La lecture et la raison (UR-243), les cibles, les silences et la fusion (UR-244) et l'ordre des events

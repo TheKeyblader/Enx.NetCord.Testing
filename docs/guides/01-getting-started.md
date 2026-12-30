@@ -488,7 +488,8 @@ Détail : [`interactions.md`](../technical/interactions.md) (« Éphémère forc
   `JoinVoiceChannelAsync` de NetCord lève `TimeoutException`, sauf si le test envoie cet event par
   `Dispatch` après l'appel (le `VoiceClient` rendu n'a alors aucun serveur où se connecter) ; sinon,
   utilisez `UpdateVoiceStateAsync` ([limites de la Gateway](03-gateway.md#limites-connues)).
-- **Gateway partielle** : des events ne sont pas encore envoyés (intégrations, droits, abonnements…) : voir la [matrice de parité](../parity/gateway.md).
+- **Gateway partielle** : des events ne sont pas encore envoyés (intégrations, droits, abonnements…) : voir
+  la [matrice de parité](../parity/gateway.md).
   Un test peut en écrire un lui-même avec
   [`discord.Gateway.Dispatch`](03-gateway.md#envoyer-un-event-à-la-main-avec-dispatch).
 - **REST partiel** : voir [`rest.md`](../parity/rest.md). Les quotas par bucket ne sont pas simulés
