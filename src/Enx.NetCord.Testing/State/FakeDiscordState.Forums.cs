@@ -124,6 +124,7 @@ internal sealed partial class FakeDiscordState
                 now
             );
 
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.ThreadCreate, id, now);
             var (snapshot, message) = StorePostUnderLock(guild, forum, thread, first, owner.ToSnapshot(), ownerMember, now);
 
             // A post seeded archived or locked: created as any other, then updated, in the same commit.
@@ -134,6 +135,7 @@ internal sealed partial class FakeDiscordState
                 Publish(new ThreadUpdated(NextChangeNumber(), snapshot, Unarchived: false));
             }
 
+            RecordAuditUnderLock(audit, AuditChanges.Thread(before: null, snapshot));
             return new PostSnapshot(snapshot, message);
         }
     }

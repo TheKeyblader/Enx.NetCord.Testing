@@ -656,8 +656,15 @@ internal sealed partial class FakeDiscordState
             // from keeps HAS_THREAD. The fact comes before the removal, in the same commit: whether the bot sees the thread is judged on it.
             if (channel.Thread is not null)
             {
+                var threadAudit = PrepareAuditUnderLock(
+                    _guilds[channel.GuildId!.Value],
+                    AuditLogAction.ThreadDelete,
+                    channel.Id,
+                    instant: null
+                );
                 Publish(new ThreadDeleted(NextChangeNumber(), snapshot));
                 RemoveChannelUnderLock(channel);
+                RecordAuditUnderLock(threadAudit, AuditChanges.Thread(snapshot, after: null));
                 return snapshot;
             }
 

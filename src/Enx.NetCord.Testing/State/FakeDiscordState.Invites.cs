@@ -101,7 +101,8 @@ internal sealed partial class FakeDiscordState
     /// expired (<see cref="StateFailureKind.InviteAlreadyExpired"/>, seed only). Unless <see cref="CreateInviteInput.Unique"/> is set, a live
     /// invite of the same channel, inviter, settings and roles that is still usable is returned as it is and nothing is published (hypothesis:
     /// Discord's "similar invite"). A new invite gets a code derived from an ID of the snowflake generator, so it is deterministic for a
-    /// given generator, and publishes an <see cref="InviteCreated"/>. The clock is read once.
+    /// given generator, and publishes an <see cref="InviteCreated"/>. The clock is read once. A new invite that somebody signs writes an
+    /// <see cref="AuditLogAction.InviteCreate"/> entry without target; a reused one writes nothing.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The invite.</param>
@@ -163,6 +164,7 @@ internal sealed partial class FakeDiscordState
             }
 
             var code = NextInviteCode(now);
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.InviteCreate, targetId: null, now);
             var invite = new InviteEntity(
                 code,
                 channel.GuildId!.Value,
@@ -183,6 +185,7 @@ internal sealed partial class FakeDiscordState
             };
             _invites.Add(code, invite);
             Publish(new InviteCreated(NextChangeNumber(), invite.ToSnapshot(), InviterOf(invite)));
+            RecordAuditUnderLock(audit, AuditChanges.Invite(before: null, invite.ToSnapshot()));
             return DetailsOf(invite);
         }
     }
@@ -210,7 +213,8 @@ internal sealed partial class FakeDiscordState
     /// Deletes an invite (<c>DELETE /invites/{code}</c>). Refusals, in order: an unknown or expired code
     /// (<see cref="StateFailureKind.UnknownInvite"/>), the guild of the invite (<see cref="StateFailureKind.MissingAccess"/> when the bot
     /// is not a member: hypothesis), then the permission of the bot: <c>MANAGE_CHANNELS</c> in the channel of the invite or
-    /// <c>MANAGE_GUILD</c> in the guild (<see cref="StateFailureKind.MissingPermissions"/>). Publishes an <see cref="InviteDeleted"/>.
+    /// <c>MANAGE_GUILD</c> in the guild (<see cref="StateFailureKind.MissingPermissions"/>). Publishes an <see cref="InviteDeleted"/>, and
+    /// writes an <see cref="AuditLogAction.InviteDelete"/> entry without target when somebody signs.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="code">The invite code.</param>
@@ -225,7 +229,8 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            PurgeExpiredInvitesUnderLock(ReadClock());
+            var now = ReadClock();
+            PurgeExpiredInvitesUnderLock(now);
             if (!_invites.TryGetValue(code, out var invite) || (expectedGuildId is { } expected && invite.GuildId != expected))
             {
                 ValidateInviteCaller(caller);
@@ -247,8 +252,10 @@ internal sealed partial class FakeDiscordState
             }
 
             var details = DetailsOf(invite);
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.InviteDelete, targetId: null, now);
             _invites.Remove(code);
             Publish(new InviteDeleted(NextChangeNumber(), invite.ToSnapshot()));
+            RecordAuditUnderLock(audit, AuditChanges.Invite(details.Invite, after: null));
             return details;
         }
     }

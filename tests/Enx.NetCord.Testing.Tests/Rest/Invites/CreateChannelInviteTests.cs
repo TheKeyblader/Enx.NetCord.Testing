@@ -35,7 +35,7 @@ public sealed class CreateChannelInviteTests
         Assert.Equal(VirtualTimeProvider.DefaultNow.AddDays(1), invite.ExpiresAt);
         Assert.Equal(invite.Code, (await rest.GetInviteAsync(invite.Code, cancellationToken: Ct)).Code);
         Assert.Equal([invite.Code], (await rest.GetGuildChannelInvitesAsync(general.Id, cancellationToken: Ct)).Select(i => i.Code));
-        var created = Assert.IsType<InviteCreated>(Assert.Single(Drain(subscription)));
+        var created = Assert.IsType<InviteCreated>(Assert.Single(Drain(subscription).WithoutAuditEntry(AuditLogAction.InviteCreate)));
         Assert.Equal(
             (invite.Code, guild.Id, general.Id, discord.ApplicationId),
             (created.Invite.Code, created.Invite.GuildId, created.Invite.ChannelId, created.Inviter!.Id)

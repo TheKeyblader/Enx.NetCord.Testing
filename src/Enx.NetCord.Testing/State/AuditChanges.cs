@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -94,6 +95,77 @@ internal static class AuditChanges
         new("unicode_emoji", role => Text(role.UnicodeEmoji)),
     ];
 
+    private static readonly Field<InviteSnapshot>[] InviteFields =
+    [
+        new("code", invite => Text(invite.Code)),
+        new("channel_id", invite => Id(invite.ChannelId)),
+        new("inviter_id", invite => Id(invite.InviterId)),
+        new("max_uses", invite => Integer(invite.MaxUses)),
+        new("uses", invite => Integer(invite.Uses)),
+        new("max_age", invite => Integer(invite.MaxAge)),
+        new("temporary", invite => Boolean(invite.Temporary)),
+    ];
+
+    // The token is a secret: it is never a change.
+    private static readonly Field<WebhookSnapshot>[] WebhookFields =
+    [
+        new("name", webhook => Text(webhook.Name)),
+        new("channel_id", webhook => Id(webhook.ChannelId)),
+        new("avatar_hash", webhook => Text(webhook.AvatarHash)),
+        new("application_id", webhook => Id(webhook.ApplicationId)),
+    ];
+
+    private static readonly Field<EmojiSnapshot>[] EmojiFields =
+    [
+        new("name", emoji => Text(emoji.Name)),
+        new("roles", emoji => Ids(emoji.RoleIds)),
+        new("animated", emoji => Boolean(emoji.Animated)),
+        new("available", emoji => Boolean(emoji.Available)),
+    ];
+
+    private static readonly Field<StickerSnapshot>[] StickerFields =
+    [
+        new("name", sticker => Text(sticker.Name)),
+        new("tags", sticker => Text(sticker.Tags)),
+        new("format_type", sticker => Integer(sticker.Format)),
+        new("description", sticker => Text(sticker.Description)),
+        new("available", sticker => Boolean(sticker.Available)),
+    ];
+
+    // The fields of `thread_metadata` are keys of their own. The timestamps and the counters are written by the server, not by who acts.
+    private static readonly Field<ChannelSnapshot>[] ThreadFields =
+    [
+        new("type", thread => Integer((int)thread.Kind)),
+        new("flags", thread => Integer(thread.Flags)),
+        new("name", thread => Text(thread.Name ?? string.Empty)),
+        new("parent_id", thread => Id(thread.ParentId)),
+        new("rate_limit_per_user", thread => Integer(thread.RateLimitPerUser)),
+        new("owner_id", thread => Id(thread.Thread!.OwnerId)),
+        new("archived", thread => Boolean(thread.Thread!.Archived)),
+        new("auto_archive_duration", thread => Integer(thread.Thread!.AutoArchiveDuration)),
+        new("locked", thread => Boolean(thread.Thread!.Locked)),
+        new("invitable", thread => thread.Kind == ChannelKind.PrivateThread ? Boolean(thread.Thread!.Invitable) : null),
+        new("applied_tags", thread => thread.Thread!.AppliedTagIds is { } tags ? Ids(tags) : null),
+    ];
+
+    /// <summary>The changes of the creation or the deletion of an invite (actions 40 and 42).</summary>
+    public static ImmutableArray<AuditChange> Invite(InviteSnapshot? before, InviteSnapshot? after) => Compare(InviteFields, before, after);
+
+    /// <summary>The changes of the creation, the update or the deletion of a webhook (actions 50 to 52).</summary>
+    public static ImmutableArray<AuditChange> Webhook(WebhookSnapshot? before, WebhookSnapshot? after) =>
+        Compare(WebhookFields, before, after);
+
+    /// <summary>The changes of the creation, the update or the deletion of a guild emoji (actions 60 to 62).</summary>
+    public static ImmutableArray<AuditChange> Emoji(EmojiSnapshot? before, EmojiSnapshot? after) => Compare(EmojiFields, before, after);
+
+    /// <summary>The changes of the creation, the update or the deletion of a guild sticker (actions 90 to 92).</summary>
+    public static ImmutableArray<AuditChange> Sticker(StickerSnapshot? before, StickerSnapshot? after) =>
+        Compare(StickerFields, before, after);
+
+    /// <summary>The changes of the creation, the update or the deletion of a thread (actions 110 to 112).</summary>
+    public static ImmutableArray<AuditChange> Thread(ChannelSnapshot? before, ChannelSnapshot? after) =>
+        Compare(ThreadFields, before, after);
+
     /// <summary>The changes of a guild update (action 1).</summary>
     public static ImmutableArray<AuditChange> Guild(GuildSnapshot before, GuildSnapshot after) => Compare(GuildFields, before, after);
 
@@ -132,6 +204,10 @@ internal static class AuditChanges
     private static AuditUInt64? Id(ulong? value) => value is { } id ? new(id) : null;
 
     private static AuditBoolean Boolean(bool value) => new(value);
+
+    // A list of snowflakes, which the wire writes as strings, in the stored order.
+    private static AuditTexts Ids(IEnumerable<ulong> ids) =>
+        new(EquatableArray<string>.From(ids.Select(id => id.ToString(CultureInfo.InvariantCulture))));
 
     private readonly record struct Field<T>(string Key, Func<T, AuditValue?> Read);
 }

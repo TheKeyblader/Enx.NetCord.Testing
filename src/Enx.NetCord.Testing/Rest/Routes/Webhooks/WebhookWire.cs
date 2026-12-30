@@ -24,8 +24,9 @@ internal static class WebhookWire
     /// <summary>Projects a webhook.</summary>
     /// <param name="details">The webhook and its creator.</param>
     /// <param name="withUser">Whether <c>user</c> is written: not on the routes of the webhook token (<c>webhook.mdx</c>).</param>
+    /// <param name="withToken">Whether <c>token</c> is written: not in the audit log.</param>
     /// <returns>The DTO.</returns>
-    public static IncomingWebhookResponse ToWebhook(WebhookDetails details, bool withUser)
+    public static IncomingWebhookResponse ToWebhook(WebhookDetails details, bool withUser, bool withToken = true)
     {
         var webhook = details.Webhook;
         return new IncomingWebhookResponse
@@ -37,7 +38,7 @@ internal static class WebhookWire
             User = withUser ? UserWire.ToUser(details.Creator) : null,
             Name = webhook.Name,
             Avatar = webhook.AvatarHash,
-            Token = webhook.Token,
+            Token = withToken ? webhook.Token : null,
             ApplicationId = Id(webhook.ApplicationId),
         };
     }

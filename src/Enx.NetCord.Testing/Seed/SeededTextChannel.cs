@@ -51,7 +51,7 @@ public sealed class SeededTextChannel
     /// <c>POST /channels/{channel_id}/invites</c>. No permission nor membership is checked: the inviter is any user of the fake, the bot
     /// included, and the guild may be one without the bot. The state publishes the change the Gateway sends as <c>INVITE_CREATE</c>; no
     /// REST request is recorded. A member joins through it with <see cref="SeededMemberOptions.InviteCode"/>, and
-    /// <see cref="SeededGuild.DeleteInvite"/> revokes it.
+    /// <see cref="SeededGuild.DeleteInvite"/> revokes it. The inviter signs an INVITE_CREATE audit log entry, which takes one more ID.
     /// </remarks>
     /// <param name="inviterId">The ID of the user who creates the invite.</param>
     /// <param name="options">The settings, or <see langword="null"/> for the defaults of the route: 24 hours, unlimited uses.</param>

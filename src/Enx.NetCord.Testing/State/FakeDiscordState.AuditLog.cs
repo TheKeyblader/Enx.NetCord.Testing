@@ -207,6 +207,9 @@ internal sealed partial class FakeDiscordState
                 return refusal;
             }
 
+            // The page may show threads: those that are due are archived first, like for any operation that shows one (ADR 0020, § 5).
+            RunDeadlinesUnderLock(guild, ref now);
+
             var oldest = (now ?? ReadClock()) - AuditLogRetention;
             var matching = guild.AuditLog.Where(entry =>
                 entry.CreatedAt >= oldest
@@ -226,7 +229,30 @@ internal sealed partial class FakeDiscordState
                 .Concat(entries.Select(entry => entry.TargetId).OfType<ulong>().Where(_users.ContainsKey))
                 .Distinct()
                 .Order();
-            return new AuditLogPage(entries, [.. userIds.Select(id => _users[id].ToSnapshot())]);
+            return new AuditLogPage(entries, [.. userIds.Select(id => _users[id].ToSnapshot())])
+            {
+                Webhooks =
+                [
+                    .. TargetsOf(entries, AuditLogAction.WebhookCreate, AuditLogAction.WebhookDelete)
+                        .Where(_webhooks.ContainsKey)
+                        .Select(id => DetailsOf(_webhooks[id])),
+                ],
+                Threads =
+                [
+                    .. TargetsOf(entries, AuditLogAction.ThreadCreate, AuditLogAction.ThreadDelete)
+                        .Where(_channels.ContainsKey)
+                        .Select(id => SnapshotOfChannelUnderLock(_channels[id])),
+                ],
+            };
         }
     }
+
+    // The targets of the entries about one kind of object, whose actions are a range of values: each once, by ascending ID.
+    private static IEnumerable<ulong> TargetsOf(ImmutableArray<AuditLogEntrySnapshot> entries, int first, int last) =>
+        entries
+            .Where(entry => entry.Action >= first && entry.Action <= last)
+            .Select(entry => entry.TargetId)
+            .OfType<ulong>()
+            .Distinct()
+            .Order();
 }

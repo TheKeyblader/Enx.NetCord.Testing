@@ -112,6 +112,8 @@ internal sealed partial class FakeDiscordState
 
             var now = instant ?? ReadClock();
             ulong? renameMessageId = input.Name is { } name && name != thread.Name ? ResolveNewId(null, now) : null;
+            var before = SnapshotOfChannelUnderLock(thread);
+            var audit = PrepareAuditUnderLock(_guilds[thread.GuildId!.Value], AuditLogAction.ThreadUpdate, thread.Id, now);
 
             var unarchived = settings.Archived && input.Archived == false;
             thread.Name = input.Name ?? thread.Name;
@@ -139,7 +141,9 @@ internal sealed partial class FakeDiscordState
                 CreateThreadSystemMessageUnderLock(thread, id, ChannelNameChangeMessageType, now, content: thread.Name!);
             }
 
-            return SnapshotOfChannelUnderLock(thread);
+            var updated = SnapshotOfChannelUnderLock(thread);
+            RecordAuditUnderLock(audit, AuditChanges.Thread(before, updated));
+            return updated;
         }
     }
 

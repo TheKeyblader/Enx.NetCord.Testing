@@ -242,7 +242,7 @@ public sealed class SeedInviteTests
     }
 
     [Fact]
-    public async Task Invite_AllocatesOneIdAndRecordsNoRequest()
+    public async Task Invite_AllocatesItsCodeAndEntryIdsAndRecordsNoRequest()
     {
         var ids = new ScriptedGenerator(new DefaultSnowflakeGenerator().Next);
         await using var discord = FakeDiscord.Create(new FakeDiscordOptions { SnowflakeGenerator = ids });
@@ -253,7 +253,8 @@ public sealed class SeedInviteTests
         var code = general.Invite(discord.ApplicationId);
         guild.DeleteInvite(code);
 
-        Assert.Equal(calls + 1, ids.Calls);
+        // One ID for the code, one for the audit log entry of the inviter; a deletion without a moderator takes none.
+        Assert.Equal(calls + 2, ids.Calls);
         Assert.Matches("^[A-Za-z0-9]{8}$", code);
         Assert.Empty(discord.Recorded.Requests);
     }
