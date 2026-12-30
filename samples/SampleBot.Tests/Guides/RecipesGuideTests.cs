@@ -57,6 +57,25 @@ public sealed class RecipesGuideTests
         Assert.IsType<AnnouncementGuildChannel>(news);
     }
 
+    // "Salons des règles et des mises à jour".
+    [Fact]
+    public async Task DeleteChannelAsync_RulesChannel_IsRefusedUntilTheGuildLeavesCommunity()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Community", features: [GuildFeatures.Community]);
+        var rules = guild.TextChannel("rules");
+        using var rest = discord.CreateRestClient();
+        await rest.ModifyGuildAsync(guild.Id, options => options.RulesChannelId = rules.Id, cancellationToken: Ct);
+
+        var error = await Assert.ThrowsAsync<RestException>(() => rest.DeleteChannelAsync(rules.Id, cancellationToken: Ct));
+        Assert.Equal(50074, error.Error!.Code);
+
+        guild.SetFeatures([]);
+        await rest.DeleteChannelAsync(rules.Id, cancellationToken: Ct);
+
+        Assert.Null((await rest.GetGuildAsync(guild.Id, cancellationToken: Ct)).RulesChannelId);
+    }
+
     // "Le seed n'est pas soumis à ces règles".
     [Fact]
     public async Task GetChannelAsync_ChannelsSeededWithoutFeature_ReturnsTheirTypes()
@@ -436,5 +455,46 @@ public sealed class RecipesGuideTests
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal($"delete {other}", events[^1]);
+    }
+
+    // "Invitation qui donne des rôles".
+    [Fact]
+    public async Task GuildUserAdd_InviteWithRoleIds_TheMemberJoinsWithTheRoles()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild(
+            "Test",
+            botPermissions: Permissions.CreateInstantInvite | Permissions.ManageRoles | Permissions.ManageChannels
+        );
+        var player = guild.Role("player");
+        var general = guild.TextChannel("general");
+        using var client = discord.CreateGatewayClient(
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers | GatewayIntents.GuildInvites }
+        );
+        IReadOnlyList<ulong>? announced = null;
+        client.InviteCreate += invite =>
+        {
+            announced = invite.RoleIds;
+            return default;
+        };
+        IReadOnlyList<ulong>? joined = null;
+        client.GuildUserAdd += member =>
+        {
+            joined = member.RoleIds;
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var invite = await client.Rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties { RoleIds = [player] },
+            cancellationToken: Ct
+        );
+        guild.Member("bob", options: new() { InviteCode = invite.Code });
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([player], announced!);
+        Assert.Equal([player], joined!);
     }
 }
