@@ -2645,6 +2645,42 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-241 — Auto-modération : refus et déclenchement (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-22, ADR 0022 § 6 ; hypothèses AM1 à AM12 de `docs/technical/rest-validation.md`
+- **Concerne** : `/guilds/{guild_id}/auto-moderation/rules`, `AUTO_MODERATION_*` (M4-REST-07C, 07E)
+- **Procédure** : 1. `GET` d'une règle inconnue ; 2. créer une septième règle `KEYWORD` ; 3. créer une règle `TIMEOUT` sans *Moderate Members* ; 4. créer une règle avec une regex invalide ; 5. créer une règle sans `actions`, puis un timeout sans `duration_seconds` ; 6. règle `KEYWORD` avec blocage, alerte et timeout, puis un membre sans *Manage Server* écrit le mot.
+- **Résultat attendu** : 1. 404, code à relever (le fake rend `0`) ; 2. refus, forme à relever ; 3. 403 `50013` ; 4. refus de Discord, là où le fake accepte ; 5. 400 `50035` ; 6. trois `AUTO_MODERATION_ACTION_EXECUTION` par type d'action croissant, sans `message_id`, `alert_system_message_id` sur l'alerte. Relever la forme du message de type 24 et `content` sans l'intent `MESSAGE_CONTENT`.
+- **Réponse** : _(à remplir)_
+
+### UR-240 — Scènes : ouverture, fermeture, lien avec l'événement (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-22, ADR 0022 § 4 et § 5 ; hypothèses SI1 à SI10 de `docs/technical/rest-validation.md`
+- **Concerne** : `/stage-instances`, `STAGE_INSTANCE_*` (M4-REST-07B, 07D)
+- **Procédure** : 1. ouvrir deux fois la même scène ; 2. `GET` d'un stage sans scène ; 3. démarrer un événement de stage ; 4. fermer sa scène ; 5. démarrer un événement de stage quand une scène est déjà ouverte ; 6. ouvrir une scène, changer son sujet, la fermer, puis lire les messages du salon ; 7. supprimer un salon stage dont l'événement est en cours.
+- **Résultat attendu** : 1. 400 `150006` ; 2. 404 `10067` ; 3. `STAGE_INSTANCE_CREATE` puis `GUILD_SCHEDULED_EVENT_UPDATE`, sujet égal au nom de l'événement ; 4. événement terminé ; 5. 400 `180002` ; 6. le fake n'écrit aucun message de type 27, 28, 29 ou 31 : relever ceux de Discord ; 7. `GUILD_SCHEDULED_EVENT_DELETE`, `STAGE_INSTANCE_DELETE`, puis `CHANNEL_DELETE`.
+- **Réponse** : _(à remplir)_
+
+### UR-239 — Événements planifiés : dates, statuts, salon (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-22, ADR 0022 § 1 à § 3 et § 7 ; hypothèses SE1 à SE17 de `docs/technical/rest-validation.md`
+- **Concerne** : `/guilds/{guild_id}/scheduled-events`, `GUILD_SCHEDULED_EVENT_*` (M4-REST-07A, 07D)
+- **Procédure** : 1. créer un événement externe avec un début passé, puis avec une fin avant le début ; 2. `PATCH status` 1→2→3, un `PATCH` quelconque, puis `GET` par ID et liste ; 3. `PATCH status` 1→3 ; 4. `GET` d'un ID inconnu ; 5. supprimer le salon d'un événement vocal ; 6. laisser passer les heures d'un événement externe ; 7. passer un événement vocal en externe sans la clé `channel_id`, puis avec `"channel_id": null` ; 8. créer un événement vocal dans un salon inconnu avec un bot sans *Create Events*.
+- **Résultat attendu** : 1. 400 `50035`, codes `GUILD_SCHEDULED_EVENT_SCHEDULE_PAST` et `…_SCHEDULE_INVALID` ; 2. 400 `180000`, puis lisible par son ID et absent de la liste ; 3. 400 `50035` sur `status` ; 4. 404 `10070` ; 5. `GUILD_SCHEDULED_EVENT_DELETE` avant `CHANNEL_DELETE` ; 6. deux `GUILD_SCHEDULED_EVENT_UPDATE`, statuts 2 puis 3 ; 7. 400 `50035` sur `channel_id`, puis 200 ; 8. 404 `10003`, et non 403 `50013`.
+- **Réponse** : _(à remplir)_
+
+### UR-238 — Événements planifiés, scènes et auto-modération : API et limites (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-22, ADR 0022 (« Proposée »)
+- **Concerne** : `SeededGuild`, `SeededTextChannel`, `SeededVoiceChannel`, `SeededThread` ; M4-REST-07A à 07E
+- **Hypothèse / décision** : 1. le fake enregistre et valide les règles d'auto-modération sans juger aucun contenu ; le test déclenche une règle par `TriggerAutoModeration`, qui rend `null` si le message est bloqué. Une règle mal écrite n'est pas détectée, et un message du bot n'est jamais bloqué. 2. Douze gestes de seed, par ID, sans poignée d'événement ; la règle s'écrit avec `AutoModerationRuleProperties` de NetCord. 3. Un événement externe suit ses heures ; un événement vocal ou de stage attend qu'on le démarre. Récurrence et fins automatiques (salon vide) absentes. 4. Un événement terminé reste lisible par son ID. 5. Passer un événement en externe par `ModifyGuildScheduledEventAsync` est refusé : les docs exigent `channel_id: null`, que NetCord n'envoie pas (UR-239, étape 7). 6. `custom_message` jusqu'à 300 caractères (spec) et non 150 (docs).
+- **Alternative** : juger `keyword_filter` et les regex dans le fake (coûteux, syntaxe Rust) ; une poignée `SeededScheduledEvent`.
+- **Réponse** : _(à remplir)_
+
 ### UR-237 — Salons obligatoires d'une communauté : `50074` et `50086` (`test-manuel`, complète UR-177)
 
 - **Statut** : Ouvert
