@@ -45,11 +45,17 @@ public sealed class ChannelVisibilityTests
     /// Runs a gesture and returns the dispatches it brings, in order; a channel event tells its channel and its form, a thread list sync its
     /// channels.
     /// </summary>
-    private static async Task<string[]> DispatchesOfAsync(FakeDiscord discord, Action gesture)
+    private static Task<string[]> DispatchesOfAsync(FakeDiscord discord, Action gesture) => DispatchesOfAsync(discord, () =>
+        {
+            gesture();
+            return Task.CompletedTask;
+        });
+
+    private static async Task<string[]> DispatchesOfAsync(FakeDiscord discord, Func<Task> gesture)
     {
         await discord.Gateway.FlushAsync(Ct);
         var before = discord.Recorded.GatewayFrames.Count;
-        gesture();
+        await gesture();
         await discord.Gateway.FlushAsync(Ct);
         return [.. discord.Recorded.GatewayFrames.Skip(before).Where(frame => frame.EventName is not null).Select(Describe)];
     }
@@ -928,6 +934,118 @@ public sealed class ChannelVisibilityTests
                 guild.RemoveMember(bob, moderator);
             }));
     }
+
+    [Fact, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE"), Parity("CHANNEL_UPDATE"), Parity("THREAD_LIST_SYNC")]
+    public async Task AuditLogEntries_OfAnOverwriteThatChangesTheView_ComeBeforeTheEventsOfTheView()
+    {
+        // After the event of the gesture, before those the view adds: hypothesis, UR-245.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild(
+            "Test",
+            botPermissions: Permissions.ViewAuditLog | Permissions.ManageRoles | Permissions.ManageThreads
+        );
+        var staff = guild.Category("staff");
+        staff.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+        var secret = staff.TextChannel("secret");
+        secret.SetPermissionOverwrite(discord.ApplicationId, allow: Permissions.ViewChannel);
+        var general = guild.TextChannel("general");
+        general.SetPermissionOverwrite(guild.Id, deny: Permissions.ManageThreads);
+        using var client = await StartAsync(discord);
+
+        // The bot takes its own view away: the category follows, after the entry.
+        Assert.Equal(
+            [$"CHANNEL_UPDATE {secret.Id} hidden", "GUILD_AUDIT_LOG_ENTRY_CREATE", $"CHANNEL_UPDATE {staff.Id} hidden"],
+            await DispatchesOfAsync(discord, () =>
+                client.Rest.DeleteGuildChannelPermissionAsync(secret.Id, discord.ApplicationId, cancellationToken: Ct)
+            )
+        );
+
+        // The bot gets MANAGE_THREADS back in a channel it already sees.
+        Assert.Equal(
+            [$"CHANNEL_UPDATE {general.Id} general", "GUILD_AUDIT_LOG_ENTRY_CREATE", ListSync(general.Id)],
+            await DispatchesOfAsync(discord, () =>
+                client.Rest.DeleteGuildChannelPermissionAsync(general.Id, guild.Id, cancellationToken: Ct)
+            )
+        );
+    }
+
+    [Fact, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE"), Parity("CHANNEL_UPDATE"), Parity("THREAD_LIST_SYNC"), Parity("GUILD_MEMBER_UPDATE")]
+    public async Task AuditLogEntries_OfARoleThatChangesTheView_ComeBeforeTheEventsOfTheView()
+    {
+        // Same rank as for an overwrite: hypothesis, UR-245.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: Permissions.ViewAuditLog);
+        guild.SetRolePermissions(guild.Id, default);
+        var general = guild.TextChannel("general");
+        var reader = guild.Role("reader", options: new() { Permissions = Permissions.ViewChannel });
+        var moderator = guild.Member("moderator");
+        using var client = await StartAsync(discord);
+
+        Assert.Equal(
+            ["GUILD_MEMBER_UPDATE", "GUILD_AUDIT_LOG_ENTRY_CREATE", $"CHANNEL_UPDATE {general.Id} general", ListSync(general.Id)],
+            await DispatchesOfAsync(discord, () => guild.SetMemberRoles(discord.ApplicationId, [reader], moderator))
+        );
+        Assert.Equal(
+            ["GUILD_MEMBER_UPDATE", "GUILD_AUDIT_LOG_ENTRY_CREATE", $"CHANNEL_UPDATE {general.Id} hidden"],
+            await DispatchesOfAsync(discord, () => guild.SetMemberRoles(discord.ApplicationId, [], moderator))
+        );
+    }
+
+    [Fact, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE"), Parity("GUILD_ROLE_UPDATE")]
+    public async Task AuditLogEntries_OfTheGestureThatTakesViewAuditLogAway_AreNotTold()
+    {
+        // Judged at the instant of the fact, which follows the gesture (hypothesis, UR-210).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: Permissions.ManageRoles);
+        var auditor = guild.Role("auditor", options: new() { Permissions = Permissions.ViewAuditLog });
+        guild.SetMemberRoles(discord.ApplicationId, [auditor]);
+        using var client = await StartAsync(discord);
+
+        // Told as long as the permission stays.
+        Assert.Equal(
+            ["GUILD_ROLE_UPDATE", "GUILD_AUDIT_LOG_ENTRY_CREATE"],
+            await DispatchesOfAsync(discord, () =>
+                client.Rest.ModifyGuildRoleAsync(guild.Id, auditor, o => o.Name = "inspector", cancellationToken: Ct)
+            )
+        );
+        Assert.Equal(
+            ["GUILD_ROLE_UPDATE"],
+            await DispatchesOfAsync(discord, () =>
+                client.Rest.ModifyGuildRoleAsync(guild.Id, auditor, o => o.Permissions = default(Permissions), cancellationToken: Ct)
+            )
+        );
+
+        // The entry is written all the same.
+        Assert.Equal([AuditLogAction.RoleUpdate, AuditLogAction.RoleUpdate], ActionsOf(discord, guild.Id));
+    }
+
+    [Fact, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE"), Parity("GUILD_MEMBER_UPDATE")]
+    public async Task AuditLogEntries_OfTheGestureThatGivesViewAuditLog_AreTold()
+    {
+        // Judged at the instant of the fact, which follows the gesture (hypothesis, UR-210).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var auditor = guild.Role("auditor", options: new() { Permissions = Permissions.ViewAuditLog });
+        var (moderator, alice) = (guild.Member("moderator"), guild.Member("alice"));
+        using var client = await StartAsync(discord);
+
+        Assert.Equal(["GUILD_MEMBER_UPDATE"], await DispatchesOfAsync(discord, () => guild.SetMemberRoles(alice, [auditor], moderator)));
+        Assert.Equal(
+            ["GUILD_MEMBER_UPDATE", "GUILD_AUDIT_LOG_ENTRY_CREATE"],
+            await DispatchesOfAsync(discord, () => guild.SetMemberRoles(discord.ApplicationId, [auditor], moderator))
+        );
+        Assert.Equal([AuditLogAction.MemberRoleUpdate, AuditLogAction.MemberRoleUpdate], ActionsOf(discord, guild.Id));
+    }
+
+    // The actions of the log of a guild, latest first, whatever the bot may read.
+    private static IEnumerable<int> ActionsOf(FakeDiscord discord, ulong guildId) =>
+        discord
+            .State.ListAuditLog(
+                StateCaller.Fixture,
+                guildId,
+                new(UserId: null, Action: null, TargetId: null, Before: null, After: null, 100)
+            )
+            .Value.Entries.Select(entry => entry.Action);
 
     [Fact, Parity("INVITE_CREATE"), Parity("INVITE_DELETE")]
     public async Task Invites_AreToldToABotWithManageChannelsInTheChannel()

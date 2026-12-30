@@ -1085,19 +1085,21 @@ Décision : [ADR 0023](../adr/0023-audit-log.md), § 7 (proposée). L'entrée, s
 - **Guilde du dispatch** : `Entry.GuildId`, donc le shard de la guilde.
 - **Forme** : `guild_id`, puis l'entrée de la route (`AuditLogWire.ToEntry`, `FakeDiscordJsonContext`) recopiée par
   `DispatchJson.CopyProperties`. Un champ que la route ajoute à l'entrée arrive donc dans l'event sans toucher la Gateway.
-  `target_id` est toujours présent, `null` compris (26, 27) ; `reason`, `changes` et `options` sont omis comme par la
+  `target_id` est toujours présent, `null` compris (16, 26, 27, 33) ; `reason`, `changes` et `options` sont omis comme par la
   route. Aucun objet lié (`users`…) : l'event ne porte que l'entrée (documenté).
 - **Intent** : `GUILD_MODERATION`, dans `AllNonPrivileged`, donc dans les intents par défaut de NetCord : un bot
   connecté sans configuration reçoit l'event.
 - **`VIEW_AUDIT_LOG`** (documenté) : aucun filtre dans la Gateway. Sans elle au moment du fait, timeout du bot compris,
-  l'état ne le met pas en file ; `BAN_MEMBERS` suffit au `GUILD_BAN_ADD`, pas à l'entrée. Un `RESUME` rejoue ce qui a été
-  mis en file.
+  l'état ne le met pas en file ; `BAN_MEMBERS` suffit au `GUILD_BAN_ADD`, pas à l'entrée. Le fait suit les écritures du
+  geste : celui qui retire `VIEW_AUDIT_LOG` au bot n'est pas annoncé, celui qui la lui donne l'est (hypothèse, UR-210) ;
+  l'entrée est écrite dans les deux cas. Un `RESUME` rejoue ce qui a été mis en file.
 - **Un event par entrée écrite**, donc aucun pour un geste du seed qui ne nomme pas de modérateur, ni pour une fusion :
   l'état ne publie rien quand une entrée absorbe un geste (documenté, « subsequent updates currently do not fire a Gateway
   event »). L'event garde donc le `count` de la première action, quand la route rend le total (clé et durée de la fusion :
   AL7).
 - **Ordre**, fixé par l'état : après les dispatchs du geste (`GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`, `MESSAGE_DELETE` de
-  la purge) et avant les `CHANNEL_UPDATE` que le suivi de la vue ajoute en fin de commit ; un `bulk-ban` envoie toutes ses
+  la purge) et avant les `CHANNEL_UPDATE` et le `THREAD_LIST_SYNC` que le suivi de la vue ajoute en fin de commit. Pour un
+  overwrite : le `CHANNEL_UPDATE` du salon modifié, l'entrée, puis ceux de la vue. Un `bulk-ban` envoie toutes ses
   entrées après tous ses bans (AL11, AL14). Un `PATCH` de membre donne `GUILD_MEMBER_UPDATE`, `VOICE_STATE_UPDATE`, puis
   une entrée par action concernée : 24, 25, puis 26 ou 27 (AL9, AL20).
 - **Lecture par REST** : l'entrée est déjà dans `GET /guilds/{guild_id}/audit-logs` quand le premier event du geste
@@ -1105,16 +1107,16 @@ Décision : [ADR 0023](../adr/0023-audit-log.md), § 7 (proposée). L'entrée, s
 - **Départ du bot** : l'expulsion du bot lui-même par un modérateur donne `GUILD_DELETE` et `GUILD_MEMBER_REMOVE`, sans
   l'entrée ; il n'est plus membre quand elle est écrite (filtre d'adhésion).
 - **NetCord** : `GatewayClient.GuildAuditLogEntryCreate` rend un `AuditLogEntry` (`GuildId` lu de `guild_id`), sans cache.
-  `Changes` est un dictionnaire par `key`, donc une clé n'y figure qu'une fois.
+  `Changes` est un dictionnaire par `key`, donc une clé n'y figure qu'une fois. `AuditLogEvent` n'a pas de nom pour les
+  actions de positions, 16 et 33 : leur `ActionType` est la valeur numérique seule.
 
 Hypothèses AL7, AL9, AL11, AL14 et AL20 : [`rest-validation.md`](rest-validation.md), « Journal d'audit ».
 
-Tests : `AuditLogDispatchTests` ; `ChannelVisibilityTests` (avec et sans `VIEW_AUDIT_LOG`, bot en timeout) ;
-`ShardedGatewayClientTests` (trois shards) ; `AuditLogEventConformanceTests` (entrées jugées contre la spec).
+Tests : `AuditLogDispatchTests` ; `ChannelVisibilityTests` (avec et sans `VIEW_AUDIT_LOG`, bot en timeout, permission
+retirée ou donnée par le geste lui-même, rang devant les events de la vue) ; `ShardedGatewayClientTests` (trois shards) ;
+`AuditLogEventConformanceTests` (entrées jugées contre la spec : 1, 10 à 16, 20, 22 à 25, 30 à 33, 72).
 
-**À compléter avec les lots de l'état** (M4-REST-08D à 08F), sans code dans la Gateway : conformité des nouvelles actions,
-et rang devant un `CHANNEL_UPDATE` de la vue, encore sans test. L'`ActionType` d'une action 16 ou 33 sera une valeur sans
-nom d'`AuditLogEvent`.
+**À compléter avec les lots de l'état** (M4-REST-08E et 08F), sans code dans la Gateway : conformité des nouvelles actions.
 
 ## Sondages
 
@@ -1633,7 +1635,7 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 
 ## À implémenter
 
-- **M4-REST-08D à 08F** : tests de `GUILD_AUDIT_LOG_ENTRY_CREATE` à compléter avec les lots de l'état, sans code dans la
+- **M4-REST-08E et 08F** : tests de `GUILD_AUDIT_LOG_ENTRY_CREATE` à compléter avec les lots de l'état, sans code dans la
   Gateway (dernier paragraphe de « Journal d'audit »).
 
 Les events non produits sont marqués † dans la table des intents.
@@ -1716,7 +1718,7 @@ illisibles, attribution par shard et par client, lecture depuis un handler, pend
 
 Ce que le bot voit : `ChannelVisibilityTests` (salons masqués de `GUILD_CREATE` et cache NetCord, forme brute, sept types de
 salons, vue perdue et rendue par overwrite, catégorie, rôle et vocal, ordre des events, silence du contenu, rejeu, bot parti
-puis revenu, interaction, état vocal, événement planifié et scène d'un salon non vu, bans et invitations réservés, op 4 sans `CONNECT` ou vers un salon
+puis revenu, interaction, état vocal, événement planifié et scène d'un salon non vu, bans, journal d'audit et invitations réservés, op 4 sans `CONNECT` ou vers un salon
 plein).
 
 Salon privé sans le bot, hors de `Gateway/` : `Facade/SeedPrivateChannelGatewayTests` (gestes des participants : aucun

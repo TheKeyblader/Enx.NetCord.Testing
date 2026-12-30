@@ -311,7 +311,9 @@ Pièges et conventions de test :
 - **Journal d'audit** : `GUILD_AUDIT_LOG_ENTRY_CREATE` suit les dispatchs du geste, sous `GuildModeration`, inclus dans les
   intents par défaut de NetCord, réservé à `VIEW_AUDIT_LOG` par l'état. En donnent un, par le bot : expulsion, ban et
   levée de ban, modification d'un membre (une entrée par action : 24, 25, puis 26 ou 27), suppression du message d'un
-  autre, `bulk-delete`, pin et retrait d'un pin. Un geste du seed, seulement s'il nomme son modérateur
+  autre, `bulk-delete`, pin et retrait d'un pin, et toute écriture effective sur la guilde, un salon, un overwrite, un rôle
+  ou des positions. L'entrée précède les `CHANNEL_UPDATE` et le `THREAD_LIST_SYNC` que la vue ajoute ; le geste qui retire
+  `VIEW_AUDIT_LOG` au bot ne lui est pas annoncé. Un geste du seed, seulement s'il nomme son modérateur
   (`guild.Ban(alice, "spam", moderator)`) ; `Pin` nomme toujours le sien. Un test qui compte les frames d'un geste
   journalisé en voit donc une de plus, sauf fusion : une action à `count` répétée (même auteur, cible et salon, moins de
   5 minutes) n'envoie rien de nouveau.
