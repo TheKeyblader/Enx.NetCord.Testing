@@ -277,7 +277,7 @@ general.Message("!slow", alice);
 await discord.Gateway.FlushAsync(Ct);
 discord.Messages.In(general.Id).ShouldNotHaveSent(); // the handler is still waiting
 
-var waiting = discord.Messages.WaitForAsync(general.Id, messages => messages.Sent.Count == 1, Ct);
+var waiting = discord.Messages.WaitForAsync(general.Id, channel => channel.Sent.Count == 1, Ct);
 gate.SetResult();
 
 (await waiting).ShouldHaveSentOnce(message => message.Content == "Done");
@@ -484,7 +484,7 @@ Détail : [`interactions.md`](../technical/interactions.md) (« Éphémère forc
   `Dispatch` après l'appel (le `VoiceClient` rendu n'a alors aucun serveur où se connecter) ; sinon,
   utilisez `UpdateVoiceStateAsync` ([limites de la Gateway](03-gateway.md#limites-connues)).
 - **Gateway partielle** : des events ne sont pas encore envoyés (intégrations, événements planifiés,
-  auto-modération, votes de sondage…) : voir la [matrice de parité](../parity/gateway.md).
+  auto-modération…) : voir la [matrice de parité](../parity/gateway.md).
   Un test peut en écrire un lui-même avec
   [`discord.Gateway.Dispatch`](03-gateway.md#envoyer-un-event-à-la-main-avec-dispatch).
 - **REST partiel** : voir [`rest.md`](../parity/rest.md). Les quotas par bucket ne sont pas simulés
@@ -501,6 +501,6 @@ La liste à jour est dans [`docs/parity/`](../parity/README.md) et [`docs/roadma
 | Interactions (autocomplete, menus, éphémères, followups) | [`docs/technical/interactions.md`](../technical/interactions.md) |
 | Harnais Services | [guide Services](05-services.md), [`docs/technical/services.md`](../technical/services.md), [ADR 0008](../adr/0008-services-harness.md) |
 | Assertions | [`docs/technical/assertions.md`](../technical/assertions.md), [ADR 0012](../adr/0012-agnostic-assertions.md) |
-| Guilde Community, permissions (`50013`), emojis personnalisés | [recettes](07-recipes.md) |
+| Guilde Community, permissions (`50013`), emojis personnalisés, fils, sondages | [recettes](07-recipes.md) |
 | Hosting (host Gateway, bot HTTP) | [guide Hosting](06-hosting.md), [`docs/technical/hosting.md`](../technical/hosting.md), [ADR 0010](../adr/0010-hosting-integration.md) |
 | Parité et limites | [`docs/parity/`](../parity/README.md) |

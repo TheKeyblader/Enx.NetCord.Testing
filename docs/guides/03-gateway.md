@@ -94,7 +94,8 @@ un salon se lit avec [`discord.Messages`](01-getting-started.md#lire-ce-que-le-b
 
 Le seed couvre aussi les gestes d'un tiers dans un salon (`Typing`, `EditMessage`, `DeleteMessage`,
 `Reaction`, `RemoveReaction`, `Pin`), les membres (`Member`, `SetMemberRoles`, `RemoveMember`), les
-rôles (`Role`), les bans (`Ban`), les réponses à un message, le vocal et la présence (ci-dessous).
+rôles (`Role`), les bans (`Ban`), les [sondages](07-recipes.md#tester-les-sondages) (`Vote`, `RemoveVote`,
+`EndPoll`), les réponses à un message, le vocal et la présence (ci-dessous).
 
 ### Répondre à un message
 
@@ -575,8 +576,8 @@ Plusieurs de ces règles restent à confirmer sur Discord (UR-210, UR-214). Dét
   ```
 
 - La mise à jour de présence du bot est acceptée mais ne produit aucun event.
-- Des events ne sont pas encore envoyés : intégrations, événements planifiés, auto-modération, votes de
-  sondage, instances de stage, droits et abonnements (`ENTITLEMENT_*`, `SUBSCRIPTION_*`), journal d'audit,
+- Des events ne sont pas encore envoyés : intégrations, événements planifiés, auto-modération, instances
+  de stage, droits et abonnements (`ENTITLEMENT_*`, `SUBSCRIPTION_*`), journal d'audit,
   effets de salon vocal et `RATE_LIMITED`. Ceux du soundboard, `CHANNEL_INFO` et le statut ou l'heure de
   début d'un salon vocal sont hors périmètre. Voir la [matrice de parité](../parity/gateway.md). Un test
   peut écrire un event avec [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).

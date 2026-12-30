@@ -116,6 +116,9 @@ Il faut `GuildMessages` (guilde) ou `DirectMessages` (DM, avec `discord.Seed.DMC
 `AllNonPrivileged | MessageContent`. Une configuration que vous passez à `ConnectGateway` est prise
 telle quelle.
 
+Pour un utilisateur qui refuse les DM du bot, appelez `discord.Seed.SetAcceptsDirectMessages(userId, false)` :
+le DM s'ouvre toujours, mais chaque message que le bot y envoie est refusé (403, `50007`).
+
 **Passez à `ConnectGateway` les intents de votre bot.** Sans configuration, le harnais ajoute
 `MessageContent` de lui-même : les tests passent même si le vrai bot a oublié de le demander. Le sample
 partage la valeur entre `Program.cs` et ses tests
