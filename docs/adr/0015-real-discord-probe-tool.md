@@ -1170,3 +1170,84 @@ son texte. Docs lues : `discord-api-docs` @ `391bea7`, `resources/message.mdx` (
   d'utilisateur, aucune notification à un tiers ; ici, pas même à un compte de l'utilisateur.
 - Consignes « à implémenter (MP-01V, MP-UR161) » : [`probe.md`](../technical/probe.md), « Réponse à
   soi-même ». Parité : aucune ligne ne change.
+
+---
+
+## Amendement 15I — Fin d'un sondage du bot créé par la run
+
+- **Statut** : Accepté
+- **Date** : 2026-12-30
+- **Auteur** : agent `architect`
+- **Tâche** : MP-ADR-15I (implémentation : MP-POLL-03)
+
+> « § N » désigne un point de cet amendement, « 15F, § N » et « 15G, § N » un point de ces
+> amendements, « § N de l'ADR » une section du texte initial.
+
+### Contexte
+
+La sonde n'envoie jamais `POST /channels/{channel_id}/polls/{message_id}/expire` : la fin d'un
+sondage publie un message de résultat dont l'auteur est celui du sondage, « and will be mentioned »
+(`message.mdx`, « Poll result messages »). Elle lit aussi comme un ID de cible tout segment de
+chemin fait de chiffres, donc le numéro de `…/answers/5`. UR-233 2, le `expire` de 3, 7.b et 10.e
+en sont `NotAutomated`. UR-236 accepte une exception limitée à un sondage que le bot a créé pendant
+la run. Docs lues : `discord-api-docs` @ `391bea7`, `resources/poll.mdx` et `resources/message.mdx`.
+
+### Décision
+
+1. **Une nature de plus dans la liste fermée de 15F, § 1 : la fin d'un sondage de la run.**
+
+   | Nature | Étapes | Ce qui est permis |
+   | --- | --- | --- |
+   | Fin d'un sondage de la run | UR-233 : 2.x, 2.d et 12.x | `POST …/polls/{message_id}/expire` sur un sondage que le bot a créé pendant la run (§ 2) |
+
+   2.x termine un sondage du bot, Gateway capturée (l'`expire` de l'étape 3 du point) ; 2.d termine
+   le même une seconde fois (le cas « déjà terminé » de son étape 2) ; 12.x termine le sondage dont
+   une réponse porte un emoji de la run, ce qui épargne l'heure d'attente de sa fin naturelle. Le
+   reste de 15F, § 1 s'applique tel quel : déclaration par l'étape, ligne de `plan` comptée dans
+   `plan_hash`, erreur de plan hors liste, valeurs réelles contrôlées à l'envoi, relecture ligne à
+   ligne.
+2. **Conditions, toutes contrôlées à l'envoi.**
+   - **Le sondage est démontré, jamais déclaré.** L'outil a créé le message par
+     `POST /channels/{channel_id}/messages`, dans le même scénario et le même salon, et la réponse
+     de Discord à cette création lui donne pour auteur l'ID du bot, sans `webhook_id` (la preuve de
+     15G, § 2), **et** porte un objet `poll`. Ni le scénario, ni la configuration, ni un dispatch,
+     ni une relecture ne le prouvent.
+   - Le salon est un salon temporaire créé par la run (comme en 15F, § 2) : ni `$CH1`, ni un fil,
+     ni un DM, où tout nouveau message notifie le destinataire.
+   - Le message n'est pas de ceux que la garde tient pour porteurs d'une mention (15F, § 2 ; 15G,
+     § 3).
+   - La requête est ce `POST`, sans corps.
+   - Les fins sont annoncées parmi les coûts, avant la confirmation : autant de messages de
+     résultat, qui ne mentionnent que le bot.
+3. **Tout autre `expire` est refusé**, avec ou sans exception, sans repli ; l'étape est
+   `inconclusive`. Ne partent donc pas : `expire` sur un message sans sondage et sur le sondage d'un
+   autre compte (UR-233 2, premier et troisième cas), sur le sondage d'un webhook, même créé par la
+   run, ou d'une réponse d'interaction, sur un message de départ de fil (10.e), sur un message connu
+   d'une lecture ou d'un dispatch, sur la sentinelle `1`. Écarté : ouvrir la route à tout message du
+   bot. Un message sans sondage n'a rien à terminer, mais l'accord d'UR-236 porte sur un sondage, et
+   une requête à la main suffit à chacun de ces cas.
+4. **Ce que la fin laisse ne permet rien.** Ni la réponse à `expire` ni le message de résultat ne
+   deviennent un message ou un sondage du bot au sens du § 2 et de 15G, § 2 : le résultat, écrit
+   par Discord, ne peut être ni terminé ni cité sous l'exception « réponse à soi-même ». Il
+   disparaît avec le salon temporaire.
+5. **`answers/{n}` : un numéro de réponse, en règle générale.** Dans
+   `GET /channels/{channel_id}/polls/{message_id}/answers/{n}`, le dernier segment n'est pas un ID
+   de cible quand il compte un ou deux chiffres (0 à 99 ; un sondage a dix réponses au plus) : la
+   garde 3 du § 7 de l'ADR ne le juge plus. Le salon et le message du même chemin restent jugés ;
+   trois chiffres ou plus, ou une autre méthode, le sont comme avant. Pas d'exception nommée, comme
+   pour la sentinelle (15F, § 5) : un tel nombre ne désigne aucune ressource de Discord, et aucun
+   sondage de plus n'est atteint, seulement une autre réponse d'un sondage que `answers/1` lit déjà.
+6. **Tests exigés.** Chaque condition du § 2, chaque cas du § 3 et chaque borne du § 5 a un test
+   hors ligne qui montre qu'aucune requête ne sort du refus ; un autre verrouille la liste du § 1.
+
+### Conséquences
+
+- Débloqués (MP-POLL-03) : UR-233 3 (fin explicite, Gateway capturée), le cas « déjà terminé » de 2,
+  7.b, et la fin de 12 sans attente.
+- Restent des gestes humains : les deux autres cas d'UR-233 2 et 10.e. La fin naturelle (3 et 4, à
+  la demande) reste la seule à dire ce que fait l'échéance, et le résultat d'un sondage de webhook.
+- Aucune autre garde ne change : les autres routes à effet de bord restent fermées à toute
+  exception, et les invariants de 15F et de 15G tiennent (jamais `@everyone`, `@here` ni rôle,
+  aucun jeton d'utilisateur, aucune notification à un tiers).
+- Consignes « à implémenter (MP-POLL-03) » : [`probe.md`](../technical/probe.md), « Fin d'un sondage
+  de la run ». Parité : aucune ligne ne change.

@@ -346,8 +346,10 @@ les tests de l'outil de sonde).
   [ADR 0015](adr/0015-real-discord-probe-tool.md), amendements 15C (capture Gateway), 15E (payloads
   de tiers écartés par défaut), 15F (proposé, livré par MP-01J, sauf le group DM configuré,
   MP-UR022A : exceptions nommées aux gardes des comptes et des mentions, jamais de jeton
-  d'utilisateur) et 15G (proposé, livré par MP-01V : réponse du bot à son propre message,
-  dont l'auteur est démontré par l'outil ; modification non inerte d'une réponse à autrui refusée) ;
+  d'utilisateur), 15G (proposé, livré par MP-01V : réponse du bot à son propre message,
+  dont l'auteur est démontré par l'outil ; modification non inerte d'une réponse à autrui refusée) et
+  15I (accepté, à implémenter par MP-POLL-03 : `expire` sur un sondage que le bot a créé pendant la
+  run, dans un salon temporaire ; `answers/{n}` lu comme un numéro de réponse) ;
   détail : [`probe.md`](technical/probe.md).
 
 ## Arborescence `src/Enx.NetCord.Testing/`
