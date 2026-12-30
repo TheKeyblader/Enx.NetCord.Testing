@@ -70,24 +70,78 @@ public sealed class InviteAuditLogTests
         Assert.Single(await ReadLogAsync(rest, guild.Id));
     }
 
+    [Theory]
+    [Parity(Create)]
+    [InlineData(InviteTargetType.Stream, "target_user")]
+    [InlineData(InviteTargetType.EmbeddedApplication, "target_application")]
+    public async Task CreateThenDeleteInvite_WithTargetAndRoles_CarriesThemAsIds(InviteTargetType type, string key)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var lounge = guild.VoiceChannel("lounge");
+        var alice = guild.Member("alice");
+        var role = guild.Role("Guests");
+        using var rest = discord.CreateRestClient();
+        var target = type == InviteTargetType.Stream ? alice : discord.ApplicationId;
+
+        var invite = await rest.CreateGuildChannelInviteAsync(
+            lounge.Id,
+            new InviteProperties
+            {
+                TargetType = type,
+                TargetUserId = type == InviteTargetType.Stream ? target : null,
+                TargetApplicationId = type == InviteTargetType.EmbeddedApplication ? target : null,
+                RoleIds = [role],
+            },
+            cancellationToken: Ct
+        );
+        await rest.DeleteInviteAsync(invite.Code, cancellationToken: Ct);
+
+        var log = await ReadLogAsync(rest, guild.Id);
+        string[] values = [$"target_type: {(int)type}", $"{key}: \"{target}\"", $"roles: [\"{role}\"]"];
+        Assert.Equal(values.Select(value => value.Replace(": ", ": none -> ", StringComparison.Ordinal)), ChangesOf(log[0]).TakeLast(3));
+        Assert.Equal(values.Select(value => $"{value} -> none"), ChangesOf(log[1]).TakeLast(3));
+    }
+
     [Fact]
+    [Parity(Create)]
     [Parity(Delete)]
-    public async Task Invite_ExpiredOrUsedUp_WritesNoDeletionEntry()
+    // The write of the bot that drops the expired invite signs what it does, not what the clock did.
+    public async Task Invite_ExpiredWhenTheBotWrites_WritesNoDeletionEntry()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
         await using var discord = FakeDiscord.Create(new() { TimeProvider = clock });
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         using var rest = discord.CreateRestClient();
-        await rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { MaxAge = 60 }, cancellationToken: Ct);
+        var expired = await rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { MaxAge = 60 }, cancellationToken: Ct);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        using var subscription = discord.State.SubscribeGateway();
+
+        var next = await rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { MaxAge = 60 }, cancellationToken: Ct);
+
+        Assert.NotEqual(expired.Code, next.Code);
+        Assert.Null(discord.State.FindInvite(expired.Code));
+        var log = await ReadLogAsync(rest, guild.Id);
+        Assert.Equal([AuditLogEvent.InviteCreate, AuditLogEvent.InviteCreate], log.Select(entry => entry.ActionType));
+    }
+
+    // Only a join uses an invite up, and only the seed joins through one: no write of the bot can.
+    [Fact]
+    [Parity(Delete)]
+    public async Task Invite_UsedUpByAJoin_WritesNoDeletionEntry()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        using var rest = discord.CreateRestClient();
         var single = await rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { MaxUses = 1 }, cancellationToken: Ct);
 
         guild.Member("bob", options: new() { InviteCode = single.Code });
-        clock.Advance(TimeSpan.FromMinutes(2));
-        Assert.Empty(await rest.GetGuildChannelInvitesAsync(general.Id, cancellationToken: Ct));
 
+        Assert.Empty(await rest.GetGuildChannelInvitesAsync(general.Id, cancellationToken: Ct));
         var log = await ReadLogAsync(rest, guild.Id);
-        Assert.Equal([AuditLogEvent.InviteCreate, AuditLogEvent.InviteCreate], log.Select(entry => entry.ActionType));
+        Assert.Equal([AuditLogEvent.InviteCreate], log.Select(entry => entry.ActionType));
     }
 
     [Fact]

@@ -104,6 +104,11 @@ internal static class AuditChanges
         new("uses", invite => Integer(invite.Uses)),
         new("max_age", invite => Integer(invite.MaxAge)),
         new("temporary", invite => Boolean(invite.Temporary)),
+        // Named as in the invite object, with IDs for the objects (hypothesis, UR-245). An invite without roles has no `roles` there.
+        new("target_type", invite => Integer(invite.TargetType)),
+        new("target_user", invite => Id(invite.TargetUserId)),
+        new("target_application", invite => Id(invite.TargetApplicationId)),
+        new("roles", invite => invite.RoleIds.IsEmpty ? null : Ids(invite.RoleIds)),
     ];
 
     // The token is a secret: it is never a change.

@@ -127,6 +127,45 @@ public sealed class ThreadAuditLogTests
     }
 
     [Fact]
+    [Parity(Log)]
+    // VIEW_AUDIT_LOG alone decides what the list holds, not what the bot sees (hypothesis, UR-243).
+    public async Task GetAuditLog_PrivateAndHiddenThreads_ListsEachOnceByAscendingId()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild(
+            "Test",
+            botPermissions: Permissions.ViewChannel
+                | Permissions.ViewAuditLog
+                | Permissions.CreatePublicThreads
+                | Permissions.CreatePrivateThreads
+                | Permissions.SendMessagesInThreads
+        );
+        var general = guild.TextChannel("general");
+        var staff = guild.TextChannel("staff");
+        using var rest = discord.CreateRestClient();
+        Task<GuildThread> CreateAsync(ulong parentId, string name, ChannelType type) =>
+            rest.CreateGuildThreadAsync(parentId, new GuildThreadProperties(name) { ChannelType = type }, cancellationToken: Ct);
+        var first = await CreateAsync(general.Id, "first", ChannelType.PublicGuildThread);
+        var secret = await CreateAsync(general.Id, "secret", ChannelType.PrivateGuildThread);
+        var hidden = await CreateAsync(staff.Id, "hidden", ChannelType.PublicGuildThread);
+        // The entry of the oldest thread is the newest one: the list follows the IDs of the threads, not the order of the entries.
+        await rest.ModifyGuildChannelAsync(first.Id, o => o.Name = "renamed", cancellationToken: Ct);
+        await rest.LeaveGuildThreadAsync(secret.Id, cancellationToken: Ct);
+        staff.SetPermissionOverwrite(discord.ApplicationId, deny: Permissions.ViewChannel);
+        await Assert.ThrowsAsync<RestException>(() => rest.GetChannelAsync(secret.Id, cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(() => rest.GetChannelAsync(hidden.Id, cancellationToken: Ct));
+
+        var log = await ReadLogAsync(rest, guild.Id);
+
+        var listed = discord.Recorded.Requests[^1].ResponseBody!.Value.GetProperty("threads");
+        Assert.Equal(
+            [$"{first.Id}", $"{secret.Id}", $"{hidden.Id}"],
+            listed.EnumerateArray().Select(thread => thread.GetProperty("id").GetString()!)
+        );
+        Assert.Equal(3, log[0].Data.Threads.Count);
+    }
+
+    [Fact]
     [Parity(Modify)]
     public async Task ModifyChannel_WhileAThreadIsDue_WritesTheEntryOfTheRequestOnly()
     {

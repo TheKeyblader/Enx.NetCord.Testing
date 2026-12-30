@@ -115,8 +115,8 @@ internal sealed partial class FakeDiscordState
             var botId = _botId ?? throw new InvalidOperationException("The fake has no bot identity.");
             var now = ReadClock();
             var id = ResolveNewId(null, now);
-            _assigned.Add(id);
             var audit = PrepareAuditUnderLock(_guilds[channel.GuildId!.Value], AuditLogAction.WebhookCreate, id, now);
+            _assigned.Add(id);
             var webhook = new WebhookEntity(id, channel.GuildId!.Value, botId, input.CreatorId, WebhookTokenOf(id), NextOrdinal())
             {
                 ChannelId = channel.Id,

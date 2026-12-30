@@ -25,7 +25,8 @@ public sealed class ResourceAuditLogFailureTests
         string Invite,
         ulong Emoji,
         ulong Sticker,
-        ulong Thread
+        ulong Thread,
+        ulong OlderMessage
     );
 
     // Each operation, with the number of IDs it takes.
@@ -61,6 +62,12 @@ public sealed class ResourceAuditLogFailureTests
                 cancellationToken: Ct
             )
         ),
+        // The message is no longer the last one of the channel: the system message of the thread takes an ID, then the entry.
+        ["thread creation from an older message"] = (2, (rest, ids) =>
+            rest.CreateGuildThreadAsync(ids.Channel, ids.OlderMessage, new GuildThreadFromMessageProperties("new"), cancellationToken: Ct)
+        ),
+        // The system message of the rename takes an ID, then the entry.
+        ["thread rename"] = (2, (rest, ids) => rest.ModifyGuildChannelAsync(ids.Thread, o => o.Name = "renamed", cancellationToken: Ct)),
         ["forum post creation"] = (2, (rest, ids) =>
             rest.CreateForumGuildThreadAsync(ids.Forum, new("new", new() { Content = "hello" }), cancellationToken: Ct)
         ),
@@ -142,6 +149,8 @@ public sealed class ResourceAuditLogFailureTests
         var channel = guild.TextChannel("general");
         var forum = guild.ForumChannel("help");
         var webhook = await rest.CreateWebhookAsync(channel.Id, new("hook"), cancellationToken: Ct);
+        var older = channel.Message("first", alice);
+        channel.Message("last", alice);
         return new(
             guild.Id,
             channel.Id,
@@ -150,7 +159,8 @@ public sealed class ResourceAuditLogFailureTests
             channel.Invite(alice),
             guild.Emoji("wave"),
             guild.Sticker("hello"),
-            channel.Thread("topic", alice).Id
+            channel.Thread("topic", alice).Id,
+            older
         );
     }
 
@@ -166,6 +176,7 @@ public sealed class ResourceAuditLogFailureTests
                 $"/guilds/{ids.Guild}/webhooks",
                 $"/guilds/{ids.Guild}/stickers",
                 $"/channels/{ids.Channel}/invites",
+                $"/channels/{ids.Channel}/messages",
             }
         )
         {
