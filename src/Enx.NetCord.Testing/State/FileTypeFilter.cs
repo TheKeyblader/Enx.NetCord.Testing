@@ -15,6 +15,13 @@ internal static class FileTypeFilter
         ["audio"] = [".mp3", ".m4a", ".wav", ".ogg", ".opus", ".flac"],
     };
 
+    /// <summary>
+    /// Whether a value may be declared in <c>file_types</c>: the name of a group, in lowercase, or a dot-prefixed extension.
+    /// </summary>
+    /// <param name="value">The declared value.</param>
+    /// <returns><see langword="true"/> for a group name or a dot followed by at least one character.</returns>
+    internal static bool IsDeclarable(string value) => Groups.ContainsKey(value) || (value.Length > 1 && value.StartsWith('.'));
+
     /// <summary>Checks a file name against <c>file_types</c>; an empty list takes every file.</summary>
     /// <param name="fileTypes">The groups and extensions, as the bot declared them.</param>
     /// <param name="fileName">The name of the submitted file.</param>

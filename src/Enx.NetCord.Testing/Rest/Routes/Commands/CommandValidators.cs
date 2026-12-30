@@ -44,7 +44,6 @@ internal static class CommandValidators
     internal const int MaxChoices = 25;
     internal const int MaxBulkCommands = 130;
     internal const int MaxStringLength = 6000;
-    internal const int MaxFileTypes = 10;
     internal const long MaxPermissions = 18014398509481983;
 
     // Any integer between -2^53+1 and 2^53-1 (INTEGER options); NUMBER options are doubles between -2^53 and 2^53.
@@ -787,7 +786,10 @@ internal static class CommandValidators
         }
 
         var channelTypes = type == CommandOptionType.Channel ? ReadChannelTypes(element, errors) : EquatableArray<int>.Empty;
-        var fileTypes = type == CommandOptionType.Attachment ? ReadFileTypes(element, errors) : EquatableArray<string>.Empty;
+        var fileTypes =
+            type == CommandOptionType.Attachment
+                ? EquatableArray<string>.From(FormValidation.ReadFileTypes(element, errors))
+                : EquatableArray<string>.Empty;
 
         return valid
             ? new CommandOptionValue(
@@ -1000,35 +1002,6 @@ internal static class CommandValidators
         }
 
         return valid ? EquatableArray<int>.From(values) : EquatableArray<int>.Empty;
-    }
-
-    private static EquatableArray<string> ReadFileTypes(JsonElement option, FormErrors errors)
-    {
-        if (
-            !FormValidation.TryReadArray(option, "file_types", errors, out var array)
-            || !FormValidation.CheckMaxCount(array.GetArrayLength(), "file_types", MaxFileTypes, errors)
-        )
-        {
-            return EquatableArray<string>.Empty;
-        }
-
-        var values = new List<string>();
-        var index = 0;
-        foreach (var item in array.EnumerateArray())
-        {
-            if (item.ValueKind == JsonValueKind.String)
-            {
-                values.Add(item.GetString()!);
-            }
-            else
-            {
-                FormValidation.AddBadType(errors, $"file_types.{index.ToString(CultureInfo.InvariantCulture)}", "string");
-            }
-
-            index++;
-        }
-
-        return EquatableArray<string>.From(values);
     }
 
     private static bool TryReadInteger(JsonElement element, string path, FormErrors errors, out int value)

@@ -15,8 +15,6 @@ internal static partial class ComponentValidation
     private const int MinRadioOptions = 2;
     private const int MaxGroupOptions = 10;
     private const int MaxUploads = 10;
-    private const int MaxFileTypes = 10;
-    private const int MaxFileTypeLength = 16;
 
     private static readonly int[] ModalTopLevel = [MessageComponents.ActionRow, MessageComponents.TextDisplay, MessageComponents.Label];
 
@@ -39,8 +37,6 @@ internal static partial class ComponentValidation
     ];
 
     private static readonly int[] TextInputStyles = [1, 2];
-
-    private static readonly string[] FileTypeGroups = ["image", "video", "audio"];
 
     /// <summary>
     /// Reads the <c>components</c> property of the data of a modal: it is required and holds 1 to 40 action rows, text displays and labels, each
@@ -133,7 +129,7 @@ internal static partial class ComponentValidation
         var min = FormValidation.ReadOptionalInteger(upload, "min_values", 0, MaxUploads, scope);
         _ = FormValidation.ReadOptionalInteger(upload, "max_values", 1, MaxUploads, scope);
         CheckRequiredMinimum(upload, scope, min, FormValidation.ReadOptionalBoolean(upload, "required", scope));
-        ReadFileTypes(upload, scope);
+        FormValidation.ReadFileTypes(upload, scope);
     }
 
     // Radio group (21): 2 to 10 options. Several options marked default are accepted: no source refuses them.
@@ -212,56 +208,4 @@ internal static partial class ComponentValidation
             }
         }
     }
-
-    // file_types of a file upload: at most 10 of 1 to 16 characters, each a group name or a dot-prefixed extension, each once whatever its case
-    // (reference.mdx, "File Type Filtering"; hypothesis codes). A repeated value is judged only when every item is valid.
-    private static void ReadFileTypes(JsonElement upload, FormErrors scope)
-    {
-        if (
-            !FormValidation.TryReadArray(upload, "file_types", scope, out var array)
-            || !FormValidation.CheckMaxCount(array.GetArrayLength(), "file_types", MaxFileTypes, scope)
-        )
-        {
-            return;
-        }
-
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var valid = true;
-        var unique = true;
-        var index = 0;
-        foreach (var item in array.EnumerateArray())
-        {
-            var path = $"file_types.{index.ToString(CultureInfo.InvariantCulture)}";
-            index++;
-            if (item.ValueKind != JsonValueKind.String)
-            {
-                FormValidation.AddBadType(scope, path, "string");
-                valid = false;
-                continue;
-            }
-
-            var fileType = item.GetString()!;
-            if (!FormValidation.CheckLength(fileType, path, 1, MaxFileTypeLength, scope))
-            {
-                valid = false;
-            }
-            else if (!IsFileType(fileType))
-            {
-                scope.Add(path, "FILE_TYPE_INVALID", "Value must be one of ('image', 'video', 'audio') or a dot-prefixed extension.");
-                valid = false;
-            }
-            else if (!seen.Add(fileType))
-            {
-                unique = false;
-            }
-        }
-
-        if (valid && !unique)
-        {
-            scope.Add("file_types", "BASE_TYPE_ARRAY_UNIQUE", "Array values must be unique.");
-        }
-    }
-
-    private static bool IsFileType(string value) =>
-        Array.IndexOf(FileTypeGroups, value) >= 0 || (value.Length > 1 && value.StartsWith('.'));
 }
