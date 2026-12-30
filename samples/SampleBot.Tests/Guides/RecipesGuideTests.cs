@@ -1,5 +1,7 @@
 using Enx.NetCord.Testing;
+using Microsoft.Extensions.Time.Testing; // FakeTimeProvider, package Microsoft.Extensions.TimeProvider.Testing
 using NetCord;
+using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
 
@@ -192,5 +194,167 @@ public sealed class RecipesGuideTests
         using var rest = discord.CreateRestClient();
         var reaction = Assert.Single((await rest.GetMessageAsync(general.Id, message, cancellationToken: Ct)).Reactions);
         Assert.Equal(123456789012345678UL, reaction.Emoji.Id);
+    }
+
+    // "Envoyer un sondage et recevoir les votes", then "Terminer le sondage et lire le résultat" on the same setup.
+    [Fact]
+    public async Task EndMessagePollAsync_AfterVotes_SendsTheResultMessage()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var (alice, bob) = (guild.Member("alice"), guild.Member("bob"));
+        var general = guild.TextChannel("general");
+        using var client = discord.CreateGatewayClient(
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.GuildMessagePolls }
+        );
+        var added = new List<(ulong User, int Answer)>();
+        var removed = new List<(ulong User, int Answer)>();
+        client.MessagePollVoteAdd += vote =>
+        {
+            added.Add((vote.UserId, vote.AnswerId));
+            return default;
+        };
+        client.MessagePollVoteRemove += vote =>
+        {
+            removed.Add((vote.UserId, vote.AnswerId));
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var poll = await client.Rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Poll = new(new() { Text = "Lunch?" }, [new(new() { Text = "Pizza" }), new(new() { Text = "Sushi" })]) },
+            cancellationToken: Ct
+        );
+
+        general.Vote(poll.Id, 1, alice);
+        general.Vote(poll.Id, 2, bob);
+        general.RemoveVote(poll.Id, 2, bob); // single choice: remove before voting again
+        general.Vote(poll.Id, 1, bob);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([(alice, 1), (bob, 2), (bob, 1)], added);
+        Assert.Equal([(bob, 2)], removed);
+        var voters = await client.Rest.GetMessagePollAnswerVotersAsync(general.Id, poll.Id, 1).ToListAsync(Ct);
+        Assert.Equal([alice, bob], voters.Select(user => user.Id));
+
+        Message? result = null;
+        client.MessageCreate += message =>
+        {
+            if (message.Type == MessageType.PollResult)
+            {
+                result = message;
+            }
+
+            return default;
+        };
+
+        var ended = await client.Rest.EndMessagePollAsync(general.Id, poll.Id, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.True(ended.Poll!.Results!.IsFinalized);
+        Assert.Equal(2, Assert.Single(ended.Poll.Results.Answers).Count); // only the answers that have votes
+        Assert.NotNull(result);
+        Assert.Equal(poll.Id, result.MessageReference!.MessageId);
+        var fields = Assert.Single(result.Embeds).Fields.ToDictionary(field => field.Name, field => field.Value);
+        Assert.Equal("Pizza", fields["victor_answer_text"]);
+        Assert.Equal("2", fields["total_votes"]);
+
+        // The result message is in All, never in Sent: the bot did not write it as a message of its own.
+        var messages = discord.Messages.In(general.Id);
+        Assert.Contains(messages.All, message => message.Type == MessageType.PollResult);
+        messages.ShouldHaveSentOnce();
+    }
+
+    // "Terminer le sondage et lire le résultat", the poll of a member.
+    [Fact]
+    public async Task EndPoll_PollOfAMember_EndsWhatTheBotCannot()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+        var theirs = general.Message("", alice, options: new() { Poll = new(new() { Text = "Ship it?" }, [new(new() { Text = "Yes" })]) });
+        using var rest = discord.CreateRestClient();
+
+        var refused = await Assert.ThrowsAsync<RestException>(() => rest.EndMessagePollAsync(general.Id, theirs, cancellationToken: Ct));
+        Assert.Equal(50005, refused.Error!.Code);
+
+        general.EndPoll(theirs);
+
+        var ended = await rest.GetMessageAsync(general.Id, theirs, cancellationToken: Ct);
+        Assert.True(ended.Poll!.Results!.IsFinalized);
+        Assert.Throws<InvalidOperationException>(() => general.Vote(theirs, 1, alice)); // the poll has ended
+    }
+
+    // "Échéance".
+    [Fact]
+    public async Task GetMessageAsync_PollPastItsExpiry_EndsItFirst()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = clock });
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages });
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        Func<Interaction, Task> handler = interaction =>
+            interaction.SendResponseAsync(
+                InteractionCallback.Message(
+                    new() { Poll = new(new() { Text = "Lunch?" }, [new(new() { Text = "Pizza" })]) { DurationInHours = 1 } }
+                ),
+                cancellationToken: Ct
+            );
+        var result = await discord.Interactions.SlashCommand("poll", alice, general.Id).ExecuteAsync(handler, cancellationToken: Ct);
+        var poll = result.ShouldHaveRespondedWithMessage(m => m.Poll is not null);
+        general.Vote(poll.Id, 1, alice);
+
+        clock.Advance(TimeSpan.FromHours(2));
+        await discord.Gateway.FlushAsync(Ct);
+        discord.Recorded.GatewayFrames.ShouldNotHaveDispatched("MESSAGE_UPDATE"); // still open
+
+        var ended = await client.Rest.GetMessageAsync(general.Id, poll.Id, cancellationToken: Ct); // ends it first
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.True(ended.Poll!.Results!.IsFinalized);
+        discord.Recorded.GatewayFrames.ShouldHaveDispatchedOnce("MESSAGE_UPDATE");
+    }
+
+    // "Ce qui est refusé".
+    [Fact]
+    public async Task PollRequests_EditEphemeralOrSecondChoice_AreRefused()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        MessagePollProperties lunch = new(new() { Text = "Lunch?" }, [new(new() { Text = "Pizza" }), new(new() { Text = "Sushi" })]);
+        var poll = await rest.SendMessageAsync(general.Id, new() { Poll = lunch }, cancellationToken: Ct);
+
+        var edit = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyMessageAsync(general.Id, poll.Id, message => message.Content = "edited", cancellationToken: Ct)
+        );
+        Assert.Equal(520003, edit.Error!.Code);
+
+        var ephemeral = await Assert.ThrowsAsync<RestException>(() =>
+            discord
+                .Interactions.SlashCommand("poll", alice, general.Id)
+                .ExecuteAsync(
+                    interaction =>
+                        interaction.SendResponseAsync(
+                            InteractionCallback.Message(new() { Poll = lunch, Flags = MessageFlags.Ephemeral }),
+                            cancellationToken: Ct
+                        ),
+                    cancellationToken: Ct
+                )
+        );
+        Assert.Equal(50035, ephemeral.Error!.Code);
+
+        general.Vote(poll.Id, 1, alice);
+        Assert.Throws<InvalidOperationException>(() => general.Vote(poll.Id, 2, alice)); // single choice
     }
 }

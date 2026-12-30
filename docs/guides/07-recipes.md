@@ -24,6 +24,9 @@ using Xunit;
 - [Tester les fils et les forums](#tester-les-fils-et-les-forums) : [création](#créer-un-fil-ou-un-post),
   [qui voit quoi](#qui-voit-quoi), [archivage](#archivage-et-verrou), [commandes](#commande-lancée-dans-un-fil),
   [webhooks](#webhooks), [pièges](#pièges)
+- [Tester les sondages](#tester-les-sondages) : [votes](#envoyer-un-sondage-et-recevoir-les-votes),
+  [fin](#terminer-le-sondage-et-lire-le-résultat), [échéance](#échéance),
+  [refus](#ce-qui-est-refusé)
 
 ## Tester une guilde Community
 
@@ -533,3 +536,196 @@ Assert.Throws<InvalidOperationException>(() => thread.Archive());
 
 Détail : [ADR 0020](../adr/0020-threads.md), [`state.md`](../technical/state.md) (« Fils »),
 [ce que le bot voit](03-gateway.md#ce-que-le-bot-voit).
+
+## Tester les sondages
+
+Un bot ne vote pas : les votes viennent du seed. Les poignées `SeededTextChannel`, `SeededVoiceChannel`,
+`SeededDMChannel` et `SeededThread` ont `Vote(messageId, answerId, userId)`, `RemoveVote` et `EndPoll`.
+`answerId` vaut 1 pour la première réponse. Plusieurs détails (statuts d'erreur, ordre des events de fin)
+restent à confirmer sur Discord (UR-233).
+
+### Envoyer un sondage et recevoir les votes
+
+Le bot demande l'intent `GuildMessagePolls` (`DirectMessagePolls` en DM) pour recevoir les votes.
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test");
+var (alice, bob) = (guild.Member("alice"), guild.Member("bob"));
+var general = guild.TextChannel("general");
+using var client = discord.CreateGatewayClient(
+    new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.GuildMessagePolls }
+);
+var added = new List<(ulong User, int Answer)>();
+var removed = new List<(ulong User, int Answer)>();
+client.MessagePollVoteAdd += vote =>
+{
+    added.Add((vote.UserId, vote.AnswerId));
+    return default;
+};
+client.MessagePollVoteRemove += vote =>
+{
+    removed.Add((vote.UserId, vote.AnswerId));
+    return default;
+};
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+var poll = await client.Rest.SendMessageAsync(
+    general.Id,
+    new MessageProperties { Poll = new(new() { Text = "Lunch?" }, [new(new() { Text = "Pizza" }), new(new() { Text = "Sushi" })]) },
+    cancellationToken: Ct
+);
+
+general.Vote(poll.Id, 1, alice);
+general.Vote(poll.Id, 2, bob);
+general.RemoveVote(poll.Id, 2, bob); // single choice: remove before voting again
+general.Vote(poll.Id, 1, bob);
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Equal([(alice, 1), (bob, 2), (bob, 1)], added);
+Assert.Equal([(bob, 2)], removed);
+var voters = await client.Rest.GetMessagePollAnswerVotersAsync(general.Id, poll.Id, 1).ToListAsync(Ct);
+Assert.Equal([alice, bob], voters.Select(user => user.Id));
+```
+
+Un vote ne produit pas de `MESSAGE_UPDATE` : les comptes se relisent par REST.
+
+### Terminer le sondage et lire le résultat
+
+Le bot clôt **son** sondage avec `EndMessagePollAsync`. Le fake envoie alors `MESSAGE_UPDATE`, puis le
+message de résultat (type `PollResult`), un `MESSAGE_CREATE`. La suite du même test :
+
+```csharp
+Message? result = null;
+client.MessageCreate += message =>
+{
+    if (message.Type == MessageType.PollResult)
+    {
+        result = message;
+    }
+
+    return default;
+};
+
+var ended = await client.Rest.EndMessagePollAsync(general.Id, poll.Id, cancellationToken: Ct);
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.True(ended.Poll!.Results!.IsFinalized);
+Assert.Equal(2, Assert.Single(ended.Poll.Results.Answers).Count); // only the answers that have votes
+Assert.NotNull(result);
+Assert.Equal(poll.Id, result.MessageReference!.MessageId);
+var fields = Assert.Single(result.Embeds).Fields.ToDictionary(field => field.Name, field => field.Value);
+Assert.Equal("Pizza", fields["victor_answer_text"]);
+Assert.Equal("2", fields["total_votes"]);
+
+// The result message is in All, never in Sent: the bot did not write it as a message of its own.
+var messages = discord.Messages.In(general.Id);
+Assert.Contains(messages.All, message => message.Type == MessageType.PollResult);
+messages.ShouldHaveSentOnce();
+```
+
+Le sondage d'un membre ne se clôt pas par le bot (`50005`). `EndPoll` le termine, comme le ferait son
+auteur :
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test");
+var alice = guild.Member("alice");
+var general = guild.TextChannel("general");
+var theirs = general.Message("", alice, options: new() { Poll = new(new() { Text = "Ship it?" }, [new(new() { Text = "Yes" })]) });
+using var rest = discord.CreateRestClient();
+
+var refused = await Assert.ThrowsAsync<RestException>(() => rest.EndMessagePollAsync(general.Id, theirs, cancellationToken: Ct));
+Assert.Equal(50005, refused.Error!.Code);
+
+general.EndPoll(theirs);
+
+var ended = await rest.GetMessageAsync(general.Id, theirs, cancellationToken: Ct);
+Assert.True(ended.Poll!.Results!.IsFinalized);
+Assert.Throws<InvalidOperationException>(() => general.Vote(theirs, 1, alice)); // the poll has ended
+```
+
+### Échéance
+
+Le fake n'a aucun minuteur. Avancer l'horloge puis appeler `FlushAsync` **ne termine pas** un sondage échu :
+il se termine au début de **l'opération suivante** sur le fake qui touche une guilde, un salon, un message ou
+une interaction (une requête REST, même une lecture, un geste du seed, `discord.Messages.In`…). Avec
+l'horloge par défaut, figée, aucun sondage n'échoit. Ici, le bot répond à une commande par un sondage d'une
+heure :
+
+```csharp
+var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = clock });
+var guild = discord.Seed.Guild("Test");
+var alice = guild.Member("alice");
+var general = guild.TextChannel("general");
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages });
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+Func<Interaction, Task> handler = interaction =>
+    interaction.SendResponseAsync(
+        InteractionCallback.Message(
+            new() { Poll = new(new() { Text = "Lunch?" }, [new(new() { Text = "Pizza" })]) { DurationInHours = 1 } }
+        ),
+        cancellationToken: Ct
+    );
+var result = await discord.Interactions.SlashCommand("poll", alice, general.Id).ExecuteAsync(handler, cancellationToken: Ct);
+var poll = result.ShouldHaveRespondedWithMessage(m => m.Poll is not null);
+general.Vote(poll.Id, 1, alice);
+
+clock.Advance(TimeSpan.FromHours(2));
+await discord.Gateway.FlushAsync(Ct);
+discord.Recorded.GatewayFrames.ShouldNotHaveDispatched("MESSAGE_UPDATE"); // still open
+
+var ended = await client.Rest.GetMessageAsync(general.Id, poll.Id, cancellationToken: Ct); // ends it first
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.True(ended.Poll!.Results!.IsFinalized);
+discord.Recorded.GatewayFrames.ShouldHaveDispatchedOnce("MESSAGE_UPDATE");
+```
+
+### Ce qui est refusé
+
+- **Modifier un message à sondage** : `520003`, quel que soit l'auteur, même pour un corps valide. Un bouton de ce
+  message ne peut donc pas répondre par `InteractionCallback.ModifyMessage`. Le geste `EditMessage` du seed
+  lève.
+- **Un sondage éphémère** : `50035`, l'interaction n'a pas de réponse.
+- **Voter** deux fois, pour une seconde réponse d'un choix unique, après la fin, ou avec un bot :
+  `InvalidOperationException`.
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test");
+var alice = guild.Member("alice");
+var general = guild.TextChannel("general");
+using var rest = discord.CreateRestClient();
+MessagePollProperties lunch = new(new() { Text = "Lunch?" }, [new(new() { Text = "Pizza" }), new(new() { Text = "Sushi" })]);
+var poll = await rest.SendMessageAsync(general.Id, new() { Poll = lunch }, cancellationToken: Ct);
+
+var edit = await Assert.ThrowsAsync<RestException>(() =>
+    rest.ModifyMessageAsync(general.Id, poll.Id, message => message.Content = "edited", cancellationToken: Ct)
+);
+Assert.Equal(520003, edit.Error!.Code);
+
+var ephemeral = await Assert.ThrowsAsync<RestException>(() =>
+    discord
+        .Interactions.SlashCommand("poll", alice, general.Id)
+        .ExecuteAsync(
+            interaction =>
+                interaction.SendResponseAsync(
+                    InteractionCallback.Message(new() { Poll = lunch, Flags = MessageFlags.Ephemeral }),
+                    cancellationToken: Ct
+                ),
+            cancellationToken: Ct
+        )
+);
+Assert.Equal(50035, ephemeral.Error!.Code);
+
+general.Vote(poll.Id, 1, alice);
+Assert.Throws<InvalidOperationException>(() => general.Vote(poll.Id, 2, alice)); // single choice
+```
+
+Détail : [ADR 0021](../adr/0021-polls.md), [`state.md`](../technical/state.md) (« Sondages »),
+[`gateway.md`](../technical/gateway.md) (« Sondages »).
