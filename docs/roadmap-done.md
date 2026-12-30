@@ -327,6 +327,7 @@ Implémentation :
 - [x] DOC-POLL-02 — Fait (merge M4-REST-06C, commits `3414c2f6`, `cd256ddc`, `9f55e997` ; APPROVE) — Retouches hors du périmètre de 06C : `rest-validation.md` (« Sondages », « Champs hérités », « Champs d'une exécution », tableau `IS_COMPONENTS_V2`, « À implémenter »), doc de `CheckLegacyFields`, commentaire de `PollStateTests.cs` — rest-implementer — M4-REST-06C
 - [x] MP-POLL-01 — Fait (merge MP-POLL-01, commits `080c2a19`, `57b370d8`, `ab29c786`, `77201384`, `2ef1a5fe`, `1536d749` ; CHANGES_REQUESTED, cinq MAJOR, puis APPROVE ; lancement en MP-RUN-22 ; UR-236) — Scénarios de sonde d'UR-233 (P1 à P23) et d'UR-104 — discord-prober — M4-ADR-21
 - [x] MP-UR230 — Fait (merge MP-POLL-01, commits `080c2a19`, `57b370d8`, `ab29c786`, `77201384`, `2ef1a5fe`, `1536d749` ; CHANGES_REQUESTED, cinq MAJOR, puis APPROVE ; lancement en MP-RUN-22 ; UR-236) — Scénario de sonde d'UR-230 (DM refusés, invitation épuisée, emoji externe) — discord-prober — M4-ADR-04H
+- [x] DOC-ARCH-02 — Fait (merge DOC-ARCH-02, commits `4eb21b4e`, `5bb4ed9` ; APPROVE, NIT traités) — `architecture.md` et `docs/technical/README.md` : sondages (06A à 06C) et `discord.Messages` (12E) livrés ; joindre `docs/technical/interactions.md`, `RestMessageProjection` et `SignalWait` « partagé avec `discord.Messages` » — architect — M4-REST-06C, M5-ERGO-01B
 
 ## M5 — Hosting
 
