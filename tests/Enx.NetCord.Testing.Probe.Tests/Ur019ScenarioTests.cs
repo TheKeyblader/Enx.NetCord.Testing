@@ -329,9 +329,9 @@ public sealed class Ur019ScenarioTests
     }
 
     [Theory]
-    [InlineData("9", 400, "nick", "the form of the body is judged first (current fake, before PAR-REST-07B)")]
+    [InlineData("9", 400, "nick", "the form of the body is judged first (the fake before PAR-REST-07B)")]
     [InlineData("19.a", 403, null, "missing access (the fake before PAR-ERR-02A)")]
-    public async Task Run_WhatTheFakeStillAnswersOrAnsweredBefore_IsANamedAlternative(string step, int status, string? field, string label)
+    public async Task Run_WhatTheFakeAnsweredBefore_IsANamedAlternative(string step, int status, string? field, string label)
     {
         var (harness, _) = await RunAsync(replica =>
             replica.Overrides[step] = field is null
@@ -341,6 +341,27 @@ public sealed class Ur019ScenarioTests
 
         Assert.Equal("mismatch", harness.Verdicts()[step]);
         Assert.Equal(label, harness.AlternativeOf(step));
+    }
+
+    [Fact]
+    public async Task Run_Step9b_SendsABodyThatIsNotJsonToTheUserOfStep9()
+    {
+        var (harness, _) = await RunAsync();
+
+        Assert.Equal("{", harness.Request("9.b").Body);
+        Assert.Equal((HttpMethod.Patch, harness.Request("9").Path), (harness.Request("9.b").Method, harness.Request("9.b").Path));
+        Assert.Equal("match", harness.Verdicts()["9.b"]);
+    }
+
+    [Fact]
+    public async Task Run_Step9b_TheBodyParsedFirst_IsTheFormerFake()
+    {
+        var (harness, _) = await RunAsync(replica =>
+            replica.Overrides["9.b"] = Replies.Json(400, """{"code":50109,"message":"The request body contains invalid JSON."}""")
+        );
+
+        Assert.Equal("mismatch", harness.Verdicts()["9.b"]);
+        Assert.Equal("the body is parsed first (the fake before PAR-REST-07B)", harness.AlternativeOf("9.b"));
     }
 
     [Fact]

@@ -15,8 +15,8 @@ internal sealed class Ur019Members : IProbeScenario
     /// <summary>How many of the roles of the member the run reads, one by one, to give them back.</summary>
     private const int RestoredRoles = 5;
 
-    /// <summary>The alternative of an answer the fake still gives, until the preliminary lookup of the user is delivered.</summary>
-    private static readonly string BodyFirst = ScenarioLabels.CurrentFakeUntil("the form of the body is judged first", "PAR-REST-07B");
+    /// <summary>What the fake answered before it looked the user up first.</summary>
+    private static readonly string BodyFirst = ScenarioLabels.FormerFake("the form of the body is judged first", "PAR-REST-07B");
 
     /// <inheritdoc />
     public string Id => "UR-019";
@@ -93,6 +93,9 @@ internal sealed class Ur019Members : IProbeScenario
         );
         scenario.Deviation(
             "9 is the addition of M1-ADR-05C (E3): a nick that is not a string on an unknown user; observed 404 10013 (the user is looked up before the body)"
+        );
+        scenario.Deviation(
+            "9.b is case 5 of UR-237: a body that is not JSON on the same unknown user; never observed, the fake extrapolates 404 10013 from step 9"
         );
         scenario.Deviation(
             "steps 11, 13, 14 and 15 are the cases 1, 3, 4 and 5 of UR-146 (its case 2 is step 2.c); 13 takes @everyone of $G2 as the role of another guild, since the bot reads no role of a guild it is not in"
@@ -449,6 +452,20 @@ internal sealed class Ur019Members : IProbeScenario
                     .Or("a form error with another code", Expect.Status(400).Code(50035).FieldErrorPresent("nick"))
             )
             .Observe("errors tree", "errors");
+
+        // UR-237, case 5: the same user, with a body that cannot be read.
+        scenario
+            .Step("9.b", "PATCH a member that does not exist with a body that is not JSON")
+            .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/{unknown}")
+            .RawBody("{")
+            .Expect(
+                Expect
+                    .Status(404)
+                    .Code(10013)
+                    .Or(ScenarioLabels.FormerFake("the body is parsed first", "PAR-REST-07B"), Expect.Status(400).Code(50109))
+                    .Or("the member is looked up first (not a member)", Expect.Status(404).Code(10007))
+            )
+            .Observe("error message", "message");
 
         // UR-146, cases 1, 3 and 5.
         scenario
