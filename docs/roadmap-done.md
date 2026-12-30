@@ -338,6 +338,7 @@ Implémentation :
 - [x] DOC-INVITE-01 — Fait (merge DOC-INVITE-01, commits `24985987`, `fe69fa78`, `e4e7533f` ; APPROVE, MINOR traités) — Guides : créer une invitation, y faire entrer un membre, l'épuiser (`03-gateway.md`, « Invitations », et recette) — docs-writer — M4-REST-03E
 - [x] M4-REST-03F — Fait (merge M4-REST-03F, commits `ddc3cf47`, `8d92b99b`, `ade4e51d` ; APPROVE, MINOR traités ; UR-230) — Adhésion par une invitation : donner les rôles de `role_ids` (`POST /channels/{channel_id}/invites`) au membre qui entre ; parité, `state.md` — rest-implementer — M4-REST-03D
 - [x] PAR-PERM-06A — Fait (merge M4-REST-03F, commits `563ae3d3`, `a291bf8`, `ade4e51d` ; APPROVE, MINOR traités ; UR-229, UR-230) — Amendement 19B : réduction des emojis externes, routes de salon (post de forum compris) et webhook entrant — rest-implementer — PAR-PERM-06
+- [x] M4-REST-03G — Fait (merge M4-REST-03G, commits `eb0a5a8c`, `cef6a74c` ; APPROVE ; UR-230) — `role_ids` dans `INVITE_CREATE` (`InviteCreatePayload`, `CreateOf`, test brut ; omis sans rôle, comme `target_user`) ; `InviteSnapshot.RoleIds` vient de 03F — gateway-implementer — M4-REST-03F
 
 ## M5 — Hosting
 
