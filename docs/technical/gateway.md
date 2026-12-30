@@ -935,7 +935,8 @@ Forme :
    `presences` ;
 7. `stage_instances` : toutes les scènes ouvertes (`GuildProjection.StageInstances`), même d'un salon non vu (SI8) ;
    `guild_scheduled_events` : les événements `SCHEDULED` et `ACTIVE` que le bot voit (`GuildProjection.ScheduledEvents`, SE16),
-   sans `user_count` ; les deux par ID croissant, avec les objets des dispatchs, et quels que soient les intents ;
+   sans `user_count`, même sans l'intent `GUILD_SCHEDULED_EVENTS` (hypothèse : à confirmer, UR-239) ; les deux par ID
+   croissant, avec les objets des dispatchs ;
    `soundboard_sounds` vide (non modélisé).
 
 Seuls les champs documentés (`gateway-events.mdx`, « Guild Create Extra Fields ») sont écrits ; les
@@ -1162,7 +1163,8 @@ Gateway ne fait que traduire, sans relire ni l'état ni une permission. L'auto-m
   `InteractionGuildCache` lit cette forme : `Interaction.Guild.ScheduledEvents` et `StageInstances` suivent.
 - **Début, fin et annulation** d'un événement sont des `_UPDATE`.
 - **Intents** : `GUILD_SCHEDULED_EVENTS` pour les uns, `GUILDS` pour les autres, tous deux dans les intents par défaut de
-  NetCord. Sans `GUILD_SCHEDULED_EVENTS`, une session a encore `guild_scheduled_events` dans `GUILD_CREATE`.
+  NetCord. Sans `GUILD_SCHEDULED_EVENTS`, une session a encore `guild_scheduled_events` dans `GUILD_CREATE` (hypothèse : à
+  confirmer, UR-239).
 - **Vue** : l'état ne met pas en file le fait d'un événement dont le bot ne voit pas le salon (SE4, SE15) ; ceux d'une
   scène passent toujours (SI8). Les deux ne vont donc **pas** par paires : un événement de stage démarré dans un salon non vu
   donne `STAGE_INSTANCE_CREATE` seul. Un événement externe est vu de tous.
@@ -1606,7 +1608,7 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | les mêmes : envoyés sans `MESSAGE_CONTENT`, aucun `MESSAGE_UPDATE` pour un vote (P20), tus dans un salon non vu (P21) | hypothèse : à confirmer | UR-233 |
 | fin d'un sondage : un seul `MESSAGE_UPDATE`, puis le `MESSAGE_CREATE` de type 46, par la route comme à l'échéance (P12, P22) | `MESSAGE_UPDATE` documenté (`poll.mdx`) ; unicité, ordre et échéance : hypothèse, à confirmer | UR-233 |
 | `GUILD_SCHEDULED_EVENT_*`, `STAGE_INSTANCE_*` : objets, champs des inscriptions, intents | documenté (`gateway-events.mdx`, « Guild Scheduled Event Create » et suivants, « Stage Instance Create » et suivants ; `gateway.mdx`, « List of Intents ») | — |
-| événement planifié : sans `user_count` ; tu dans un salon non vu, sans event quand la vue change ; aucun `_UPDATE` pour une inscription ; `_UPDATE` à chaque échéance d'un externe ; terminés absents de `GUILD_CREATE` ; `_DELETE` avant `CHANNEL_DELETE` | hypothèse : à confirmer | UR-239 |
+| événement planifié : sans `user_count` ; tu dans un salon non vu, sans event quand la vue change ; aucun `_UPDATE` pour une inscription ; `_UPDATE` à chaque échéance d'un externe ; terminés absents de `GUILD_CREATE` ; `guild_scheduled_events` écrit dans `GUILD_CREATE` même sans l'intent `GUILD_SCHEDULED_EVENTS` ; `creator` (docs : `creator?`) toujours écrit ; `_DELETE` avant `CHANNEL_DELETE` | hypothèse : à confirmer | UR-239 |
 | scène : event avant celui de son événement, sauf à la suppression du salon ; dite même d'un salon non vu ; aucun message système | hypothèse : à confirmer | UR-240 |
 
 ## À implémenter

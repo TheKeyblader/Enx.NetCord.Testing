@@ -194,10 +194,13 @@ public sealed class StageInstanceDispatchTests
         }
 
         var alone = Live();
-        Assert.Equal(
-            ["STAGE_INSTANCE_DELETE", "GUILD_SCHEDULED_EVENT_DELETE"],
-            Events(await FramesOfAsync(discord, () => guild.DeleteScheduledEvent(alone)))
-        );
+        var deleted = await FramesOfAsync(discord, () => guild.DeleteScheduledEvent(alone));
+        Assert.Equal(["STAGE_INSTANCE_DELETE", "GUILD_SCHEDULED_EVENT_DELETE"], Events(deleted));
+
+        // The event as it was: active, and still naming the stage that closed just before it.
+        var stageId = deleted[0].Data!.Value.GetProperty("id").GetString();
+        Assert.NotNull(stageId);
+        Assert.Equal(stageId, deleted[1].Data!.Value.GetProperty("entity_id").GetString());
 
         // The channel goes with both: its events first.
         Live();

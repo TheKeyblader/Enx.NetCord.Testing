@@ -23,6 +23,7 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
     [Parity("GUILD_SCHEDULED_EVENT_USER_ADD")]
     [Parity("GUILD_SCHEDULED_EVENT_USER_REMOVE")]
     [Parity("STAGE_INSTANCE_CREATE")]
+    [Parity("STAGE_INSTANCE_UPDATE")]
     [Parity("STAGE_INSTANCE_DELETE")]
     public async Task EventsAndStages_EveryDispatch_HasTheDocumentedShape()
     {
@@ -42,6 +43,7 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
         guild.SubscribeToScheduledEvent(id, alice);
         guild.UnsubscribeFromScheduledEvent(id, alice);
         guild.StartScheduledEvent(id);
+        await client.Rest.ModifyStageInstanceAsync(stage.Id, static options => options.Topic = "Answers", cancellationToken: Ct);
         guild.EndScheduledEvent(id);
         guild.DeleteScheduledEvent(id);
         await discord.Gateway.FlushAsync(Ct).WaitAsync(Guard, Ct);
@@ -55,6 +57,7 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
                 "GUILD_SCHEDULED_EVENT_USER_REMOVE",
                 "STAGE_INSTANCE_CREATE",
                 "GUILD_SCHEDULED_EVENT_UPDATE",
+                "STAGE_INSTANCE_UPDATE",
                 "STAGE_INSTANCE_DELETE",
                 "GUILD_SCHEDULED_EVENT_UPDATE",
                 "GUILD_SCHEDULED_EVENT_DELETE",
@@ -76,7 +79,7 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
                 case "GUILD_SCHEDULED_EVENT_USER_ADD" or "GUILD_SCHEDULED_EVENT_USER_REMOVE":
                     Assert.Equal(["guild_scheduled_event_id", "user_id", "guild_id"], ThreadShape.Names(data));
                     break;
-                case "STAGE_INSTANCE_CREATE" or "STAGE_INSTANCE_DELETE":
+                case "STAGE_INSTANCE_CREATE" or "STAGE_INSTANCE_UPDATE" or "STAGE_INSTANCE_DELETE":
                     ThreadShape.Conforms(data, "StageInstanceResponse");
                     break;
                 default:

@@ -743,6 +743,7 @@ public sealed class ChannelVisibilityTests
     [Parity("GUILD_SCHEDULED_EVENT_USER_ADD")]
     [Parity("GUILD_SCHEDULED_EVENT_USER_REMOVE")]
     [Parity("STAGE_INSTANCE_CREATE")]
+    [Parity("STAGE_INSTANCE_UPDATE")]
     [Parity("STAGE_INSTANCE_DELETE")]
     public async Task ScheduledEvent_OfAnUnseenChannel_IsNotToldButItsStageIs()
     {
@@ -759,6 +760,8 @@ public sealed class ChannelVisibilityTests
             guild.SubscribeToScheduledEvent(id, alice);
             guild.UnsubscribeFromScheduledEvent(id, alice);
             guild.StartScheduledEvent(id);
+            // The bot cannot modify the stage of a channel it does not see, and the seed has no gesture for it: another moderator does.
+            discord.State.UpdateStageInstance(StateCaller.Fixture, stage.Id, "Questions", privacyLevel: null).ValueOrThrow();
             guild.EndScheduledEvent(id);
             guild.DeleteScheduledEvent(id);
         }
@@ -772,6 +775,7 @@ public sealed class ChannelVisibilityTests
                 "GUILD_SCHEDULED_EVENT_USER_REMOVE",
                 "STAGE_INSTANCE_CREATE",
                 "GUILD_SCHEDULED_EVENT_UPDATE",
+                "STAGE_INSTANCE_UPDATE",
                 "STAGE_INSTANCE_DELETE",
                 "GUILD_SCHEDULED_EVENT_UPDATE",
                 "GUILD_SCHEDULED_EVENT_DELETE",
@@ -780,7 +784,7 @@ public sealed class ChannelVisibilityTests
         );
 
         stage.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
-        Assert.Equal(["STAGE_INSTANCE_CREATE", "STAGE_INSTANCE_DELETE"], await DispatchesOfAsync(discord, Hold));
+        Assert.Equal(["STAGE_INSTANCE_CREATE", "STAGE_INSTANCE_UPDATE", "STAGE_INSTANCE_DELETE"], await DispatchesOfAsync(discord, Hold));
 
         // Nothing brings the events back with the view, unlike the threads: the next change is the first the bot hears of one.
         var missed = stage.ScheduledEvent("Missed", alice, start);
