@@ -624,6 +624,20 @@ compose la liste depuis `ChannelValidators.GuildChannelTypes` moins 5.
 | F4 | les refus des types 13 et 16 ont le rang de celui du type 14 | extrapolation (`50024` observé après la forme pour 14) | UR-176 |
 | F5 | la liste de dix valeurs d'un type hors liste (phase 1, tuple) ne dépend pas de la guilde : elle cite 5 sans `NEWS` comme avec | observé sans `NEWS` (3ᵉ exécution, 12.g) et avec (4ᵉ exécution ; 17.e a rendu « (0, 5) », `$G1` avait `NEWS`) | UR-004 |
 
+### Suppression d'un salon d'une communauté
+
+`DELETE /channels/{channel_id}`, appelant `Bot`, dans `FakeDiscordState.DeleteChannel` : après la portée (`10003`,
+`50001`) et `MANAGE_CHANNELS` (`50013`), le salon des règles ou des mises à jour d'une guilde `COMMUNITY` répond
+400 `50074` « Cannot delete a channel required for Community guilds » (`DiscordError.ChannelRequiredForCommunity`) ;
+rien n'est écrit ni dispatché. `50086` « Community server channels must be text channels » n'est pas produit : la
+table des codes le cite sans dire quelle requête le rend. Un réglage qui vise un salon vocal reste `INVALID_CHANNEL`
+(« Réglages d'une guilde »), et la conversion texte → annonces d'un salon requis reste acceptée.
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| les deux salons protégés, code et message | documenté (`channel.mdx` « Delete/Close Channel », `opcodes-and-status-codes.mdx`) | — |
+| statut 400 ; rang après l'accès et `50013` | hypothèse | UR à attribuer (M4-REST-10B) |
+
 ## `parent_id`
 
 Trois états sur le fil : clé absente = inchangé ; `null` = sortir de la catégorie ; ID = déplacer.

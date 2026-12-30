@@ -64,6 +64,14 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError InvalidGuild() => new(HttpStatusCode.BadRequest, 50055, "Invalid Guild");
 
+    /// <summary>
+    /// 400 with code 50074: the bot deletes a channel a Community guild requires. The code and message are documented; the status is a
+    /// hypothesis (see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError ChannelRequiredForCommunity() =>
+        new(HttpStatusCode.BadRequest, 50074, "Cannot delete a channel required for Community guilds");
+
     /// <summary>404 with code 10008.</summary>
     /// <returns>The error.</returns>
     public static DiscordError UnknownMessage() => new(HttpStatusCode.NotFound, 10008, "Unknown Message");
@@ -979,6 +987,7 @@ internal sealed class DiscordError
             ),
             StateFailureKind.MessageAlreadyCrossposted => MessageAlreadyCrossposted(),
             StateFailureKind.CannotLeaveOwnedGuild => InvalidGuild(),
+            StateFailureKind.ChannelRequiredForCommunity => ChannelRequiredForCommunity(),
             StateFailureKind.UnknownApplicationCommand => UnknownApplicationCommand(),
             StateFailureKind.MaxApplicationCommands => MaxApplicationCommands(),
             StateFailureKind.InvalidCommandName => InvalidCommandName(),
@@ -1122,6 +1131,7 @@ internal sealed class DiscordError
             (HttpStatusCode.Forbidden, 160002) => CannotReplyWithoutReadingHistory(),
             (HttpStatusCode.Forbidden, 50173) => CannotSendVoiceMessages(),
             (HttpStatusCode.BadRequest, 50055) => InvalidGuild(),
+            (HttpStatusCode.BadRequest, 50074) => ChannelRequiredForCommunity(),
             (HttpStatusCode.NotFound, 10063) => UnknownApplicationCommand(),
             (HttpStatusCode.BadRequest, 30032) => MaxApplicationCommands(),
             (HttpStatusCode.BadRequest, 30034) => MaxDailyApplicationCommandCreates(),

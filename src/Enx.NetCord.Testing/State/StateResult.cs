@@ -358,6 +358,12 @@ internal enum StateFailureKind
     /// <summary>A message with a poll is never modified (ADR 0021, § 3): 400 <c>520003</c> (the status and the scope are hypotheses).</summary>
     CannotEditPollMessage,
 
+    /// <summary>
+    /// The bot deletes the rules channel or the community updates channel of a <c>COMMUNITY</c> guild (ADR 0018): 400 <c>50074</c> (the
+    /// status and the rank are hypotheses).
+    /// </summary>
+    ChannelRequiredForCommunity,
+
     /// <summary>The message has no poll: 400 <c>520006</c> on its end (the status is a hypothesis); its voters answer <c>10008</c>.</summary>
     NotAPollMessage,
 

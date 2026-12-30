@@ -93,7 +93,8 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
     la conversion 0 → 5 par REST, semer la guilde avec `features: [GuildFeatures.News]` ;
   - **fonctionnalités de guilde** (ADR 0018) : ce qu'une fonctionnalité ouvre au bot est un contrôle de
     l'appelant dans l'état (`HasFeature`, lu par `CanCreate`/`CanBecome`), jamais un `switch` dans un handler,
-    et le seed n'y est pas soumis ; une règle nouvelle ajoute sa constante à `GuildFeatures`. Un test dont le
+    et le seed n'y est pas soumis ; une règle nouvelle ajoute sa constante à `GuildFeatures` (ou complète sa doc
+    XML). Un test dont le
     **bot** crée un salon d'annonces ou un stage sème `features: [GuildFeatures.News]` ou
     `[GuildFeatures.Community]` ;
   - tests : `ChannelsTestSupport.HasFieldError(exception, "type")` affirme qu'une branche de l'arbre `errors`

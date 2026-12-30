@@ -1640,8 +1640,9 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
   `Rest/`. Guilde inconnue : `UnknownGuild`. La comparaison se fait **en ensemble** : égal à l'ensemble courant,
   rien n'est écrit (l'ordre stocké reste) ni publié ; sinon la liste est remplacée et **un** `GuildUpdated` publié.
   Aucun salon n'est touché, aucun ID alloué.
-- **Une seule lecture**, `HasFeature(guild, name)` (comparaison ordinale), et deux règles qui la consultent, les
-  seuls endroits où un salon dépend de la guilde : `CanBecome` (« Conversion de type ») et
+- **Une seule lecture**, `HasFeature(guild, name)` (comparaison ordinale), et trois règles qui la consultent, les
+  seuls endroits où un salon dépend de la guilde : `IsRequiredForCommunity` (suppression, ci-dessous),
+  `CanBecome` (« Conversion de type ») et
   `CanCreate(caller, guild, kind)` (`FakeDiscordState.Channels.cs`), vraie pour `Fixture` ; pour `Bot`, fausse pour
   `GuildAnnouncement` sans `NEWS`, `GuildStageVoice` sans `COMMUNITY`, et toujours pour `GuildMedia`.
 - **Refus d'une création** : `CreateGuildChannel` juge `CanCreate` au rang du type, après les refus des types 6, 21
@@ -1649,6 +1650,12 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
   `Choices`** ; types 13 et 16 : `CannotExecuteOnChannelType`. C'est `DiscordError.AnnouncementChannelRequiresNews`
   qui compose la liste, depuis `ChannelValidators.GuildChannelTypes` moins 5 : `State/` ne dépend pas de `Rest/` et
   ne connaît pas cette liste, qui est un fait du fil.
+- **Salons qu'une communauté ne perd pas** (`IsRequiredForCommunity`, `FakeDiscordState.Channels.cs`) : la guilde a
+  `COMMUNITY` et le salon est son `RulesChannelId` ou son `PublicUpdatesChannelId`. `DeleteChannel` le juge pour le
+  seul appelant `Bot`, après l'accès et `MANAGE_CHANNELS` et avant toute écriture
+  (`StateFailureKind.ChannelRequiredForCommunity`). Il suffit que le réglage change ou que la guilde perde la
+  fonctionnalité pour que le salon se supprime. `50086` n'est pas produit : aucune source ne dit quelle requête le
+  rend.
 - **Projections** : `GuildWire` (guilde et preview, donc `GUILD_CREATE` et `GUILD_UPDATE` par
   `GuildDispatches`), `UserWire` (`GET /users/@me/guilds`), `InviteWire` et `InteractionWire` (champ `guild` d'un
   payload d'interaction) rendent la liste du snapshot ; `GuildProjection` la porte pour le cache de NetCord, d'où
