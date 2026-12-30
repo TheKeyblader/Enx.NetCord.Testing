@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
+using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
@@ -111,8 +112,8 @@ public sealed class ShardedGatewayClientTests
         await discord.Gateway.WaitForReadyAsync(sharded, Ct);
         var mark = discord.GatewayServer.Frames.Snapshot().Count;
 
-        // One gesture per domain on each guild: channel, message, reaction, poll vote, role, emoji, sticker, scheduled event, stage, member,
-        // ban, invite, webhook.
+        // One gesture per domain on each guild: channel, message, reaction, poll vote, role, emoji, sticker, scheduled event, stage, auto
+        // moderation, member, ban, invite, webhook.
         foreach (var guild in guilds)
         {
             var channel = guild.TextChannel("general");
@@ -131,6 +132,20 @@ public sealed class ShardedGatewayClientTests
             guild.StartScheduledEvent(scheduled);
             await sharded.Rest.ModifyStageInstanceAsync(stage.Id, options => options.Topic = "Questions", cancellationToken: Ct);
             guild.DeleteScheduledEvent(scheduled);
+            var rule = guild.AutoModerationRule(
+                new(
+                    "rule",
+                    AutoModerationRuleEventType.MessageSend,
+                    AutoModerationRuleTriggerType.Spam,
+                    [new(AutoModerationActionType.BlockMessage)]
+                )
+                {
+                    Enabled = true,
+                }
+            );
+            channel.TriggerAutoModeration(rule, "spam", alice);
+            await sharded.Rest.ModifyAutoModerationRuleAsync(guild.Id, rule, options => options.Name = "Renamed", cancellationToken: Ct);
+            await sharded.Rest.DeleteAutoModerationRuleAsync(guild.Id, rule, cancellationToken: Ct);
             guild.Ban(alice);
             var invite = await sharded.Rest.CreateGuildChannelInviteAsync(channel.Id, cancellationToken: Ct);
             await sharded.Rest.DeleteInviteAsync(invite.Code, cancellationToken: Ct);
@@ -173,6 +188,10 @@ public sealed class ShardedGatewayClientTests
             "STAGE_INSTANCE_UPDATE",
             "STAGE_INSTANCE_DELETE",
             "GUILD_SCHEDULED_EVENT_DELETE",
+            "AUTO_MODERATION_RULE_CREATE",
+            "AUTO_MODERATION_ACTION_EXECUTION",
+            "AUTO_MODERATION_RULE_UPDATE",
+            "AUTO_MODERATION_RULE_DELETE",
             "GUILD_MEMBER_REMOVE",
             "GUILD_BAN_ADD",
             "INVITE_CREATE",

@@ -595,6 +595,58 @@ internal sealed class ScheduledEventUserPayload
     public required string GuildId { get; init; }
 }
 
+/// <summary>The <c>d</c> of <c>AUTO_MODERATION_ACTION_EXECUTION</c> (« Auto Moderation Action Execution Event Fields »).</summary>
+internal sealed class AutoModerationActionExecutionPayload
+{
+    /// <summary>Gets the guild ID.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+
+    /// <summary>Gets the action that ran (the action object of the rule).</summary>
+    [JsonPropertyName("action")]
+    public required AutoModerationActionResponse Action { get; init; }
+
+    /// <summary>Gets the rule ID.</summary>
+    [JsonPropertyName("rule_id")]
+    public required string RuleId { get; init; }
+
+    /// <summary>Gets the trigger type of the rule.</summary>
+    [JsonPropertyName("rule_trigger_type")]
+    public required int RuleTriggerType { get; init; }
+
+    /// <summary>Gets the ID of the user whose content triggered the rule.</summary>
+    [JsonPropertyName("user_id")]
+    public required string UserId { get; init; }
+
+    /// <summary>Gets the ID of the channel of the content; always written, the fake only triggers a rule from a channel.</summary>
+    [JsonPropertyName("channel_id")]
+    public required string ChannelId { get; init; }
+
+    /// <summary>Gets the ID of the message, omitted when the rule blocked it.</summary>
+    [JsonPropertyName("message_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MessageId { get; init; }
+
+    /// <summary>Gets the ID of the alert this action posted, omitted for the other actions.</summary>
+    [JsonPropertyName("alert_system_message_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AlertSystemMessageId { get; init; }
+
+    /// <summary>Gets the content, empty without <c>MESSAGE_CONTENT</c>.</summary>
+    [JsonPropertyName("content")]
+    public required string Content { get; init; }
+
+    /// <summary>Gets the word of the rule that matched, or <see langword="null"/> (written as <c>null</c>).</summary>
+    [JsonPropertyName("matched_keyword")]
+    public required string? MatchedKeyword { get; init; }
+
+    /// <summary>
+    /// Gets the part of the content that matched, or <see langword="null"/> (written as <c>null</c>); empty without <c>MESSAGE_CONTENT</c>.
+    /// </summary>
+    [JsonPropertyName("matched_content")]
+    public required string? MatchedContent { get; init; }
+}
+
 /// <summary>The <c>d</c> of <c>THREAD_DELETE</c> (« Thread Delete »): « a subset of the channel object ».</summary>
 internal sealed class ThreadDeletePayload
 {

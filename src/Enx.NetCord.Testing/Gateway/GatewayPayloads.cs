@@ -99,4 +99,5 @@ internal sealed class ReadyPayload
 [JsonSerializable(typeof(Dispatch.PresencePayload))]
 [JsonSerializable(typeof(Dispatch.ThreadDeletePayload))]
 [JsonSerializable(typeof(Dispatch.ScheduledEventUserPayload))]
+[JsonSerializable(typeof(Dispatch.AutoModerationActionExecutionPayload))]
 internal sealed partial class GatewayJsonContext : JsonSerializerContext;
