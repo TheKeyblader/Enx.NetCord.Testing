@@ -2645,6 +2645,15 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-236 — Sonde : terminer un sondage du bot (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-POLL-01 ; ADR 0015 § 7 et § 9
+- **Concerne** : `tools/Enx.NetCord.Testing.Probe/Rest/SideEffectRoutes.cs` ; UR-233, étapes 2, 3, 7.b et 10
+- **Hypothèse / décision** : la sonde refuse la route `expire`, car la fin d'un sondage publie un message qui mentionne son auteur, et `answers/5`, dont le numéro est lu comme un ID. On garde ces refus : assouplir une garde de sûreté demande ton accord. Ces étapes restent manuelles.
+- **Alternative** : une exception nommée, limitée à un sondage que le bot a créé pendant la run (il ne mentionne alors que lui-même) ; tâche MP-ADR-15I.
+- **Réponse** : _(à remplir)_
+
 ### UR-235 — Messages d'un salon : lecture, attente et assertions (`décision`)
 
 - **Statut** : Ouvert
