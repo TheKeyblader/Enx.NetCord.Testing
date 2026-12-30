@@ -829,11 +829,13 @@ message créé par une interaction, tout pour un message ordinaire. La règle es
 
 ### Permissions d'écriture
 
-Décision : [ADR 0019](../adr/0019-permissions.md), § 2. Deux faits d'`InteractionSnapshot`, fixés à la création et jamais
-recalculés, filtrent ce qu'une interaction écrit, sans erreur ni changement du contenu ou des utilisateurs mentionnés :
+Décision : [ADR 0019](../adr/0019-permissions.md), § 2 et amendement 19B. Deux faits d'`InteractionSnapshot`, fixés à la
+création et jamais recalculés, filtrent ce qu'une interaction écrit, sans erreur ni changement des utilisateurs mentionnés :
 
 - **`AppPermissions`**, l'`app_permissions` **envoyée** (le payload lit la même valeur) : son `MENTION_EVERYONE` juge les
-  mentions, par `MayMentionEveryone(interaction)` (`State/FakeDiscordState.Interactions.cs`) ;
+  mentions et son `USE_EXTERNAL_EMOJIS` l'emoji d'une autre guilde écrit dans le texte, par
+  `InteractionWritePermissions(interaction)` (`State/FakeDiscordState.Interactions.cs`), un `MessageWritePermissions` que
+  reçoit chaque écriture de texte ;
 - **`MaySendTts`**, que calcule `MaySendTtsUnderLock` (même fichier) : le `SEND_TTS_MESSAGES`, dans le salon, de celui dont
   vient l'`app_permissions`, lu **avant** la réduction à `ResponsePermissions`. La valeur envoyée ne peut pas le dire : sans
   utilisateur bot ou en salon privé, elle n'a jamais ce bit.
@@ -841,19 +843,22 @@ recalculés, filtrent ce qu'une interaction écrit, sans erreur ni changement du
 | Permission absente | Effet | Écritures |
 | --- | --- | --- |
 | `MENTION_EVERYONE` | `mention_everyone` faux ; un rôle non `mentionable` absent de `mention_roles`, quel que soit l'`allowed_mentions` | callback 4, callback 7, followup, édition par le jeton (`@original` après un 5, un 6 ou un 7 compris) |
+| `USE_EXTERNAL_EMOJIS` | `<:nom:id>` et `<a:nom:id>` d'une autre guilde gardés `:nom:`, dans `content` ou, pour un message V2, dans ses Text Display ([`state.md`](state.md), « Emojis externes dans le texte d'un message ») | les mêmes, éphémères compris, pour le texte que l'écriture envoie |
 | `SEND_TTS_MESSAGES` | `tts: false` | callback 4, followup (une édition ne change pas `tts`) |
 
 L'interaction **qui écrit** décide, pas celle qui a créé le message : un clic juge le panneau qu'il met à jour, même
 message ordinaire du bot. Une route de salon sur le même message juge le bot ([`state.md`](state.md), « Permissions de
 mention »).
 
-| Lieu et clés | `app_permissions` (« Permissions ») | `@everyone`, rôle non `mentionable` | `tts` |
-| --- | --- | --- | --- |
-| guilde, clé `"0"`, bot membre | celles du bot dans le salon ; toutes pour un administrateur (défaut du seed) | selon le bot | selon le bot |
-| guilde, clé `"0"`, sans utilisateur bot | `@everyone & ResponsePermissions` | selon `@everyone` | selon `@everyone` dans le salon |
-| guilde, clé `"1"` seule, bot membre ou non | invocateur `& ResponsePermissions` | selon l'invocateur | selon l'invocateur dans le salon |
-| DM du bot | `BotDmPermissions` | gardé (pas de rôle en DM) | gardé |
-| group DM, DM entre deux utilisateurs | `PrivateChannelPermissions` | gardé | gardé |
+| Lieu et clés | `app_permissions` (« Permissions ») | `@everyone`, rôle non `mentionable` | emoji d'une autre guilde | `tts` |
+| --- | --- | --- | --- | --- |
+| guilde, clé `"0"`, bot membre | celles du bot dans le salon ; toutes pour un administrateur (défaut du seed) | selon le bot | selon le bot | selon le bot |
+| guilde, clé `"0"`, sans utilisateur bot | `@everyone & ResponsePermissions` | selon `@everyone` | selon `@everyone` | selon `@everyone` dans le salon |
+| guilde, clé `"1"` seule, bot membre ou non | invocateur `& ResponsePermissions` | selon l'invocateur | selon l'invocateur | selon l'invocateur dans le salon |
+| DM du bot | `BotDmPermissions` | gardé (pas de rôle en DM) | gardé | gardé |
+| group DM, DM entre deux utilisateurs | `PrivateChannelPermissions` | gardé | réduit, quelle que soit la guilde de l'emoji | gardé |
+
+Dans un fil, « le salon » est son parent. Un emoji de l'application n'est jamais réduit.
 
 | Règle | Statut |
 | --- | --- |
@@ -864,10 +869,13 @@ mention »).
 | un clic juge un message que l'interaction n'a pas créé | hypothèse (HM4), à confirmer (UR-210, 3.b) |
 | valeurs de la création, valables toute la vie du jeton | hypothèse (HM4), à confirmer (UR-210, 3.c) |
 | salon privé : `@everyone` et `tts` gardés | `MENTION_EVERYONE` documenté dans la valeur envoyée ; `tts` : hypothèse (`permissions.mdx` ne donne `SEND_TTS_MESSAGES` qu'aux salons de guilde, et l'ADR 0019, § 2, exempte les salons privés, comme pour une route de salon), à confirmer (UR-210, 3.d) |
-| clé `"1"` seule : l'invocateur décide des mentions et du `tts` | hypothèse (`application.mdx`, « User Context » : « forced to respect the user's permissions »), à confirmer (UR-210, 3.e) |
+| clé `"1"` seule : l'invocateur décide des mentions, des emojis externes et du `tts` | hypothèse (`application.mdx`, « User Context » : « forced to respect the user's permissions »), à confirmer (UR-210, 3.e) |
+| `USE_EXTERNAL_EMOJIS` compte pour une réponse, un followup et leurs éditions | documenté (`change-log.mdx`, 2022-06-29 et 2023-11-01) ; l'absence du bit dans un group DM et un DM entre utilisateurs aussi (`receiving-and-responding.mdx`) |
+| sans ce bit, l'emoji devient `:nom:` au lieu d'un refus | hypothèse (HE1 à HE6 de [`state.md`](state.md)), à confirmer (UR-230, étape 3) |
 
 Tests : `Interactions/InteractionWritePermissionTests` (route, entrée inline, dispatch, chaque écriture, éphémères,
 permissions changées ou bot retiré après la création, salons privés, guilde sans le bot, installation utilisateur) ;
+`Interactions/ExternalEmojiWriteTests` (les mêmes cas pour l'emoji d'une autre guilde, plus les Text Display et un fil) ;
 `Services/ApplicationCommandHarnessTests` (réponse d'un module).
 
 ### Réécriture `attachment://`

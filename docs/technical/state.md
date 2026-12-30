@@ -2915,9 +2915,8 @@ handler lève).
 
 Décision : [amendement 19B de l'ADR 0019](../adr/0019-permissions.md#amendement-19b--use_external_emojis-dans-le-texte-dun-message)
 (statut « Proposé »). La règle suit celle des mentions (« Permissions de mention », dans « Messages, pins et réactions ») :
-même porteur, mêmes opérations, aucun refus. Livré pour les routes de salon, le premier message d'un post de forum et le
-webhook entrant (PAR-PERM-06A) ; les écritures d'une interaction gardent le texte envoyé (**à implémenter, PAR-PERM-06B**,
-ci-dessous).
+même porteur, mêmes opérations, aucun refus. Elle vaut pour les routes de salon, le premier message d'un post de forum, le
+webhook entrant (PAR-PERM-06A) et les écritures d'une interaction (PAR-PERM-06B).
 
 **Règle** (`ReduceExternalEmojis`, `FakeDiscordState.Messages.cs`, sous le verrou ; motif `EmojiRules.TextPattern()`,
 `[GeneratedRegex]`, `State/Expressions.cs`) :
@@ -2944,17 +2943,12 @@ ci-dessous).
 - **Seed** : `Fixture` est exempté par les routes de salon. `EditMessageContent` (tests de l'état seulement) ne passe pas
   par `ApplyMentions` et ne réduit rien.
 
-**À implémenter (PAR-PERM-06B).** `InteractionWritePermissions(interaction)` (`FakeDiscordState.Interactions.cs`) rend
-aujourd'hui `ExternalEmojis: true` quelle que soit `app_permissions` ; il suffit d'y retirer le
-`with { ExternalEmojis = true }` pour que le callback 4, le callback 7, les followups et les éditions par jeton, qui
-l'appellent tous, lisent le bit `USE_EXTERNAL_EMOJIS`. Rien d'autre à changer dans l'écriture.
-
 | Opération qui écrit | Porteur | Tâche |
 | --- | --- | --- |
 | route de salon : `CreateMessage` (envoi, réponse, contenu propre d'un forward), `EditMessage` | appelant `Bot` : valeur **calculée** du salon, relue à chaque appel ; `Fixture` et salon privé exemptés | 06A |
 | création d'un post de forum : `CreatePost` (premier message, `BuildMessageUnderLock`) | appelant `Bot` : valeur **calculée** du forum (`permissionChannel`) ; `Fixture` exempté | 06A |
 | jeton d'un webhook entrant : `ExecuteWebhook`, `EditWebhookMessage` | `WebhookPermissionsUnderLock(webhook, channel)` : le créateur s'il est un bot (aucune permission s'il n'est plus membre) ; créateur non bot exempté | 06A |
-| interaction : callback 4, callback 7, followup, éditions par son jeton | bit `USE_EXTERNAL_EMOJIS` d'`InteractionSnapshot.AppPermissions`, telle que gardée, salon privé compris | 06B |
+| interaction : callback 4, callback 7, followup, éditions par son jeton | `InteractionWritePermissions(interaction)` (`FakeDiscordState.Interactions.cs`) : bit `USE_EXTERNAL_EMOJIS` d'`InteractionSnapshot.AppPermissions`, telle que gardée, salon privé compris | 06B |
 
 - `app_permissions` ([`interactions.md`](interactions.md), « Permissions d'écriture ») : `BotDmPermissions` et
   `ResponsePermissions` ont le bit, `PrivateChannelPermissions` ne l'a pas. Une réponse d'interaction dans un group DM ou un DM
@@ -2966,10 +2960,9 @@ l'appellent tous, lisent le bit `USE_EXTERNAL_EMOJIS`. Rien d'autre à changer d
   menu, d'un sondage. Écarts connus, à noter dans les lignes de parité.
 
 **Tests.** `Rest/Messages/ExternalEmojiPermissionTests` couvre les routes, le post de forum, le webhook entrant, le seed
-et le DM ; son test `InteractionResponse_WithoutThePermission_IsNotJudgedYet` fige l'état d'avant 06B, qui le remplace.
-**Attendus de 06B**, `Interactions/ExternalEmojiWriteTests` : callback 4, callback 7, followup, édition d'`@original` ; DM
-du bot, group DM ; application sans utilisateur bot (`@everyone`). 06B reprend aussi la phrase de
-[`rest-validation.md`](rest-validation.md), « Permissions des messages ».
+et le DM. `Interactions/ExternalEmojiWriteTests` couvre les écritures d'une interaction : callbacks 4, 5 complété et 7,
+followup, éditions par jeton, éphémères, Text Display, fil, les quatre salons privés, application sans utilisateur bot
+(`@everyone`), installation utilisateur (l'invocateur), permission changée après la création, dispatch.
 
 | | Règle retenue | Statut |
 | --- | --- | --- |
@@ -4518,7 +4511,6 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
-| PAR-PERM-06B | amendement 19B de l'ADR 0019 : sans `USE_EXTERNAL_EMOJIS`, les écritures d'une interaction réduisent aussi l'emoji d'une autre guilde à `:nom:` (« Emojis externes dans le texte d'un message ») |
 
 ## Tests
 

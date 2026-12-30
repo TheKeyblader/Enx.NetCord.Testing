@@ -445,16 +445,13 @@ internal sealed partial class FakeDiscordState
         ((requested ?? 0) & CallbackMessageFlags) | (interaction.ForcesEphemeral ? EphemeralFlag : 0);
 
     /// <summary>
-    /// What the text an interaction writes may hold (ADR 0019, § 2), whoever created the message: <c>MENTION_EVERYONE</c> is read from the
-    /// <c>app_permissions</c> the interaction carries (<c>change-log.mdx</c>, 2022-06-29 and 2023-11-01), as sent, in a private channel and
-    /// for a user installation too. The external emojis are kept whatever they hold: <c>USE_EXTERNAL_EMOJIS</c> is not judged here yet
-    /// (amendment 19B). A filter, never a refusal.
+    /// What the text an interaction writes may hold (ADR 0019, § 2 and amendment 19B), whoever created the message: <c>MENTION_EVERYONE</c>
+    /// and <c>USE_EXTERNAL_EMOJIS</c> are read from the <c>app_permissions</c> the interaction carries (<c>change-log.mdx</c>, 2022-06-29 and
+    /// 2023-11-01), as sent, in a private channel and for a user installation too. Those of a private channel other than the DM with the bot
+    /// never hold <c>USE_EXTERNAL_EMOJIS</c> (<see cref="PrivateChannelPermissions"/>). A filter, never a refusal.
     /// </summary>
     private static MessageWritePermissions InteractionWritePermissions(InteractionSnapshot interaction) =>
-        MessageWritePermissions.From(interaction.AppPermissions) with
-        {
-            ExternalEmojis = true,
-        };
+        MessageWritePermissions.From(interaction.AppPermissions);
 
     /// <summary>
     /// Whether the messages an interaction creates keep their <c>tts</c> (<see cref="InteractionSnapshot.MaySendTts"/>): the
