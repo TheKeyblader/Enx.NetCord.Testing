@@ -974,14 +974,19 @@ await discord.Gateway.FlushAsync(Ct);
 Assert.Equal($"Game night starts: <@{alice}> <@{bob}>", Assert.Single(discord.Messages.In(general.Id).Sent).Content);
 ```
 
-Le fake rend toujours `Creator`, mais il peut être absent sur Discord : ne le déréférencez pas sans test
-(à confirmer, UR-239).
+Le fake rend toujours `Creator`, mais il peut être absent sur Discord : ne le déréférencez pas sans test.
+Discord ne le donne pas pour un événement créé avant le 25 octobre 2021 ; son absence quand le créateur est
+parti reste à confirmer (UR-239).
 
 ### Événement externe et horloge
 
 Un événement externe démarre seul à son heure, puis se termine à sa fin. Un événement vocal ou de stage ne
 démarre jamais seul. Comme pour les sondages, avancer l'horloge ne suffit pas : la requête ou le geste du
 seed **suivant** fait passer le statut, et envoie alors l'event aux clients connectés.
+
+Discord termine aussi, de lui-même, un événement vocal ou de stage en cours dont le salon reste vide quelques
+minutes, et annule un événement non commencé quelques heures après son heure. Le fake ne fait ni l'un ni
+l'autre : jouez ces cas avec `guild.EndScheduledEvent` et `guild.CancelScheduledEvent`.
 
 ```csharp
 var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
@@ -1020,11 +1025,12 @@ Une scène et son événement de stage vont ensemble :
 | fermer la scène | l'événement est terminé |
 
 Sans événement, le bot ouvre une scène avec `CreateStageInstanceAsync`, un membre avec `stage.OpenStage(topic)`.
-Le fake ne ferme jamais une scène de lui-même, même vide : jouez ce cas avec `stage.CloseStage()`.
+Discord ferme une scène restée quelques minutes sans orateur. Le fake ne le fait pas : jouez ce cas avec
+`stage.CloseStage()`.
 
 Ouvrir, modifier ou fermer une scène demande au bot d'en être **modérateur** dans le salon : `MANAGE_CHANNELS`,
-`MUTE_MEMBERS` et `MOVE_MEMBERS` (sinon `50013`). Démarrer l'événement d'un autre demande en plus
-`MANAGE_EVENTS`.
+`MUTE_MEMBERS` et `MOVE_MEMBERS` (sinon `50013`). Démarrer l'événement d'un autre par
+`ModifyGuildScheduledEventAsync` demande en plus `MANAGE_EVENTS`.
 
 ```csharp
 await using var discord = FakeDiscord.Create();
@@ -1060,8 +1066,8 @@ var ended = await client.Rest.GetGuildScheduledEventAsync(guild.Id, talk, cancel
 Assert.Equal(GuildScheduledEventStatus.Completed, ended.Status);
 ```
 
-Les events `STAGE_INSTANCE_*` arrivent avec l'intent `Guilds`. Le fait que fermer la scène termine l'événement,
-et l'ordre des events (la scène d'abord), restent à confirmer sur Discord (UR-240).
+Les events `STAGE_INSTANCE_*` arrivent avec l'intent `Guilds`. Les effets du tableau ci-dessus et l'ordre des
+events (la scène d'abord) restent à confirmer sur Discord (UR-240).
 
 Détail : [`state.md`](../technical/state.md) et [`gateway.md`](../technical/gateway.md)
 (« Événements planifiés, stages et auto-modération »).
@@ -1077,7 +1083,8 @@ un salon texte, vocal ou un fil. Il ne vérifie pas que le texte correspond à l
 
 Le geste rend l'ID du message, ou `null` si la règle le bloque. Les règles et leurs events demandent au bot
 `MANAGE_GUILD` (« Gérer le serveur »). Intents : `AutoModerationConfiguration` pour les règles,
-`AutoModerationExecution` pour les déclenchements ; sans `MessageContent`, leur `content` est vide.
+`AutoModerationExecution` pour les déclenchements ; sans `MessageContent`, leur `content` est vide, sauf si le
+message mentionne le bot (à confirmer, UR-241).
 
 ```csharp
 await using var discord = FakeDiscord.Create();
