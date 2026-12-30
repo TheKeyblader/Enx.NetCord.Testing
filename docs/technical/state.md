@@ -2009,9 +2009,15 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   donnée par le seed, et ne croît qu'à l'adhésion d'un membre par le seed (« Invitations par le seed »).
   `ExpiresAt` = `CreatedAt + MaxAge` s (`InviteEntity.ExpiryOf`, qui plafonne à `DateTimeOffset.MaxValue` pour un
   `CreatedAt` lointain), `null` quand `MaxAge` est 0 ; `IsExpiredAt(now)` est vrai à `now >= ExpiresAt`.
-  `InviteDetails` joint ce que les routes rendent (guilde, salon,
+  `InviteSnapshot.RoleIds` les rend tels que gardés à la création (un rôle supprimé depuis y reste), vide sans rôle :
+  le fait `InviteCreated` les porte. `InviteDetails` joint ce que les routes rendent (guilde, salon,
   inviteur, utilisateur cible, nombre de membres), pris sous un seul verrou ; `MetadataHidden` dit que le lecteur
-  n'a pas droit aux métadonnées.
+  n'a pas droit aux métadonnées, et `Roles` porte les rôles qu'un membre recevrait à cet instant
+  (`GrantableRolesUnderLock`).
+- **`roles` de l'objet invitation** (`invite.mdx`, « Invite Structure » ; `GuildInviteResponse.roles`) : toutes les
+  routes d'invitation l'écrivent (`InviteWire`), absent quand `Roles` est vide, avec les propriétés du rôle partiel que
+  la page liste (`id`, `name`, `position`, `color`, `colors`, `icon`, `unicode_emoji` ; pas `permissions`). Il n'est pas
+  une métadonnée : il reste sans `MANAGE_GUILD` (hypothèse).
 - **Expiration paresseuse** : chaque opération d'invitation commence par `PurgeExpiredInvitesUnderLock(now)`
   (une seule lecture d'horloge par opération) qui oublie les invitations expirées **sans fait**. Les docs n'annoncent
   qu'une invitation supprimée, et le fake, passif (ADR 0009), n'a pas de minuteur : un `INVITE_DELETE` publié ici
@@ -4020,6 +4026,7 @@ REST 41) et la note de [`gateway.md`](gateway.md), « Invitations ».
 | `GUILD_MEMBER_ADD` porte déjà ces rôles, sans `GUILD_MEMBER_UPDATE` | hypothèse | UR-230 |
 | un rôle supprimé depuis est ignoré ; la hiérarchie n'est pas rejugée à l'adhésion | hypothèse | UR-230 |
 | deux invitations aux rôles différents ne sont pas « similaires » | hypothèse | UR-230 |
+| `roles` de l'objet invitation : absent sans rôle, rôles supprimés retirés, rendu aussi sans `MANAGE_GUILD` | champ documenté (`invite.mdx`) ; ces trois points : hypothèses | UR-230 |
 | `uses` d'`INVITE_CREATE` vaut toujours 0, même pour une invitation seedée déjà utilisée | documenté (`gateway-events.mdx`, « Invites ») | — |
 | `CreatedAt` postérieur à l'horloge accepté | décision | — |
 | l'adhésion ne garde pas l'invitation : `source_invite_code` reste `null` | décision (source d'adhésion non modélisée) | — |

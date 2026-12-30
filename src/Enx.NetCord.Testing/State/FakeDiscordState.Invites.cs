@@ -499,6 +499,9 @@ internal sealed partial class FakeDiscordState
             invite.TargetUserId is { } targetId && _users.TryGetValue(targetId, out var target) ? target.ToSnapshot() : null,
             guild.MemberUserIds.Count,
             PresenceCountUnderLock(guild)
-        );
+        )
+        {
+            Roles = [.. GrantableRolesUnderLock(guild, invite.RoleIds).Select(id => _roles[id].ToSnapshot())],
+        };
     }
 }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Enx.NetCord.Testing.Rest.Routes.Roles;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
@@ -61,6 +62,24 @@ internal static class InviteWire
             ApproximateMemberCount = withCounts ? details.MemberCount : null,
 
             ApproximatePresenceCount = withCounts ? details.PresenceCount : null,
+
+            // Not metadata: who reads the invite without MANAGE_GUILD sees them too (hypothesis).
+            Roles = details.Roles.IsEmpty ? null : [.. details.Roles.Select(ToRole)],
+        };
+    }
+
+    private static InviteGuildRoleResponse ToRole(RoleSnapshot role)
+    {
+        var full = RoleWire.ToRole(role);
+        return new InviteGuildRoleResponse
+        {
+            Id = full.Id,
+            Name = full.Name,
+            Position = full.Position,
+            Color = full.Color,
+            Colors = full.Colors,
+            Icon = full.Icon,
+            UnicodeEmoji = full.UnicodeEmoji,
         };
     }
 }

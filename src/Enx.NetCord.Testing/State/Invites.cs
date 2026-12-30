@@ -79,7 +79,10 @@ internal sealed class InviteEntity(
             TargetUserId,
             TargetApplicationId,
             Ordinal
-        );
+        )
+        {
+            RoleIds = RoleIds,
+        };
 }
 
 /// <summary>A detached invite.</summary>
@@ -112,7 +115,14 @@ internal sealed record InviteSnapshot(
     ulong? TargetUserId,
     ulong? TargetApplicationId,
     long Ordinal
-);
+)
+{
+    /// <summary>
+    /// Gets the roles given to who joins through the invite, as they were kept at its creation (a role deleted since stays listed); empty
+    /// without one.
+    /// </summary>
+    internal ImmutableArray<ulong> RoleIds { get; init; } = [];
+}
 
 /// <summary>An invite with what the invite routes render of it: its guild, its channel, its inviter, its target user and the guild's counts, taken under one lock.</summary>
 /// <param name="Invite">The invite.</param>
@@ -134,6 +144,9 @@ internal sealed record InviteDetails(
 {
     /// <summary>Gets whether the reader may not see the invite metadata (<c>GET /guilds/{guild_id}/invites</c> without <c>MANAGE_GUILD</c>).</summary>
     internal bool MetadataHidden { get; init; }
+
+    /// <summary>Gets the roles a member would get by joining through the invite now, as they are now.</summary>
+    internal ImmutableArray<RoleSnapshot> Roles { get; init; } = [];
 }
 
 /// <summary>

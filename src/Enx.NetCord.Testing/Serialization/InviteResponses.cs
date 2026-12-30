@@ -85,6 +85,46 @@ internal sealed class GuildInviteResponse
     [JsonPropertyName("approximate_presence_count")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ApproximatePresenceCount { get; init; }
+
+    /// <summary>Gets the roles given to who accepts the invite, absent when it gives none.</summary>
+    [JsonPropertyName("roles")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<InviteGuildRoleResponse>? Roles { get; init; }
+}
+
+/// <summary>
+/// The Discord <c>InviteGuildRoleResponse</c>: the partial role of an invite, with the properties <c>invite.mdx</c> lists. The spec's optional
+/// <c>permissions</c> is not one of them.
+/// </summary>
+internal sealed class InviteGuildRoleResponse
+{
+    /// <summary>Gets the role ID, a snowflake string.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>Gets the name.</summary>
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    /// <summary>Gets the position.</summary>
+    [JsonPropertyName("position")]
+    public required int Position { get; init; }
+
+    /// <summary>Gets the integer color; <c>0</c> for none.</summary>
+    [JsonPropertyName("color")]
+    public required int Color { get; init; }
+
+    /// <summary>Gets the color set.</summary>
+    [JsonPropertyName("colors")]
+    public required GuildRoleColorsResponse Colors { get; init; }
+
+    /// <summary>Gets the icon hash, written as <c>null</c> for none.</summary>
+    [JsonPropertyName("icon")]
+    public string? Icon { get; init; }
+
+    /// <summary>Gets the Unicode emoji of the role, written as <c>null</c> for none.</summary>
+    [JsonPropertyName("unicode_emoji")]
+    public string? UnicodeEmoji { get; init; }
 }
 
 /// <summary>The Discord <c>InviteGuildResponse</c>: the partial guild of an invite. Every property is required by the spec; the nullable ones are written as <c>null</c>.</summary>

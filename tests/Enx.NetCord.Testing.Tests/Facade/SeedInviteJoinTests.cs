@@ -113,6 +113,28 @@ public sealed class SeedInviteJoinTests
         var bob = guild.Member("bob", options: new() { InviteCode = invite.Code });
 
         Assert.Equal([kept], (await rest.GetGuildUserAsync(guild.Id, bob, cancellationToken: Ct)).RoleIds);
+        // The invite no longer shows the deleted role; what the state kept at its creation is not rewritten.
+        Assert.Equal(
+            [kept],
+            Assert.Single(await rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct)).Roles!.Select(role => role.Id)
+        );
+        Assert.Equal([gone, kept], discord.State.FindInvite(invite.Code)!.RoleIds.AsEnumerable());
+    }
+
+    [Fact]
+    [Parity("GET /channels/{channel_id}/invites")]
+    public async Task Invite_WithoutRoles_HasNone()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var code = general.Invite(discord.ApplicationId);
+        using var rest = discord.CreateRestClient();
+
+        var listed = Assert.Single(await rest.GetGuildChannelInvitesAsync(general.Id, cancellationToken: Ct));
+
+        Assert.Null(listed.Roles);
+        Assert.Empty(discord.State.FindInvite(code)!.RoleIds);
     }
 
     [Fact]
