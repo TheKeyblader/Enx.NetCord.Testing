@@ -89,6 +89,7 @@ phase 2 n'a qu'une feuille.
 | `TryReadArray` | un tableau ; absent et `null` = rien | `BASE_TYPE_BAD_TYPE` « Value must be of type array. » |
 | `TryReadObject` | un objet ; absent et `null` = rien | `MODEL_TYPE_CONVERT` au champ |
 | `ReadSnowflakeArray` | tableau de Snowflakes, taille et unicité | `BASE_TYPE_BAD_LENGTH`, `BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE` « Array values must be unique. » |
+| `ReadFileTypes` | le `file_types` d'un téléversement (19) et d'une option `ATTACHMENT` (11) : absent et `null` = vide ; 10 au plus (au-delà, les éléments ne sont pas lus), chacun 1 à 16, `image`, `video`, `audio` (en minuscules) ou `.extension` (`FileTypeFilter.IsDeclarable`, la table des groupes de la soumission) ; uniques sans tenir compte de la casse, jugé quand chaque élément est valide ; les valeurs sont gardées telles qu'envoyées | à `file_types` : `BASE_TYPE_BAD_TYPE`, `BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE` ; à `file_types.I` : `BASE_TYPE_BAD_TYPE`, `BASE_TYPE_BAD_LENGTH`, `FILE_TYPE_INVALID` « Value must be one of ('image', 'video', 'audio') or a dot-prefixed extension. » |
 | `AddRequired` | — | `BASE_TYPE_REQUIRED` « This field is required » |
 | `TryReadDateTime` | date-heure ISO 8601 | `DATE_TIME_TYPE_PARSE` « Could not parse {valeur}. Should be ISO8601. » (observé : UR-017, `before` des pins ; UR-019, `communication_disabled_until`) |
 | `AddChoices` | — | `BASE_TYPE_CHOICES` « Value must be one of (…). » |
@@ -392,7 +393,7 @@ Un champ inconnu est ignoré (dont le `ComponentType` des menus d'entités de Ne
 | menus (3, 5 à 8) | les règles d'un message (`placeholder`, `min_values` 0 à 25, `max_values` 1 à 25 et leurs défauts, options du type 3, `channel_types`, `default_values` et leurs éléments) ; `disabled` vrai interdit | `SELECT_COMPONENT_DISABLED_NOT_ALLOWED` « A component in a modal cannot be disabled » ; sinon les codes des messages |
 | menus, 19, 22 | `min_values` ≥ 1 si `required` est absent, `null` ou vrai (un `required` illisible n'a que son erreur) | `NUMBER_TYPE_MIN` « int value should be greater than or equal to 1. » à `min_values` |
 | téléversement (19) | `min_values` 0 à 10, `max_values` 1 à 10, `required` booléen | `NUMBER_TYPE_MIN`/`MAX` ; `BOOLEAN_TYPE_CONVERT` |
-| `file_types` (19) | ≤ 10 (au-delà, les éléments ne sont pas lus) ; chacun 1 à 16, `image`, `video`, `audio` ou `.extension` ; uniques sans tenir compte de la casse (jugé quand chaque élément est valide) | `BASE_TYPE_MAX_LENGTH` ; `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_BAD_LENGTH` ; `FILE_TYPE_INVALID` « Value must be one of ('image', 'video', 'audio') or a dot-prefixed extension. » ; `BASE_TYPE_ARRAY_UNIQUE` à `file_types` |
+| `file_types` (19) | `FormValidation.ReadFileTypes`, partagé avec l'option `ATTACHMENT` d'une commande (« Lecteurs communs ») | celles du lecteur |
 | groupe de boutons radio (21) | `options` requis, 2 à 10 ; `required` booléen | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` |
 | groupe de cases (22) | `options` requis, 1 à 10 ; `min_values` 0 à 10, `max_values` 1 à 10 ; `required` booléen | idem |
 | option (21, 22) | `label` et `value` requis, 1 à 100 ; `description` ≤ 100 ; `default` booléen ; `value` unique ; pas d'`emoji` | les codes des options d'un menu de chaînes |
@@ -1075,9 +1076,11 @@ bornes de la spec sont jugées (`name` 1 à 32, `description` 100 au plus). `nul
 | `min_value`, `max_value`, `value` d'un choix numérique | entier 53 bits pour INTEGER (`NUMBER_TYPE_COERCE` « … is not int. », `NUMBER_TYPE_MAX` « int value should be between -9007199254740991 and 9007199254740991. »), nombre fini pour NUMBER (« … is not float. ») ; `min_value` > `max_value` : `max_value` `NUMBER_TYPE_MIN` |
 | `min_length` 0 à 6000, `max_length` 1 à 6000 | `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; `min_length` > `max_length` : `max_length` `NUMBER_TYPE_MIN` |
 | `channel_types` | `BASE_TYPE_CHOICES` (types de la spec et 16 : `FormValidation.CommandChannelTypes`, **sans** 6 ni 21 de l'énumération observée du `type` d'un salon, hypothèse non alignée), `BASE_TYPE_ARRAY_UNIQUE` |
-| `file_types` | 10 au plus (`BASE_TYPE_MAX_LENGTH`) |
+| `file_types` (option `ATTACHMENT`) | `FormValidation.ReadFileTypes`, la règle d'un téléversement d'un modal (« Lecteurs communs »), à `options.N.file_types[.I]`, sous-commande et groupe compris (`options.N.options.M.…`) |
 
-Une option ne garde que les champs de son type ; les autres sont lus puis écartés.
+Une option ne garde que les champs de son type ; les champs propres à un autre type ne sont pas lus. Les codes du `file_types` d'une commande et la casse des noms de groupe sont des hypothèses (UR-234). La
+documentation dit les extensions « normalized to lowercase » (`reference.mdx`, « File Type Filtering ») ; le fake rend
+les valeurs telles qu'envoyées.
 
 **Localisations** (`ReadLocalizations`) : un objet (`MODEL_TYPE_CONVERT` sinon) dont chaque clé est l'une des
 locales de `reference.mdx` (`BASE_TYPE_CHOICES` à `name_localizations.<clé>` sinon, la liste **sans guillemets**,
@@ -1875,10 +1878,11 @@ l'opération. Opérations : [`state.md`](state.md), « Permissions des routes de
 | HM8 | (UR-213) toute requête sur le message d'autrui qui n'édite pas son contenu demande `MANAGE_MESSAGES`, corps sans `flags` compris |
 | HM9 | (UR-213) modifier son propre message ne demande pas `SEND_MESSAGES` ; les permissions d'un contenu ajouté sont celles d'un envoi (les règles implicites de `permissions.mdx` les retirent quand `SEND_MESSAGES` manque). Ces règles retirent aussi `MENTION_EVERYONE` (« Denying `SEND_MESSAGES` implicitly denies `MENTION_EVERYONE`… »), mais le filtre des mentions lit la valeur **calculée** (ADR 0019, § 2) : sans `SEND_MESSAGES`, une édition garde `@everyone` |
 
-`50007` n'est produit par aucune route de messages : les docs ne donnent que le code, et le seed n'a pas de geste pour
-un destinataire qui refuse les DM. **À implémenter (M1-06K)**, amendement 04S de l'ADR 0004 : `POST …/messages` du bot dans
-le DM d'un utilisateur qui refuse ses messages ⇒ 403 `50007`, après la forme du corps ; place dans l'opération et tableau
-d'hypothèses : [`state.md`](state.md), « DM refusés par un utilisateur ».
+`POST …/messages` du bot dans le DM d'un utilisateur qui refuse ses messages (`Seed.SetAcceptsDirectMessages`,
+amendement 04S de l'ADR 0004) ⇒ 403 `50007`, réponse et forward compris : après la forme du corps (`50035`, `50006`), avant le
+nonce imposé et la référence. L'ouverture du DM et les autres routes ne sont pas refusées. Lieu, statut et rang du refus :
+hypothèses (UR-230) ; opération et tableau : [`state.md`](state.md), « DM refusés par un utilisateur ». `50278` n'est pas
+produit.
 
 `USE_EXTERNAL_EMOJIS` n'est jugé que pour une réaction. **À implémenter (PAR-PERM-06A, 06B)**, amendement 19B de l'ADR
 0019 : sans cette permission, l'emoji d'une autre guilde écrit dans `content` ou un Text Display est réduit à `:nom:`, sans

@@ -102,6 +102,28 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
+    /// Sets whether a user accepts direct messages from the bot (<c>Seed.SetAcceptsDirectMessages</c>, ADR 0004 amendment 04S); only the
+    /// seed calls it. It commits no fact, whether the value changes or not, and reads neither the clock nor the ID generator;
+    /// <see cref="CreateMessage"/> judges the value of the moment.
+    /// </summary>
+    /// <param name="userId">The user.</param>
+    /// <param name="accepts">Whether the bot can send direct messages to the user.</param>
+    /// <returns>Success, or <see cref="StateFailureKind.UnknownUser"/>.</returns>
+    internal StateResult<bool> SetAcceptsDirectMessages(ulong userId, bool accepts)
+    {
+        lock (_gate)
+        {
+            if (!_users.TryGetValue(userId, out var user))
+            {
+                return new StateFailure(StateFailureKind.UnknownUser, userId);
+            }
+
+            user.RefusesBotDirectMessages = !accepts;
+            return true;
+        }
+    }
+
+    /// <summary>
     /// Applies a partial profile update to a user. A change is committed (and <see cref="UserUpdated"/> published) only
     /// when at least one value actually differs, so a repeated or empty update is observable as such.
     /// </summary>

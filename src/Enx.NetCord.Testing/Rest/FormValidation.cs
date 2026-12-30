@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
+using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Rest;
 
@@ -22,6 +23,9 @@ internal static class FormValidation
 {
     /// <summary>The Discord message of a root that is not a JSON object.</summary>
     internal const string OnlyDictionariesMessage = "Only dictionaries may be used in a ModelType";
+
+    private const int MaxFileTypes = 10;
+    private const int MaxFileTypeLength = 16;
 
     /// <summary>
     /// The enumeration of the <c>ChannelTypes</c> schema Discord checks (UR-004): the thirteen types of the docs (<c>channel.mdx</c>, "Channel Types") plus
@@ -780,6 +784,66 @@ internal static class FormValidation
 
         array = element;
         return true;
+    }
+
+    /// <summary>
+    /// Reads the optional <c>file_types</c> of a file upload component or of an <c>ATTACHMENT</c> command option (<c>reference.mdx</c>,
+    /// "File Type Filtering"): at most 10 strings of 1 to 16 characters, each a group name or a dot-prefixed extension, each once whatever its
+    /// case. A repeated value is judged only when every item is valid. The codes are hypotheses; the values are not changed.
+    /// </summary>
+    /// <param name="root">The object that declares <c>file_types</c>; the errors are written under that name.</param>
+    /// <param name="errors">The collector, scoped to <paramref name="root"/>.</param>
+    /// <returns>The valid values, in order: empty when absent, <c>null</c>, not an array or too long.</returns>
+    public static IReadOnlyList<string> ReadFileTypes(JsonElement root, FormErrors errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        if (
+            !TryReadArray(root, "file_types", errors, out var array)
+            || !CheckMaxCount(array.GetArrayLength(), "file_types", MaxFileTypes, errors)
+        )
+        {
+            return [];
+        }
+
+        var values = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var valid = true;
+        var unique = true;
+        var index = 0;
+        foreach (var item in array.EnumerateArray())
+        {
+            var path = $"file_types.{index.ToString(CultureInfo.InvariantCulture)}";
+            index++;
+            if (item.ValueKind != JsonValueKind.String)
+            {
+                AddBadType(errors, path, "string");
+                valid = false;
+                continue;
+            }
+
+            var fileType = item.GetString()!;
+            if (!CheckLength(fileType, path, 1, MaxFileTypeLength, errors))
+            {
+                valid = false;
+            }
+            else if (!FileTypeFilter.IsDeclarable(fileType))
+            {
+                errors.Add(path, "FILE_TYPE_INVALID", "Value must be one of ('image', 'video', 'audio') or a dot-prefixed extension.");
+                valid = false;
+            }
+            else
+            {
+                unique &= seen.Add(fileType);
+                values.Add(fileType);
+            }
+        }
+
+        if (valid && !unique)
+        {
+            errors.Add("file_types", "BASE_TYPE_ARRAY_UNIQUE", "Array values must be unique.");
+        }
+
+        return values;
     }
 
     /// <summary>

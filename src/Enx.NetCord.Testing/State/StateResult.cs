@@ -197,6 +197,12 @@ internal enum StateFailureKind
     /// </summary>
     CannotMessageUser,
 
+    /// <summary>
+    /// The bot sends a message in its DM with a user who does not accept its direct messages (ADR 0004, amendment 04S): 403 <c>50007</c>
+    /// (the place and the status of the refusal are hypotheses).
+    /// </summary>
+    CannotSendMessagesToUser,
+
     /// <summary>Ten group DMs already exist (ADR 0014, § 2, invariant 4): only reachable by the seed, so with no catalog error yet (<c>30011</c>).</summary>
     MaxGroupDms,
 

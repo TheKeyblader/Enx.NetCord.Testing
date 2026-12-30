@@ -174,6 +174,25 @@ public sealed class DiscordSeed
     public void SetPresence(ulong userId, UserStatusType status, SeededPresenceOptions? options = null) =>
         SeedGuard.SetPresence(_fake, userId, status, options);
 
+    /// <summary>Sets whether a user accepts direct messages from the bot; every user does until this is called.</summary>
+    /// <remarks>
+    /// <para>
+    /// The DM channel still opens and stays readable: only the messages the bot sends in it are refused, with 403 and code 50007, and nothing is
+    /// written. The bot still edits and deletes its earlier messages there, reacts, pins and types. Answers to an interaction the user started
+    /// there are not refused, and neither are a group DM or a guild channel. The refusal follows the value of the moment: accepting again
+    /// opens the same channel to the bot. Messages seeded in the channel are not judged.
+    /// </para>
+    /// <para>
+    /// The setting belongs to the user, a member of a guild or not. No Gateway event, no REST request recorded.
+    /// </para>
+    /// </remarks>
+    /// <param name="userId">The ID of a user of this fake, other than the bot.</param>
+    /// <param name="accepts">Whether the bot can send direct messages to the user.</param>
+    /// <exception cref="ArgumentException">The user is the bot.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The user does not exist in this fake.</exception>
+    public void SetAcceptsDirectMessages(ulong userId, bool accepts) => SeedGuard.SetAcceptsDirectMessages(_fake, userId, accepts);
+
     /// <summary>Opens the DM channel between the bot and a user, or finds the one already open; returns its handle.</summary>
     /// <remarks>
     /// It goes through the state operation of <c>POST /users/@me/channels</c>, so a user never has two DM channels with the bot: a second
