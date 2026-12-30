@@ -360,6 +360,8 @@ Implémentation :
 - [x] DOC-EVENT-01 — Fait (merge DOC-EVENT-01, commits `b48f025f`, `3118964`, `67aef1d`, `07ad646`, `9274ddb` ; APPROVE, MINOR traités ; UR-239 à UR-241) — Recettes : événements planifiés, scènes, auto-modération — docs-writer, test-engineer — M4-REST-07E
 - [x] DOC-ARCH-05 — Fait (merge DOC-ARCH-05, commits `1b07f4c8`, `2de934d3` ; APPROVE) — `architecture.md` : lots 07C, 07D, 07E, 08A livrés ; `interactions.md` (« `stage_instances`… vides ») — architect — M4-REST-07E, M4-REST-08A
 - [x] M4-REST-08C — Fait (merge M4-REST-08C, commits `0f0539e9`, `16482885`, `6f495f22` ; APPROVE ; UR-242, UR-245) — ADR 0023 : `GUILD_AUDIT_LOG_ENTRY_CREATE` — gateway-implementer — M4-REST-08A, M4-REST-07E
+- [x] M4-REST-08B — Fait (merge M4-REST-08B, commits `e2b538ca`, `9d9c48cd`, `453ea9c3`, `7eac5513`, `4766d5ed` ; APPROVE en seconde revue ; UR-242, UR-244) — ADR 0023 : membres, messages, fusion des entrées ; `SetMember*`, `DeleteMessage`, `Pin` — rest-implementer — M4-REST-08A
+- [x] M4-REST-08G — Fait (merge M4-REST-08B, commit `5bbcfbbe` ; APPROVE) — `PermissionNote` : `GUILD_AUDIT_LOG_ENTRY_CREATE` (`VIEW_AUDIT_LOG`, et un geste du seed n'écrit une entrée que s'il nomme son auteur), test, `assertions.md` ; `state.md` : « aucune traduction avant 08C » ; `AuditLogEntryResponse` en `sealed` et `rest-validation.md` : le dispatch recopie l'entrée, il n'en hérite pas — rest-implementer — M4-REST-08C
 
 ## M5 — Hosting
 
