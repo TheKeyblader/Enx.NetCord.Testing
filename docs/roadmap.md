@@ -43,8 +43,9 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-REST-02C — Webhooks de type 2 : `POST /channels/{channel_id}/followers` (publie `WebhooksUpdated` pour le salon cible, `channel.mdx`), `source_guild`/`source_channel` — rest-implementer — M4-REST-02
 - [ ] M4-ADR-04R — (facultatif) Seed public d'un webhook, créé par un tiers par exemple : amendement ADR 0004 puis implémentation — architect, puis rest-implementer — M4-REST-02
 - [ ] M4-REST-03B — Invitations, compléments : routes `GET`/`PUT /invites/{code}/target-users` (CSV, multipart) et `…/job-status`, stockage des utilisateurs ciblés, corps multipart à la création, `target_application` rendu, `guild_scheduled_event` (après M4-REST-07) — rest-implementer — M4-REST-03
-- [~] (rest-implementer) M4-REST-03D — Amendement 04H : `channel.Invite`, `InviteCode`, épuisement, `DeleteInvite` — rest-implementer — M4-ADR-04H
-- [ ] M4-REST-03E — Amendement 04H : `INVITE_CREATE.uses` toujours 0 dans la traduction, avec son test ; joindre `gateway.md`, « Sondages » : retirer « Écart connu : la note « salon non vu »… » (livré par M4-REST-06D) — gateway-implementer — M4-REST-03D
+- [ ] DOC-INVITE-01 — Guides : créer une invitation, y faire entrer un membre, l'épuiser (`03-gateway.md`, « Invitations », et recette) — docs-writer — M4-REST-03E
+- [~] (rest-implementer ; en relecture) M4-REST-03D — Amendement 04H : `channel.Invite`, `InviteCode`, épuisement, `DeleteInvite` — rest-implementer — M4-ADR-04H
+- [ ] M4-REST-03E — Amendement 04H : `INVITE_CREATE.uses` toujours 0 dans la traduction, avec son test ; joindre `gateway.md`, « Sondages » : retirer « Écart connu : la note « salon non vu »… » (livré par M4-REST-06D) ; `parity/gateway.md` : `INVITE_CREATE` émis par `channel.Invite`, `INVITE_DELETE` par `guild.DeleteInvite` et à l'épuisement, avant `GUILD_MEMBER_ADD` (UR-230), retirer « Manque : épuisement… » ; `technical/gateway.md`, « Invitations » — gateway-implementer — M4-REST-03D
 - [ ] PAR-PERM-06A — Amendement 19B : réduction des emojis externes, routes de salon (post de forum compris) et webhook entrant — rest-implementer — PAR-PERM-06
 - [ ] PAR-PERM-06B — Amendement 19B : callbacks, followups, éditions par jeton — interactions-implementer — PAR-PERM-06A
 - [ ] PAR-ERR-08 — (facultatif) Ligne `50278` d'`errors.md`, absente — parity-auditor — M1-SEED-DM-01
@@ -56,8 +57,8 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] MP-POLL-02 — Sonde d'UR-233 : étape 12 (emoji animé de la guilde donné par son seul `id` : message lu, `poll_result` de la fin naturelle ou d'un sondage clos à la main) — discord-prober — MP-POLL-01
 - [ ] MP-RUN-22 — Lancer hors d'OpenCode : `run UR-104` ; `run UR-233` (14 gestes, *Community*, intent *Message Content*), puis, facultatif, `run UR-233 --steps 0.connect,3,4` (~1 h 02) ; `run UR-230` (8 gestes ; noter d'abord les rôles et le pseudo de `$Second`, qui quitte `$G1`) ; bot à un seul rôle, sans *Administrator* ; prérequis dans `plan` et [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-POLL-01
 - [ ] PAR-POLL-01 — (attend UR-233, étape 12) Emoji personnalisé d'une réponse de sondage donné par son seul `id` : compléter `name` et `animated` dans le sondage et dans `poll_result` ; par l'architect d'abord si l'ADR 0017 § 7 change — rest-implementer — MP-RUN-22
-- [~] (parity-auditor, branche de M4-T-06 ; en relecture) PAR-ERR-POLL — `errors.md` : `520001`, `520003`, `520006` ; ➖ justifiés de `520000`, `520002`, `520004` — parity-auditor — M4-ADR-21
-- [~] (test-engineer ; en relecture) M4-T-06 — Conformité de l'objet sondage et du message de type 46 — test-engineer — M4-REST-06A
+- [~] (parity-auditor, branche de M4-T-06 ; CHANGES_REQUESTED, 1 MAJOR, corrections en cours) PAR-ERR-POLL — `errors.md` : `520001`, `520003`, `520006` ; ➖ justifiés de `520000`, `520002`, `520004` — parity-auditor — M4-ADR-21
+- [~] (test-engineer ; corrections en cours) M4-T-06 — Conformité de l'objet sondage et du message de type 46 — test-engineer — M4-REST-06A
 - [ ] M4-REST-07 — Scheduled events, stage instances, auto-moderation rules — rest-implementer — M1-REST-06
 - [ ] M4-REST-08 — Audit log (entrées générées par les mutations, `X-Audit-Log-Reason`) — rest-implementer — M1-REST-06
 - [ ] M4-REST-09 — Entitlements/SKUs de test, soundboard, voice regions (`/gateway`, `/gateway/bot` livrées par M3-06) — rest-implementer — M1-03
