@@ -775,7 +775,6 @@ public sealed class RecipesGuideTests
         guild.Ban(alice, "spam"); // banned, but nothing in the audit log
         guild.Ban(bob, "raid", moderator);
 
-        // Not in the guide: without it, nothing shows that the first gesture banned anyone.
         Assert.Equal("spam", (await rest.GetGuildBanAsync(guild.Id, alice, cancellationToken: Ct)).Reason);
         var entry = await rest.GetGuildAuditLogAsync(guild.Id).SingleAsync(Ct);
         Assert.Equal(moderator, entry.UserId);
