@@ -1349,7 +1349,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, masque refusé, salons créés tous nettoyés, Ogg engendré), `InvitePrivacyTests` (listes réduites aux salons de la run, codes masqués à la Gateway, invitations créées sur des salons de la run seulement), `PathMaskTests` (masques par chemin à la Gateway, effet destructeur d'UR-088 8, gestes d'UR-216 qui ne finissent que sur l'état demandé), `ProbeHttpHandlerTests` (les mêmes masques au journal REST), `PermissionContentRunTests` (UR-088, UR-209, UR-210, UR-212 à UR-214 et UR-216 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; gestes passés avec une garde qui ne lit aucun changement ; rôle qui refuse `CONNECT` repris avant la suppression de son salon ; UR-214 : preuves manquantes et gestes passés qui retiennent le jugement, rôles repris avant toute suppression), `WindowSinceTests` (`ExpectDispatchesSince`) |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02ADispatchWindowTests` (fenêtres d'UR-016 2.b et d'UR-023 3.b, 5.a et 5.c), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
 | Fils | `ThreadRunTests` (UR-204 à UR-208, UR-215, UR-223, UR-225, UR-226, UR-228 et UR-231 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; nombre de salons créés et tous nettoyés ; gestes passés ; étapes lourdes envoyées sur demande seulement, avec les attentes d'UR-225 ; second `THREAD_LIST_SYNC` en `mismatch` ; timeout non posé qui retient sa levée ; accès d'UR-228 pris par des rôles seulement, tous repris ; followup d'UR-231 après le refus de `MANAGE_THREADS` ; aucune écriture qui nomme un autre membre ; refus d'overwrite qui retient la suite d'UR-206 ; témoins et préconditions qui retiennent ce qu'ils prouvent ; dispatchs en retard d'une seconde virtuelle pris par la fenêtre de leur étape), `AtMostOnceWindowTests`, `GatewayThirdPartyTests` (`members` de `THREAD_LIST_SYNC`), `PreconditionTests`, `InstructionTests` (consignes du catalogue) |
-| Sondages, DM refusés, invitations, emoji d'une autre guilde | `PollRunTests` (UR-104 et UR-233 joués en entier contre `PlanReplica` ; aucune requête ne finit un sondage ; fin naturelle sur demande seulement ; conversion en components V2 en dernière modification ; un cas par geste passé, avec l'ensemble exact des étapes retenues ; message de `$Operator` sans sondage ; réponse qui n'est plus en attente), `DirectMessageInviteEmojiRunTests` (UR-230 en entier, sans `Guilds:G5`, départs et retours passés, rôles à vérifier jamais rayés, `--steps` qui relève le membre et le rôle du bot, les deux rôles de la seconde invitation dont un supprimé avant l'arrivée, invitation au rôle lue sans authentification, même code rendu pour la paire, rôle géré accepté, bot administrateur, messages du DM supprimés, `EmojiText` et ID d'emoji littéral refusé) |
+| Sondages, DM refusés, invitations, emoji d'une autre guilde | `PollRunTests` (UR-104 et UR-233 joués en entier contre `PlanReplica` ; aucune requête ne finit un sondage ; fin naturelle sur demande seulement ; conversion en components V2 en dernière modification ; un cas par geste passé, avec l'ensemble exact des étapes retenues ; message de `$Operator` sans sondage ; réponse qui n'est plus en attente), `DirectMessageInviteEmojiRunTests` (UR-230 en entier, sans `Guilds:G5`, départs et retours passés, rôles à vérifier jamais rayés, `--steps` qui relève le membre et le rôle du bot, les deux rôles de la seconde invitation dont un supprimé avant l'arrivée, invitation au rôle lue sans authentification, même code rendu pour la paire, rôle géré accepté, permission rendue après tout ce qui suppose le refus et non démontrée, bot administrateur, messages du DM supprimés, `EmojiText` et ID d'emoji littéral refusé) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
@@ -1472,7 +1472,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-216 | aucun `NotAutomated` ; hors geste passé ou expiré (8 gestes) ; 3.d si 3.c2 ne lit pas `VIEW_AUDIT_LOG` ; 4.d si 4.c ne lit pas `MANAGE_GUILD` ; 2.g sans 2.f, 2.h sans la position lue en 2.f, 2.j sans 2.i, 2.k sans 2.i, 4.e sans 4.c, 2.n, 2.o, 2.p, 2.r, 2.on et 2.back sans 2.m ; tout ce qui suit 0.b si elle n'est pas `match` | aucun connu, jamais observé : les attendus sont le fake (HI1 à HI4) |
 | UR-104 | aucun | aucun connu, jamais observé. 6 (`{"emoji":{}}`) attend le refus `BASE_TYPE_REQUIRED` ; « an empty emoji object counts as an emoji » est l'hypothèse écrite dans le point |
 | UR-233 | 2, 7.b, 10.e (`NotAutomated`) ; 3 et 4 sans `--steps` ; hors geste passé ou expiré (14 gestes) ; 6.n et 6.s sans Community ; 12, 12.r, 12.w, 3.b0, 3.b, 3.v et 3.f sans *Create Expressions* | aucun connu, jamais observé : les attendus sont ceux de l'ADR 0021 (P1 à P23). Une relance de 3 et 4 : `--steps 0.connect,3,4` |
-| UR-230 | 0.n si `$Second` n'a pas de pseudo, 0.r*n* au-delà de ses rôles (captures impossibles) ; hors geste passé ou expiré (8 gestes) ; sans `Guilds:G5`, les étapes de 3 qui écrivent l'emoji de `$G5` (3.q et 3.s restent) ; 2.gb (`NotAutomated`) ; 2.gf et 3.0b si le bot porte un autre rôle que le sien | aucun connu, jamais observé : attendus des amendements 04S et 04H de l'ADR 0004 et 19B de l'ADR 0019 (rôles d'invitation compris ; 2.gf : 403 `50013`, contre « écarté sans erreur » dans le texte du point). 1.close passé retient 1.d à 1.m (`Confirm`) ; confirmé sans avoir fermé les DM, 1.e le montre (accepté) et 1.d à 1.m sont à écarter ; 3.d et ce qui en dépend si le bot est administrateur ou porte un autre rôle |
+| UR-230 | 0.n si `$Second` n'a pas de pseudo, 0.r*n* au-delà de ses rôles (captures impossibles) ; hors geste passé ou expiré (8 gestes) ; sans `Guilds:G5`, les étapes de 3 qui écrivent l'emoji de `$G5` (3.q et 3.s restent) ; 2.gb, 3.z et 3.z2 (`NotAutomated`) ; 2.gf et 3.0b si le bot porte un autre rôle que le sien | aucun connu, jamais observé : attendus des amendements 04S et 04H de l'ADR 0004 et 19B de l'ADR 0019 (rôles d'invitation compris ; 2.gf : 403 `50013`, le premier des deux cas du point pour le rôle géré). 1.close passé retient 1.d à 1.m (`Confirm`) ; confirmé sans avoir fermé les DM, 1.e le montre (accepté) et 1.d à 1.m sont à écarter ; 3.d et ce qui en dépend si le bot est administrateur ou porte un autre rôle |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
 des 2026-12-06 et 2026-12-27) ; ce qu'il faisait avant est l'alternative
@@ -2337,7 +2337,7 @@ accepte un DM du bot.
 
 ### DM refusés, invitations, emoji d'une autre guilde (MP-UR230)
 
-`Ur230DirectMessagesInvitesEmojis` : 90 requêtes, environ 56 s, 8 gestes, 1 `IDENTIFY`
+`Ur230DirectMessagesInvitesEmojis` : 94 requêtes, environ 58 s, 8 gestes, 1 `IDENTIFY`
 (`GUILDS`, `GUILD_INVITES`, `GUILD_MEMBERS`). La run crée deux salons et deux rôles sans permission
 (`probe-ur230-kept-…`, `probe-ur230-gone-…`), tous supprimés à la fin.
 
@@ -2363,10 +2363,11 @@ accepte un DM du bot.
 - Deux invitations identiques sauf leurs rôles (2.gc, 2.gd) sont créées sur un second salon, sans
   `unique` : 2.ge y attend deux entrées, quel que soit le sort des gestes. Leurs codes se comparent
   aussi par alias au journal.
-- 2.gf attend 403 `50013`, comme le fake et UR-216 2.b : le rôle géré d'un bot qui n'en a qu'un
-  (0.o) est son plus haut, et la hiérarchie est jugée avant qu'un rôle géré soit écarté. Le « écarté
-  sans erreur » du point (alternative) suppose un bot qui a un rôle plus haut.
-- `--steps 2.f` sans 2.ed laisse les deux rôles (« the deleted role is listed ») : prendre 2 en entier.
+- Des deux cas du point pour le rôle géré du bot, seul le premier est joué : 2.gf attend 403
+  `50013`, le rôle géré d'un bot qui n'en a qu'un (0.o) étant son plus haut (comme UR-216 2.b).
+  « Écarté sans erreur » suppose un bot qui a un rôle plus haut.
+- 2.ed non `match` ⇒ écarter ce que 2.f, 2.fm et 2.ga disent des rôles. Pas de `Precondition` : elle
+  retiendrait aussi 2.h. De même, `--steps 2.f` sans 2.ed laisse les deux rôles : prendre 2 en entier.
 - `$Second` perd ses rôles en partant. 0.m les relève avec le pseudo (précondition de 1.leave et 2.f,
   donc ajoutée par `--steps`), 0.n et 0.r1 à 0.r3 inscrivent le rétablissement du pseudo et de trois
   rôles (un rôle géré ressort en geste manuel). « À défaire à la main » liste le retour dans `$G1`
@@ -2384,6 +2385,12 @@ accepte un DM du bot.
   `<:probe_ext:{id}>` ; témoins : le même avant le refus de `USE_EXTERNAL_EMOJIS` au bot par
   overwrite de membre, un emoji d'application et `<:ghost:1>`. Pas de bouton par le webhook : un
   composant interactif demande un webhook d'une application.
+- Permission changée entre la commande et la réponse, sans geste de plus : après 3.s, 3.u retire le
+  refus, 3.v montre par un message que l'emoji est de nouveau gardé, puis 3.x (followup) et 3.y
+  (`@original`) réécrivent avec le jeton de 3.k. Réduit : `app_permissions` de la commande décide ;
+  gardé (alternative) : la permission du moment. L'autre sens demande une autre commande. Le callback 7
+  (3.z) demande un clic ; le group DM, l'installation utilisateur et l'application sans bot (3.z2)
+  demandent chacun leur commande et des prérequis que la run n'a pas : `NotAutomated`.
 
 ### Effets qui restent après un run (MP-02A)
 

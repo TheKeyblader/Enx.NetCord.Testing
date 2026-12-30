@@ -107,6 +107,7 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
     {
         scenario.Costs(
             Cost.Quota("global application-command creates", 1, "200 per day"),
+            Cost.Quota("guild role creations", 2, "about 250 role creations per 48 h and guild, refusals included"),
             Cost.Note(
                 "before the run: the bot of $G1 has ONE role, WITHOUT Administrator, which is above the roles of $Second and has View Channels, Manage Channels, Create Invite, Manage Server, Manage Roles, Manage Nicknames, Manage Webhooks, Send Messages, Embed Links and Use External Emojis; the Server Members intent of the portal is on; $G1 is the only guild $Second shares with the bot, $Second accepts direct messages from it and does not own $G1; $Operator manages $G1; Guilds:G5 (optional) is another guild of the bot that has a custom emoji; 2.f gives $Second a role of the run, without any permission, deleted at the end"
             )
@@ -131,12 +132,16 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             "2: the roles are carried by the unlimited invite that $Second uses the second time; the two invites that differ by their roles are made on a second channel"
         );
         scenario.Deviation(
-            "2: the managed role of the bot is its highest one, so the hierarchy refuses it first (2.gf expects 403, as the fake does): the point's 'left out without an error' needs a bot with a higher role"
+            "2: of the two cases of the point for the managed role of the bot, only the first is played: it is the highest role of the bot (2.gf expects 403); 'left out without an error' needs a bot with a higher role"
         );
+        scenario.Deviation("2: if 2.ed is not a match, discard what 2.f, 2.fm and 2.ga say of the roles");
         scenario.Deviation(
             "3: the emoji of the text is written probe_ext, not the name of the emoji of $G5, so that the reduced text says which name Discord keeps"
         );
         scenario.Deviation("3: no button by the webhook (an interactive component needs a webhook owned by an application)");
+        scenario.Deviation(
+            "3: the permission changes between the command and the response one way only (denied at 3.k, given back before 3.x and 3.y); the other way needs another command"
+        );
     }
 
     // The nickname and the roles of $Second are read first, to give them back once it joined again.
@@ -567,7 +572,8 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             .Json($$"""{"max_uses":0,"max_age":1800,"role_ids":[{{run.Kept}}]}""")
             .CaptureIfMatched("channel.id", out var first, "pairFirst")
             .Expect(Expect.Status(200).WithBody("channel.id", Json.Is(run.PairRoom)))
-            .Observe("code", "code");
+            .Observe("code", "code")
+            .Observe("roles", "roles");
         scenario
             .Step("2.gd", "the same invite without the role")
             .Rest(HttpMethod.Post, $"/channels/{run.PairRoom}/invites")
@@ -866,6 +872,46 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
                 .Or("reduced", Expect.Status(200).WithBody("content", Json.Is("probe :ghost:"))),
             [denied, limited]
         );
+
+        // The permission changes between the command and the response: given back once everything under the denial is sent.
+        scenario
+            .Step("3.u", "give the bot Use External Emojis back in the channel, with the token of 3.k still alive")
+            .Rest(HttpMethod.Delete, $"/channels/{room}/permissions/{scenario.Bot}")
+            .Needs(ready)
+            .Expect(Expect.Status(204));
+        // Without this witness, a reduced followup would say nothing: the permission might not be back.
+        scenario
+            .Step("3.v", "control: the emoji is kept again in a message of the bot")
+            .Rest(HttpMethod.Post, $"/channels/{room}/messages")
+            .Needs(ready)
+            .Json($$"""{"content": "probe {{external}}"}""")
+            .CaptureIfMatched("id", out var back, "back")
+            .Expect(
+                Expect.Status(200).WithBody("content", kept).Or("still reduced", Expect.Status(200).WithBody("content", Json.Is(Reduced)))
+            )
+            .Observe("content", "content");
+        var asAtTheCommand = Expect
+            .Status(200)
+            .WithBody("content", Json.Is(Reduced))
+            .Or("the permission of the moment decides", Expect.Status(200).WithBody("content", kept));
+        ProbeJson Text() => $$"""{"content": "probe {{external}}"}""";
+        Follow(scenario, "3.x", "a followup once it is back", app, token, Text(), asAtTheCommand, [click, back, .. ready]);
+        scenario
+            .Step("3.y", "PATCH @original once it is back")
+            .Rest(HttpMethod.Patch, $"/webhooks/{app}/{token}/messages/@original", ProbeAuth.None)
+            .Needs([click, back, .. ready])
+            .Json(Text())
+            .Expect(asAtTheCommand)
+            .Observe("content", "content")
+            .Observe("error", "message");
+        scenario
+            .Step("3.z", "answer a component with callback 7")
+            .NotAutomated("callback 7 answers a component or a modal only: it needs a click, one gesture more");
+        scenario
+            .Step("3.z2", "the same responses in a group DM, by an application installed by the user only, and by one without its bot")
+            .NotAutomated(
+                "each needs its own command of a user, and a group DM, a user installation or a guild without the bot that the run does not ask for"
+            );
     }
 
     private static Ref Plain(ScenarioBuilder scenario, string number, string title, Ref channel, string body)

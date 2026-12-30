@@ -95,7 +95,30 @@ public sealed class DirectMessageInviteEmojiRunTests
         Assert.DoesNotContain("2.ge", run.Sent);
     }
 
-    // The point expects the managed role left out; the fake refuses it, the bot having no higher one.
+    // A reduced followup says something only once the permission is shown to be back.
+    [Fact]
+    public async Task Run_Ur230_ThePermissionIsNotShownBack_NothingIsReadAsDecidedAtTheCommand()
+    {
+        var run = await ThreadRun.PlayAsync("UR-230", configuration: WithOtherGuild(), arrange: replica =>
+            replica.Rewrites["3.v"] = answer => answer["content"] = "probe :probe_ext:"
+        );
+
+        Assert.Contains("3.u", run.Sent);
+        Assert.All("3.x,3.y".Split(','), step => Assert.DoesNotContain(step, run.Sent));
+    }
+
+    // Both writes of the token come after every step that needs the denial.
+    [Fact]
+    public async Task Run_Ur230_ThePermissionIsGivenBack_AfterEveryStepUnderTheDenial_WithoutAnyGesture()
+    {
+        var run = await ThreadRun.PlayAsync("UR-230", configuration: WithOtherGuild());
+
+        var sent = run.Done.ToList();
+        Assert.All("3.a,3.p,3.q,3.s".Split(','), step => Assert.True(sent.IndexOf(step) < sent.IndexOf("3.u")));
+        Assert.Equal("3.k", run.Asked[^1]);
+    }
+
+    // The point gives two cases for the managed role; the run plays the one of a bot that has no higher role: refused.
     [Fact]
     public async Task Run_Ur230_TheManagedRoleIsAccepted_IsTheNamedAlternative()
     {
