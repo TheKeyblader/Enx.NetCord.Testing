@@ -19,6 +19,8 @@ public sealed class GatewayFrameAssertionMessageTests
     private const string UnseenChannelNote = "The bot may not see the channel";
     private const string BanNote = "BAN_MEMBERS or VIEW_AUDIT_LOG";
     private const string InviteNote = "MANAGE_CHANNELS in the channel of the invite";
+    private const string ScheduledEventNote = "The bot may not see the scheduled event";
+    private const string AutoModerationNote = "this event needs MANAGE_GUILD in the guild";
     private const string UnseenThreadNote =
         "The bot may not see the thread: it needs to see its parent channel and, for a private thread, to be in it or have MANAGE_THREADS.";
 
@@ -243,6 +245,16 @@ public sealed class GatewayFrameAssertionMessageTests
     [InlineData("THREAD_DELETE", UnseenThreadNote)]
     [InlineData("THREAD_MEMBER_UPDATE", UnseenThreadNote)]
     [InlineData("THREAD_MEMBERS_UPDATE", UnseenThreadNote)]
+    [InlineData("GUILD_SCHEDULED_EVENT_CREATE", ScheduledEventNote)]
+    [InlineData("GUILD_SCHEDULED_EVENT_UPDATE", ScheduledEventNote)]
+    [InlineData("GUILD_SCHEDULED_EVENT_DELETE", ScheduledEventNote)]
+    [InlineData("GUILD_SCHEDULED_EVENT_USER_ADD", ScheduledEventNote)]
+    [InlineData("GUILD_SCHEDULED_EVENT_USER_REMOVE", ScheduledEventNote)]
+    [InlineData("AUTO_MODERATION_RULE_CREATE", AutoModerationNote)]
+    [InlineData("AUTO_MODERATION_RULE_UPDATE", AutoModerationNote)]
+    [InlineData("AUTO_MODERATION_RULE_DELETE", AutoModerationNote)]
+    [InlineData("AUTO_MODERATION_ACTION_EXECUTION", AutoModerationNote)]
+    [InlineData("STAGE_INSTANCE_CREATE", null)]
     [InlineData("THREAD_LIST_SYNC", null)]
     [InlineData("GUILD_MEMBER_ADD", null)]
     public async Task Message_MissingDispatch_NamesThePermissionCauseOfItsEventOnly(string eventName, string? expected)
@@ -260,7 +272,7 @@ public sealed class GatewayFrameAssertionMessageTests
             }
         )
         {
-            foreach (var note in new[] { UnseenChannelNote, BanNote, InviteNote, UnseenThreadNote })
+            foreach (var note in new[] { UnseenChannelNote, BanNote, InviteNote, UnseenThreadNote, ScheduledEventNote, AutoModerationNote })
             {
                 Assert.Equal(note == expected, message.Contains(note, StringComparison.Ordinal));
             }

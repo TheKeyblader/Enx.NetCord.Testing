@@ -2815,7 +2815,7 @@ NetCord), `Rest/Polls/PollVotersRouteTests`, `PollExpireRouteTests` et `PollExpi
 Décision : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md) (proposée). Les **événements planifiés**
 sont livrés (M4-REST-07A), les **stage instances** (M4-REST-07B) et les **règles d'auto-modération** (M4-REST-07C) aussi.
 Routes, corps, refus et hypothèses SE1 à SE17, SI1 à SI10, AM1 à AM12 : [`rest-validation.md`](rest-validation.md),
-section de même nom ; dispatchs (07D, 07E) : [`gateway.md`](gateway.md), section de même nom.
+section de même nom ; dispatchs : [`gateway.md`](gateway.md), section de même nom.
 
 ### Événements : modèle
 
@@ -2916,13 +2916,13 @@ Au rang 8, `UpdateScheduledEvent` seul : le début d'un événement de stage don
   entraîne l'autre.
 - **Faits** : `ScheduledEventCreated`, `ScheduledEventUpdated`, `ScheduledEventDeleted` (`Number`, `GuildId`,
   l'instantané) ; `ScheduledEventUserAdded`, `ScheduledEventUserRemoved` (`Number`, `GuildId`, `EventId`, `UserId`,
-  `ChannelId` de l'événement). Aucun contexte Gateway à joindre. La Gateway ne les traduit pas encore (07D) : ils ne
-  donnent aucun dispatch.
+  `ChannelId` de l'événement). Aucun contexte Gateway à joindre. La Gateway les traduit en
+  `GUILD_SCHEDULED_EVENT_…` (`ScheduledEventDispatches`).
 - **Silence** : `IsWithheldFromBotUnderLock` tait les cinq faits d'un événement dont `ChannelId` est non nul et le salon
   non vu, jugé à la publication. Rien n'est rattrapé quand la vue change : pas de suivi `BotViewCommit` à ouvrir, les
   opérations d'événement ne changent la vue d'aucun salon.
 - **Projection** : `GuildProjection.ScheduledEvents`, ce que `ListScheduledEvents` rend au bot
-  (`ListedScheduledEventsUnderLock`). Le payload `GUILD_CREATE` ne l'écrit pas encore (07D).
+  (`ListedScheduledEventsUnderLock`). Le payload `GUILD_CREATE` l'écrit (`guild_scheduled_events`).
 
 ### Événements : la passe
 
@@ -2990,9 +2990,9 @@ internal StateResult<StageInstanceSnapshot> DeleteStageInstance(StateCaller call
   système de stage (types 27, 28, 29, 31) sont hors périmètre (ADR 0022, § 10 ; SI10).
 - **Faits** : `StageInstanceCreated`, `StageInstanceUpdated` (toute modification acceptée, même sans changement),
   `StageInstanceDeleted` (`Number`, `GuildId`, l'instantané). **Jamais tus** par la vue du salon (SI8), alors que les
-  faits de l'événement lié le sont. La Gateway ne les traduit pas encore (07D) : ils ne donnent aucun dispatch.
+  faits de l'événement lié le sont. La Gateway les traduit en `STAGE_INSTANCE_…` (`StageInstanceDispatches`).
 - **Projection** : `GuildProjection.StageInstances`, toutes les scènes de la guilde par ID (`StageInstancesOfUnderLock`).
-  Le payload `GUILD_CREATE` ne l'écrit pas encore (07D).
+  Le payload `GUILD_CREATE` l'écrit (`stage_instances`).
 
 ### Auto-modération
 
@@ -3022,7 +3022,7 @@ règle ne garde que les clés de son type de déclencheur (`AutoModerationRules.
   `AutoModerationActionExecuted` (`Number`, `GuildId`, `Action`, `RuleId`, `RuleTriggerType`, `UserId`, `ChannelId`,
   `MessageId?`, `AlertSystemMessageId?`, `Content`, `MatchedKeyword?`, `MatchedContent?`). Les quatre sont **réservés** :
   `IsWithheldFromBotUnderLock` les tait quand le bot n'a pas `MANAGE_GUILD` dans la guilde au moment du fait (« Events
-  réservés »). Rien dans `GuildProjection`. La Gateway ne les traduit pas encore (07E) : ils ne donnent aucun dispatch.
+  réservés »). Rien dans `GuildProjection`. La Gateway les traduit en `AUTO_MODERATION_…` (`AutoModerationDispatches`).
 
 **Déclenchement** (seed seulement) :
 
@@ -3125,8 +3125,9 @@ de 100, sujet vide ou de plus de 120 (points de code, comme les routes), `end` q
   et `StageInstancesConformanceTests`.
 - Tests de l'auto-modération : `State/AutoModerationStateTests` (actions et ordre des faits, refus, générateur en échec,
   limites, silence sans `MANAGE_GUILD`), `Facade/SeedAutoModerationTests`,
-  `Rest/AutoModeration/AutoModerationRuleRouteTests` et `AutoModerationConformanceTests`. Attendus des lots 07D et 07E :
-  un fichier Gateway par famille.
+  `Rest/AutoModeration/AutoModerationRuleRouteTests` et `AutoModerationConformanceTests`.
+- Tests des dispatchs : `Gateway/ScheduledEventDispatchTests`, `Gateway/StageInstanceDispatchTests` et
+  `Gateway/AutoModerationDispatchTests`.
 
 ## Emojis et stickers
 

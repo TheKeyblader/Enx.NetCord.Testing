@@ -249,8 +249,8 @@ internal static class GatewayFrameAssertionMessage
         );
     }
 
-    // The events FakeDiscordState withholds from a bot for lack of a permission or of the view (ADR 0019, § 7; ADR 0020, § 8); null for the
-    // others and for a client's frames. THREAD_LIST_SYNC is not one: it is published on a gain of access, never withheld.
+    // The events FakeDiscordState withholds from a bot for lack of a permission or of the view (ADR 0019, § 7; ADR 0020, § 8; ADR 0022);
+    // null for the others and for a client's frames. THREAD_LIST_SYNC is not one: it is published on a gain of access, never withheld.
     private static string? PermissionNote(string? eventName) =>
         eventName switch
         {
@@ -274,6 +274,16 @@ internal static class GatewayFrameAssertionMessage
                 "The bot may lack a permission: this event needs BAN_MEMBERS or VIEW_AUDIT_LOG in the guild.",
             "INVITE_CREATE" or "INVITE_DELETE" =>
                 "The bot may lack a permission: this event needs MANAGE_CHANNELS in the channel of the invite.",
+            "GUILD_SCHEDULED_EVENT_CREATE"
+            or "GUILD_SCHEDULED_EVENT_UPDATE"
+            or "GUILD_SCHEDULED_EVENT_DELETE"
+            or "GUILD_SCHEDULED_EVENT_USER_ADD"
+            or "GUILD_SCHEDULED_EVENT_USER_REMOVE" =>
+                "The bot may not see the scheduled event: an event in a channel it cannot view, and its subscriptions, are not sent to it.",
+            "AUTO_MODERATION_RULE_CREATE"
+            or "AUTO_MODERATION_RULE_UPDATE"
+            or "AUTO_MODERATION_RULE_DELETE"
+            or "AUTO_MODERATION_ACTION_EXECUTION" => "The bot may lack a permission: this event needs MANAGE_GUILD in the guild.",
             _ => null,
         };
 }
