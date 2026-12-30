@@ -59,12 +59,12 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-T-07 — Conformité des événements planifiés, scènes et règles d'auto-modération — test-engineer — M4-REST-07E
 - [ ] DOC-EVENT-01 — Recettes : événements planifiés, scènes, auto-modération — docs-writer, test-engineer — M4-REST-07E
 - [ ] MP-EVENT-01 — Sonde des hypothèses SE, SI et AM jouables par le bot (UR-239 à UR-241) — discord-prober — M4-REST-07C
-- [ ] DOC-ARCH-04 — `architecture.md` : M4-REST-10B livré (`50074`) ; à joindre aux prochains lots livrés (ADR 0022) — architect — M4-REST-10B
+- [ ] DOC-ARCH-04 — `architecture.md` : M4-REST-10B livré (`50074`), à retirer de « restent à implémenter » (« State ») ; à joindre aux prochains lots livrés (ADR 0022) — architect — M4-REST-10B
 - [ ] M4-REST-08 — Audit log (entrées générées par les mutations, `X-Audit-Log-Reason`) — rest-implementer — M1-REST-06
 - [ ] M4-REST-09 — Entitlements/SKUs de test, soundboard, voice regions (`/gateway`, `/gateway/bot` livrées par M3-06) — rest-implementer — M1-03
 - [ ] M4-REST-10C — `ROLE_ICONS`, `ENHANCED_ROLE_COLORS`, stickers Lottie avec `VERIFIED`/`PARTNERED` (ADR 0018 § 6) — rest-implementer — M4-REST-10, MP-UR176
 - [ ] M4-REST-10D — `features` appliqué par `PATCH /guilds/{guild_id}` (les quatre modifiables), preview d'une guilde `DISCOVERABLE` par un non-membre — rest-implementer — M4-REST-10, MP-UR176
-- [~] (docs-writer) DOC-COMMUNITY-01 — Guide 07 : le bot ne peut pas supprimer le salon des règles ni celui des mises à jour d'une communauté (`50074`) ; rôles donnés par une invitation (M4-REST-03F, 03G) — docs-writer, test-engineer — M4-REST-10B, M4-REST-03G
+- [~] (docs-writer ; extraits en test par test-engineer) DOC-COMMUNITY-01 — Guide 07 : le bot ne peut pas supprimer le salon des règles ni celui des mises à jour d'une communauté (`50074`) ; rôles donnés par une invitation (M4-REST-03F, 03G) — docs-writer, test-engineer — M4-REST-10B, M4-REST-03G
 - [~] (discord-prober) MP-ALIGN-07B — Passer en ancienne réponse l'attendu « current fake » d'UR-019 étape 9 — discord-prober — PAR-REST-07B
 - [ ] PAR-ERR-APP — Commandes et emojis d'une application étrangère : `403 50001` d'un côté, `10002`/`20012` de l'autre ; aligner après observation d'UR-048 1.a — rest-implementer — MP-RUN (UR-048)
 - [ ] M4-ADR-10-ACC — Passer l'ADR 0018 à « Acceptée » (seul le statut change) après la réponse à UR-172 à UR-175 — architect — réponse de l'utilisateur
