@@ -1083,7 +1083,8 @@ livrée. Il ne tourne pas en même temps que M4-REST-07D ou 07E, qui écrivent l
   currently do not fire a Gateway event »).
 - **Ordre**, fixé par l'état : après les dispatchs du geste (`GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`, `MESSAGE_DELETE`…)
   et avant les `CHANNEL_UPDATE` que le suivi de la vue ajoute en fin de commit ; un `PATCH` de membre qui écrit
-  plusieurs entrées les envoie dans l'ordre 24, une 25 par rôle, 26 ou 27 (AL9, AL14, AL20).
+  plusieurs entrées les envoie dans l'ordre 24, 25 (une seule, quel que soit le nombre de rôles), 26 ou 27 (AL9, AL14,
+  AL20).
 - **NetCord** : `GatewayClient.GuildAuditLogEntryCreate` rend un `AuditLogEntry` (`GuildId` lu de `guild_id`) ;
   `Changes` est un dictionnaire par `key`, donc une clé n'y figure qu'une fois ; `ActionType` d'une action 16 ou 33
   est une valeur sans nom de `AuditLogEvent`.

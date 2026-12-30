@@ -4776,9 +4776,10 @@ qu'elle alloue pour elle-même, avec l'instant qu'elle a déjà lu :
 `changes` est donné à la préparation quand l'opération le connaît avant d'écrire (membres, overwrites, compteurs). Pour
 une comparaison de snapshots (08D à 08F), la préparation garde le snapshot d'avant et l'enregistrement reçoit celui
 d'après (`RecordAuditUnderLock(draft, after)`) : la comparaison est une fonction pure, qui ne lève pas. Une opération
-qui écrit plusieurs entrées prépare tous ses brouillons avant d'écrire : un `PATCH` de membre, une pour 24, une par
-rôle donné ou retiré (AL20), une pour 26 ou 27 ; `BulkBanGuildUsers`, une par banni, donc la liste des bannis est
-établie avant la première écriture (à défaut, une par candidat : l'ID d'un échec reste inutilisé).
+qui écrit plusieurs entrées prépare tous ses brouillons avant d'écrire : un `PATCH` de membre, **trois au plus**, un
+pour 24, un seul pour 25 quel que soit le nombre de rôles (AL20), un pour 26 ou 27 ; `BulkBanGuildUsers`, un par
+banni, donc la liste des bannis est établie avant la première écriture (à défaut, un par candidat : l'ID d'un échec
+reste inutilisé).
 
 **Enregistrement**, après les écritures et après les `Publish` propres à l'opération, brouillon par brouillon :
 
@@ -4793,7 +4794,9 @@ préparation le prend, et vaut sans origine (08F, AL18). L'enregistrement ne ref
 
 **Coût pour les tests** : toute entrée créée consomme un Snowflake du générateur, qu'un client soit connecté ou non, et
 qu'elle vienne d'une requête du bot ou d'un geste à modérateur. Les ID alloués ensuite dans le même test sont décalés :
-chaque lot ajuste les tests qui comparent un ID alloué à une valeur attendue, comme ceux qui comptent les frames. Les
+chaque lot ajuste les tests qui comparent un ID alloué à une valeur attendue, comme ceux qui comptent les frames. En
+08D à 08F, une modification **sans effet** décale aussi : son `changes` n'est connu qu'après l'écriture, donc elle
+réserve un ID à la préparation, puis l'abandonne (un `PATCH` d'un rôle avec son nom actuel consomme un Snowflake). Les
 XML docs qui disent « no ID is allocated » deviennent fausses dès qu'un modérateur est nommé, et le lot les corrige
 (« no ID is allocated unless a moderator is named: the audit log entry takes one ») : `SetMemberRoles`,
 `SetMemberNickname` et `SetMemberTimeout` en 08B, `DeleteInvite` en 08E ; 08A le dit dans celles de `Ban` et de
@@ -4828,8 +4831,8 @@ sous le verrou pour `Bot` (`RoutePermissions.ViewAuditLog`), puis :
 | 08A | `RemoveGuildMember` | 20, le membre | — | auteur = cible ; `LeaveGuild` n'appelle rien |
 | 08A | `BanGuildUser`, `BulkBanGuildUsers` | 22, l'utilisateur ; une entrée par banni, dans l'ordre de la requête (AL11) | — | déjà banni (`BanUpdated`) ; ni 20 pour le membre retiré, ni 72 ou 73 pour la purge |
 | 08A | `UnbanGuildUser` | 23, l'utilisateur | — | — |
-| 08B | `UpdateGuildMember` | dans cet ordre (AL9) : une 24 ; une 25 **par rôle**, les rôles donnés puis les rôles retirés, chacun par ID croissant (AL20) ; une 26 ou une 27 | 24 : `nick`, `communication_disabled_until`, `mute`, `deaf`, les seules clés qui changent (clés supposées, AL13) ; 25 : **un seul** changement, `$add` ou `$remove`, `new_value` = `[{id, name}]` d'un rôle (documenté) ; 26 : cible `null`, `channel_id` d'arrivée, `count` 1 ; 27 : cible `null`, `count` 1 | champ envoyé sans changement |
-| 08B | `ChangeMemberRole` | 25, le membre | `$add` ou `$remove`, un rôle | rôle déjà porté, ou absent |
+| 08B | `UpdateGuildMember` | jusqu'à trois entrées, dans cet ordre (AL9) : une 24 ; **une** 25, quel que soit le nombre de rôles (AL20) ; une 26 ou une 27. Un `PATCH` de pseudo et de rôles : au plus une 24 et une 25 | 24 : `nick`, `communication_disabled_until`, `mute`, `deaf`, les seules clés qui changent (clés supposées, AL13) ; 25 : au plus deux changements, `$add` puis `$remove`, chacun présent s'il a au moins un rôle, `new_value` = le tableau `[{id, name}, …]` de ses rôles par ID croissant, sans `old_value` (clés et forme documentées) ; 26 : cible `null`, `channel_id` d'arrivée, `count` 1 ; 27 : cible `null`, `count` 1 | champ envoyé sans changement |
+| 08B | `ChangeMemberRole` | 25, le membre | `$add` ou `$remove`, tableau d'un rôle | rôle déjà porté, ou absent |
 | 08B | pseudo du bot par `…/members/@me` | 24, le bot, auteur = cible (AL10) | `nick` | — |
 | 08B | `DeleteMessage` | 72, l'auteur du message (AL8) | `channel_id`, `count` 1 ; fusion | auteur de l'origine = auteur du message ; DM ; éphémère |
 | 08B | `BulkDeleteMessages` | 73, le salon | `count` = messages supprimés ; fusion | aucun message supprimé |
@@ -4870,6 +4873,10 @@ API : ADR 0023, « API publique proposée » : neuf gestes, `Ban` et `RemoveMemb
 - `Ban` : `BanUserInput.Reason` et l'origine reçoivent la même raison. `RemoveMember`, `SetMember*`, `DeleteInvite`,
   `DeleteMessage` : la même opération qu'aujourd'hui, dans la portée de l'origine quand il y a un modérateur.
   `SetMemberMute` et `SetMemberDeaf` écrivent 24 (`mute`, `deaf`), `DeleteInvite` écrit 42, comme les routes.
+- **Modérateur égal à la cible** : `RemoveMember` et `DeleteMessage` n'écrivent rien (ce sont un départ et une
+  suppression par l'auteur, déjà muets dans le tableau des actions) ; `SetMemberRoles`, `SetMemberNickname`,
+  `SetMemberTimeout`, `SetMemberMute` et `SetMemberDeaf` écrivent leur entrée, auteur et cible confondus, comme le
+  pseudo du bot par `…/members/@me` (AL10). `Ban` écrit sa 22 comme pour toute autre cible.
 - **Sans modérateur, aucun geste n'écrit d'entrée, `Ban` compris**, alors que Discord en écrit toujours une pour un
   ban : les `<remarks>` de `Ban` et de `RemoveMember` le disent (texte de l'ADR), et la recette DOC-AUDIT-01 aussi.
 - 08B : `Pin` pose l'origine avec son `userId` ; 08E : `Invite` avec `inviterId` ; 08F : `ScheduledEvent` avec

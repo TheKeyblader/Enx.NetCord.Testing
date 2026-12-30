@@ -106,9 +106,10 @@ pourraient se contredire.
   invitations et webhooks d'un salon supprimé, membres d'un rôle supprimé) ; ce que l'horloge fait seule (archivage,
   expiration, échéance d'un événement) ; un ban répété ; tout ce qui se passe hors d'une guilde.
 - **Un `PATCH` de membre** donne une entrée par nature de changement : `MEMBER_UPDATE` (pseudo, timeout, `mute`,
-  `deaf`), `MEMBER_MOVE` ou `MEMBER_DISCONNECT`, et une `MEMBER_ROLE_UPDATE` **par rôle** donné ou retiré : les docs
-  lui donnent « only one change: a member is either added or removed from a specific role » (hypothèse pour plusieurs
-  rôles). Un ban en masse, une entrée par banni. *Rejeté* : `$add` et `$remove` réunis, que cette phrase contredit.
+  `deaf`), `MEMBER_MOVE` ou `MEMBER_DISCONNECT`, et **une** `MEMBER_ROLE_UPDATE` par requête, avec au plus un `$add`
+  et un `$remove` qui portent chacun le tableau de leurs rôles (« a single administrative action », « `new_value` is
+  an array » ; hypothèse). Un ban en masse, une entrée par banni. *Rejeté* : une entrée par rôle, lecture stricte de
+  « only one change: a member is either added or removed from a specific role », en tension avec ce qui précède.
 - **Fusion** (documentée pour `MESSAGE_DELETE`, `MESSAGE_BULK_DELETE`, `MEMBER_MOVE`, `MEMBER_DISCONNECT` et les deux
   actions de positions) : une action du même auteur, sur la même cible et dans le même salon, moins de **cinq minutes**
   d'horloge après la création de l'entrée, ajoute à son `count` au lieu d'en créer une. L'entrée garde son ID et sa
@@ -162,7 +163,8 @@ minuteur ; avec l'horloge par défaut rien n'expire. *Rejeté* : tout rendre ; u
   `DeleteMessage`. Sans `moderatorId`, ils restent ce qu'ils sont : un départ, une suppression par l'auteur, un état
   posé, **sans entrée**, ban compris. Les builders (`TextChannel`, `Role`, `Emoji`…) n'en écrivent jamais.
 - Le modérateur est un membre de la guilde, le bot compris ; ni ses permissions ni la hiérarchie ne sont jugées, comme
-  pour tout geste du seed. Modérateur égal à la cible : la règle du § 3 (aucune entrée).
+  pour tout geste du seed. Modérateur égal à la cible : `RemoveMember` et `DeleteMessage` n'écrivent rien (un départ,
+  une suppression par l'auteur) ; les `SetMember*` écrivent leur entrée, auteur et cible confondus.
 - `RemoveMember` garde son nom unique (amendement 04F) : c'est le modérateur nommé qui en fait une expulsion.
 - *Rejetés* : une portée ambiante publique (`using (discord.Seed.ActingAs(mod)) …`), où la raison d'un ban entrerait
   en conflit avec celle de la portée ; le propriétaire pour auteur par défaut (tout test existant recevrait un event de
@@ -219,7 +221,7 @@ public sealed class SeededGuild
     /// <remarks>Without a moderator the member leaves by themself and no audit log entry is written, as on Discord: a kick needs a moderator.</remarks>
     public ulong RemoveMember(ulong userId, ulong? moderatorId = null, string? reason = null);
 
-    /// <summary>Replaces the roles of a member. With a moderator, one MEMBER_ROLE_UPDATE audit log entry per role added or removed.</summary>
+    /// <summary>Replaces the roles of a member. With a moderator, one MEMBER_ROLE_UPDATE audit log entry lists the roles added and removed.</summary>
     public void SetMemberRoles(ulong userId, IEnumerable<ulong> roleIds, ulong? moderatorId = null, string? reason = null);
 
     // The next four: with a moderator, a MEMBER_UPDATE audit log entry carries the old and the new value (nick, communication_disabled_until, mute, deaf).
