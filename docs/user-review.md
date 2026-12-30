@@ -2650,8 +2650,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Statut** : Ouvert
 - **Origine** : M4-ADR-23, ADR 0023 ; hypothèses AL13, AL14, AL18 de `docs/technical/rest-validation.md`
 - **Concerne** : `GUILD_AUDIT_LOG_ENTRY_CREATE` (M4-REST-08C), `changes` (M4-REST-08B, 08D)
-- **Procédure** : 1. capture Gateway d'un ban et d'une expulsion ; 2. relever les clés de `changes` à la création, à la modification et à la suppression d'un salon et d'un rôle, puis pour un pseudo, un timeout et un overwrite ; 3. faire bloquer par une règle d'auto-modération le message d'un compte de test.
-- **Résultat attendu** : 1. l'event du journal après `GUILD_BAN_ADD` et `GUILD_MEMBER_REMOVE` ; 2. clés du tableau de `docs/technical/state.md`, « Journal d'audit » ; 3. `user_id` = `target_id` = ce membre.
+- **Procédure** : 1. capture Gateway d'un ban et d'une expulsion ; 2. relever les clés de `changes` à la création, à la modification et à la suppression d'un salon et d'un rôle, puis pour un pseudo, un timeout et un overwrite ; 3. faire bloquer par une règle d'auto-modération le message d'un compte de test ; 4. retirer, puis redonner *View Audit Log* au bot par un rôle (complète UR-210, dont le scénario est déjà prêt) ; 5. dans une catégorie masquée au bot, retirer l'overwrite qui lui montrait un salon.
+- **Résultat attendu** : 1. l'event du journal après `GUILD_BAN_ADD` et `GUILD_MEMBER_REMOVE` ; 2. clés du tableau de `docs/technical/state.md`, « Journal d'audit » ; 3. `user_id` = `target_id` = ce membre ; 4. pas d'event du journal au retrait, un au don ; 5. `CHANNEL_UPDATE` du salon, l'entrée, puis `CHANNEL_UPDATE` de la catégorie.
 - **Réponse** : _(à remplir)_
 
 ### UR-244 — Journal d'audit : cibles, silences et fusion (`test-manuel`)
