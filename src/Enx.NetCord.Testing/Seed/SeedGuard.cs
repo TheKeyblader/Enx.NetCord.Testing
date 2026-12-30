@@ -577,11 +577,20 @@ internal static class SeedGuard
     /// <param name="fake">The fake.</param>
     /// <param name="channelId">The channel of the message.</param>
     /// <param name="messageId">The message to delete.</param>
+    /// <param name="moderatorId">The member who signs the audit log entry, or <see langword="null"/> when the author deletes it.</param>
+    /// <param name="reason">The reason of the audit log entry, or <see langword="null"/> for none.</param>
+    /// <exception cref="ArgumentException"><paramref name="reason"/> is too long, or given without a moderator.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The channel or the message does not exist in this fake, or the message is a system message that cannot be deleted.</exception>
-    public static void DeleteMessage(FakeDiscord fake, ulong channelId, ulong messageId)
+    /// <exception cref="InvalidOperationException">The channel or the message does not exist in this fake, the message is a system message that cannot be deleted, or the moderator is not a member of the guild.</exception>
+    public static void DeleteMessage(FakeDiscord fake, ulong channelId, ulong messageId, ulong? moderatorId = null, string? reason = null)
     {
+        reason = ReadModeratorReason(moderatorId, reason);
         fake.ThrowIfDisposed();
+
+        // A channel that no longer exists, or has no guild, is left to the operation and signed by nobody.
+        using var origin = fake.State.FindChannel(channelId)?.GuildId is { } guildId
+            ? ActAsModerator(fake, guildId, moderatorId, reason)
+            : fake.State.ActAs(null);
         Unwrap(fake.State.DeleteMessage(StateCaller.Fixture, channelId, messageId));
     }
 
@@ -629,12 +638,7 @@ internal static class SeedGuard
     /// <exception cref="InvalidOperationException">The guild or the user does not exist in this fake, the user or the moderator is not a member, or the user owns the guild.</exception>
     public static void RemoveMember(FakeDiscord fake, ulong guildId, ulong ownerId, ulong userId, ulong? moderatorId, string? reason)
     {
-        reason = ReadAuditLogReason(reason);
-        if (reason is not null && moderatorId is null)
-        {
-            throw new ArgumentException("An audit log reason needs a moderator: pass moderatorId.", nameof(reason));
-        }
-
+        reason = ReadModeratorReason(moderatorId, reason);
         fake.ThrowIfDisposed();
         using var origin = ActAsModerator(fake, guildId, moderatorId, reason);
         var result = fake.State.RemoveGuildMember(StateCaller.Fixture, guildId, userId);
@@ -660,6 +664,15 @@ internal static class SeedGuard
                 $"The audit log reason is {length} characters long: the maximum is {FakeDiscordState.MaxAuditLogReasonLength}.",
                 nameof(reason)
             );
+    }
+
+    // The reason of a gesture that only a moderator signs: the bound first, then a reason without anybody to sign it.
+    private static string? ReadModeratorReason(ulong? moderatorId, string? reason)
+    {
+        reason = ReadAuditLogReason(reason);
+        return reason is not null && moderatorId is null
+            ? throw new ArgumentException("An audit log reason needs a moderator: pass moderatorId.", nameof(reason))
+            : reason;
     }
 
     // The origin of a gesture: the moderator it names, who must be a member (neither their permissions nor the hierarchy are judged), or
@@ -838,16 +851,27 @@ internal static class SeedGuard
     /// <param name="guildId">The guild ID.</param>
     /// <param name="userId">The member.</param>
     /// <param name="roleIds">The complete list of roles; read once and copied.</param>
+    /// <param name="moderatorId">The member who signs the audit log entry, or <see langword="null"/> to write none.</param>
+    /// <param name="reason">The reason of the audit log entry, or <see langword="null"/> for none.</param>
     /// <exception cref="ArgumentNullException"><paramref name="roleIds"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">A role is <c>@everyone</c>.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild, the user or a role does not exist, or the user is not a member.</exception>
-    public static void SetMemberRoles(FakeDiscord fake, ulong guildId, ulong userId, IEnumerable<ulong> roleIds)
+    public static void SetMemberRoles(
+        FakeDiscord fake,
+        ulong guildId,
+        ulong userId,
+        IEnumerable<ulong> roleIds,
+        ulong? moderatorId,
+        string? reason
+    )
     {
+        reason = ReadModeratorReason(moderatorId, reason);
         ArgumentNullException.ThrowIfNull(roleIds);
         var roles = ReadMemberRoles(guildId, roleIds, nameof(roleIds));
         fake.ThrowIfDisposed();
 
+        using var origin = ActAsModerator(fake, guildId, moderatorId, reason);
         Unwrap(fake.State.UpdateGuildMember(StateCaller.Fixture, new UpdateMemberInput(guildId, userId, RoleIds: roles)));
     }
 
@@ -856,14 +880,25 @@ internal static class SeedGuard
     /// <param name="guildId">The guild ID.</param>
     /// <param name="userId">The member.</param>
     /// <param name="nickname">The nickname; <see langword="null"/> or empty removes it.</param>
+    /// <param name="moderatorId">The member who signs the audit log entry, or <see langword="null"/> to write none.</param>
+    /// <param name="reason">The reason of the audit log entry, or <see langword="null"/> for none.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="nickname"/> is too long.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild or the user does not exist, or the user is not a member.</exception>
-    public static void SetMemberNickname(FakeDiscord fake, ulong guildId, ulong userId, string? nickname)
+    public static void SetMemberNickname(
+        FakeDiscord fake,
+        ulong guildId,
+        ulong userId,
+        string? nickname,
+        ulong? moderatorId,
+        string? reason
+    )
     {
+        reason = ReadModeratorReason(moderatorId, reason);
         var nick = ReadMemberNickname(nickname, nameof(nickname));
         fake.ThrowIfDisposed();
 
+        using var origin = ActAsModerator(fake, guildId, moderatorId, reason);
         Unwrap(fake.State.UpdateGuildMember(StateCaller.Fixture, new UpdateMemberInput(guildId, userId, Nick: Change<string>.To(nick))));
     }
 
@@ -873,17 +908,29 @@ internal static class SeedGuard
     /// <param name="ownerId">The stored owner of the guild.</param>
     /// <param name="userId">The member.</param>
     /// <param name="duration">The duration from the clock's instant; <see langword="null"/> lifts the timeout.</param>
+    /// <param name="moderatorId">The member who signs the audit log entry, or <see langword="null"/> to write none.</param>
+    /// <param name="reason">The reason of the audit log entry, or <see langword="null"/> for none.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="duration"/> is out of bounds.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user is not a member, or the member cannot be timed out.</exception>
-    public static void SetMemberTimeout(FakeDiscord fake, ulong guildId, ulong ownerId, ulong userId, TimeSpan? duration)
+    public static void SetMemberTimeout(
+        FakeDiscord fake,
+        ulong guildId,
+        ulong ownerId,
+        ulong userId,
+        TimeSpan? duration,
+        ulong? moderatorId,
+        string? reason
+    )
     {
+        reason = ReadModeratorReason(moderatorId, reason);
         var timeout = ReadMemberTimeout(duration, nameof(duration));
         fake.ThrowIfDisposed();
 
         var input = timeout is null
             ? new UpdateMemberInput(guildId, userId, CommunicationDisabledUntil: Change<DateTimeOffset?>.To(null))
             : new UpdateMemberInput(guildId, userId, TimeoutDuration: timeout);
+        using var origin = ActAsModerator(fake, guildId, moderatorId, reason);
         var result = fake.State.UpdateGuildMember(StateCaller.Fixture, input);
 
         // For the fixture caller, only the owner and the administrators yield MissingPermissions here.
@@ -959,24 +1006,30 @@ internal static class SeedGuard
     /// <param name="guildId">The guild ID.</param>
     /// <param name="userId">The member.</param>
     /// <param name="mute">Whether the member is muted by the guild.</param>
+    /// <param name="moderatorId">The member who signs the audit log entry, or <see langword="null"/> to write none.</param>
+    /// <param name="reason">The reason of the audit log entry, or <see langword="null"/> for none.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user is not a member, or is not in voice.</exception>
-    public static void SetMemberMute(FakeDiscord fake, ulong guildId, ulong userId, bool mute) =>
-        SetMemberVoice(fake, new UpdateMemberInput(guildId, userId, Mute: mute));
+    public static void SetMemberMute(FakeDiscord fake, ulong guildId, ulong userId, bool mute, ulong? moderatorId, string? reason) =>
+        SetMemberVoice(fake, new UpdateMemberInput(guildId, userId, Mute: mute), moderatorId, reason);
 
     /// <summary>Deafens or undeafens a member in voice through the state, as the fixture caller: the operation of <c>PATCH /guilds/{guild_id}/members/{user_id}</c>.</summary>
     /// <param name="fake">The fake.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="userId">The member.</param>
     /// <param name="deaf">Whether the member is deafened by the guild.</param>
+    /// <param name="moderatorId">The member who signs the audit log entry, or <see langword="null"/> to write none.</param>
+    /// <param name="reason">The reason of the audit log entry, or <see langword="null"/> for none.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user is not a member, or is not in voice.</exception>
-    public static void SetMemberDeaf(FakeDiscord fake, ulong guildId, ulong userId, bool deaf) =>
-        SetMemberVoice(fake, new UpdateMemberInput(guildId, userId, Deaf: deaf));
+    public static void SetMemberDeaf(FakeDiscord fake, ulong guildId, ulong userId, bool deaf, ulong? moderatorId, string? reason) =>
+        SetMemberVoice(fake, new UpdateMemberInput(guildId, userId, Deaf: deaf), moderatorId, reason);
 
-    private static void SetMemberVoice(FakeDiscord fake, UpdateMemberInput input)
+    private static void SetMemberVoice(FakeDiscord fake, UpdateMemberInput input, ulong? moderatorId, string? reason)
     {
+        reason = ReadModeratorReason(moderatorId, reason);
         fake.ThrowIfDisposed();
+        using var origin = ActAsModerator(fake, input.GuildId, moderatorId, reason);
         var result = fake.State.UpdateGuildMember(StateCaller.Fixture, input);
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UserNotConnectedToVoice)
         {
@@ -1211,6 +1264,9 @@ internal static class SeedGuard
     public static void PinMessage(FakeDiscord fake, ulong channelId, ulong messageId, ulong userId)
     {
         fake.ThrowIfDisposed();
+
+        // The pin names its author, who signs its audit log entry.
+        using var origin = fake.State.ActAs(new AuditOrigin(userId, Reason: null));
         UnwrapInChannel(fake, fake.State.PinMessage(StateCaller.Fixture, channelId, messageId, userId));
     }
 

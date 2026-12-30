@@ -31,4 +31,31 @@ public sealed class AuditLogConformanceTests
         Assert.Equal(2, entries.Count);
         ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/audit-logs");
     }
+
+    [Fact]
+    [Parity("GET /guilds/{guild_id}/audit-logs")]
+    public async Task GetGuildAuditLogAsync_EntriesWithChangesAndOptions_ConformsToTheContract()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var moderator = guild.Member("moderator");
+        var alice = guild.Member("alice");
+        var role = guild.Role("VIPs");
+        var general = guild.TextChannel("general");
+        var message = general.Message("rules", alice);
+        using var rest = discord.CreateRestClient();
+        guild.SetMemberRoles(alice, [role], moderator);
+        guild.SetMemberNickname(alice, "Ali", moderator);
+        guild.SetMemberNickname(alice, null, moderator);
+        guild.SetMemberTimeout(alice, TimeSpan.FromMinutes(10), moderator);
+        general.Pin(message, moderator);
+        general.DeleteMessage(message, moderator);
+
+        var entries = await rest.GetGuildAuditLogAsync(guild.Id).ToListAsync(Ct);
+
+        Assert.Equal(6, entries.Count);
+        Assert.Equal((general.Id, 1), (entries[0].Options!.ChannelId!.Value, entries[0].Options!.Count!.Value));
+        Assert.Equal(message, entries[1].Options!.MessageId);
+        ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/audit-logs");
+    }
 }

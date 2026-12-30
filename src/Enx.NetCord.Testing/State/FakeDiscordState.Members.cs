@@ -194,6 +194,8 @@ internal sealed partial class FakeDiscordState
     /// <c>@everyone</c> is ignored, like in <see cref="AddMember"/>; an unknown role is ignored for the <see cref="StateCaller.Bot"/>
     /// caller (observed, UR-019) and refused for the seed. A <see cref="MemberUpdated"/> is published only when a value of the member
     /// actually changes, then a <see cref="VoiceStateUpdated"/> only when the member is in voice and the voice state changes.
+    /// Then up to three audit log entries, in this order (hypothesis, UR-244): one for the nickname, timeout, mute and deafen that change,
+    /// one for the roles given and taken away, one for a move or a disconnection.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The update.</param>
@@ -293,13 +295,25 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
+            var updateEntry = PrepareMemberUpdateAuditUnderLock(guild, member, input, communicationDisabledUntil, now);
+            var rolesEntry = roleIds is null
+                ? null
+                : PrepareMemberRolesAuditUnderLock(
+                    guild,
+                    member.UserId,
+                    added: roleIds.Except(member.RoleIds),
+                    removed: member.RoleIds.Except(roleIds),
+                    now
+                );
+            var voiceEntry = PrepareMemberVoiceAuditUnderLock(guild, voice, input.ChannelId, destination, now);
+
             var voiceChanged =
                 voice is not null
                 && ((input.Mute is { } newMute && member.Mute != newMute) || (input.Deaf is { } newDeaf && member.Deaf != newDeaf));
             var changed = false;
             if (input.Nick.IsSet)
             {
-                var nick = string.IsNullOrEmpty(input.Nick.Value) ? null : input.Nick.Value;
+                var nick = NicknameOf(input.Nick);
                 if (!string.Equals(member.Nick, nick, StringComparison.Ordinal))
                 {
                     member.Nick = nick;
@@ -374,8 +388,104 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
+            RecordAuditUnderLock(updateEntry);
+            RecordAuditUnderLock(rolesEntry);
+            RecordAuditUnderLock(voiceEntry);
             return DetailsOf(member);
         }
+    }
+
+    // The nickname a member update asks for: an empty one is none.
+    private static string? NicknameOf(Change<string> nick) => string.IsNullOrEmpty(nick.Value) ? null : nick.Value;
+
+    // The MEMBER_UPDATE entry of an update: only the keys that change (the keys are a hypothesis, UR-245), and no entry without one.
+    private AuditDraft? PrepareMemberUpdateAuditUnderLock(
+        GuildEntity guild,
+        MemberEntity member,
+        UpdateMemberInput input,
+        Change<DateTimeOffset?> communicationDisabledUntil,
+        DateTimeOffset now
+    )
+    {
+        var changes = ImmutableArray.CreateBuilder<AuditChange>();
+        if (input.Nick.IsSet && NicknameOf(input.Nick) is var nick && !string.Equals(member.Nick, nick, StringComparison.Ordinal))
+        {
+            changes.Add(new("nick", Text(member.Nick), Text(nick)));
+        }
+
+        if (communicationDisabledUntil is { IsSet: true, Value: var until } && member.CommunicationDisabledUntil != until)
+        {
+            changes.Add(new("communication_disabled_until", Instant(member.CommunicationDisabledUntil), Instant(until)));
+        }
+
+        if (input.Mute is { } mute && member.Mute != mute)
+        {
+            changes.Add(new("mute", new AuditBoolean(member.Mute), new AuditBoolean(mute)));
+        }
+
+        if (input.Deaf is { } deaf && member.Deaf != deaf)
+        {
+            changes.Add(new("deaf", new AuditBoolean(member.Deaf), new AuditBoolean(deaf)));
+        }
+
+        return changes.Count == 0
+            ? null
+            : PrepareAuditUnderLock(guild, AuditLogAction.MemberUpdate, member.UserId, now, changes: changes.ToImmutable());
+
+        static AuditValue? Text(string? value) => value is null ? null : new AuditText(value);
+        static AuditValue? Instant(DateTimeOffset? value) => value is { } instant ? new AuditInstant(instant) : null;
+    }
+
+    // The MEMBER_ROLE_UPDATE entry of a request: one, whatever the number of roles, with at most an "$add" and a "$remove" that each list
+    // theirs (hypothesis, UR-244), and none when no role is given nor taken away.
+    private AuditDraft? PrepareMemberRolesAuditUnderLock(
+        GuildEntity guild,
+        ulong userId,
+        IEnumerable<ulong> added,
+        IEnumerable<ulong> removed,
+        DateTimeOffset? instant
+    )
+    {
+        var changes = ImmutableArray.CreateBuilder<AuditChange>();
+        Add("$add", added);
+        Add("$remove", removed);
+        return changes.Count == 0
+            ? null
+            : PrepareAuditUnderLock(guild, AuditLogAction.MemberRoleUpdate, userId, instant, changes: changes.ToImmutable());
+
+        void Add(string key, IEnumerable<ulong> roleIds)
+        {
+            ImmutableArray<AuditNamedObject> roles = [.. roleIds.Order().Select(id => new AuditNamedObject(id, _roles[id].Name))];
+            if (!roles.IsEmpty)
+            {
+                changes.Add(new(key, Old: null, new AuditNamedObjects(roles)));
+            }
+        }
+    }
+
+    // The MEMBER_MOVE or MEMBER_DISCONNECT entry of an update, without a target (hypothesis, UR-244). A member who is not in voice was
+    // refused above, and a move to the channel they are in changes nothing.
+    private AuditDraft? PrepareMemberVoiceAuditUnderLock(
+        GuildEntity guild,
+        VoiceStateEntity? voice,
+        Change<ulong?> channelId,
+        ChannelEntity? destination,
+        DateTimeOffset now
+    )
+    {
+        if (voice is null || !channelId.IsSet)
+        {
+            return null;
+        }
+
+        if (channelId.Value is null)
+        {
+            return PrepareAuditUnderLock(guild, AuditLogAction.MemberDisconnect, targetId: null, now, new(Count: 1));
+        }
+
+        return destination is not null && voice.ChannelId != destination.Id
+            ? PrepareAuditUnderLock(guild, AuditLogAction.MemberMove, targetId: null, now, new(ChannelId: destination.Id, Count: 1))
+            : null;
     }
 
     /// <summary>
@@ -559,6 +669,14 @@ internal sealed partial class FakeDiscordState
                 return false;
             }
 
+            var entry = PrepareMemberRolesAuditUnderLock(
+                _guilds[guildId],
+                member.UserId,
+                added: give ? [role.Id] : [],
+                removed: give ? [] : [role.Id],
+                instant: null
+            );
+
             if (give)
             {
                 member.RoleIds.Add(role.Id);
@@ -569,6 +687,7 @@ internal sealed partial class FakeDiscordState
             }
 
             Publish(new MemberUpdated(NextChangeNumber(), member.ToSnapshot(), _users[member.UserId].ToSnapshot()));
+            RecordAuditUnderLock(entry);
             return true;
         }
     }
@@ -607,7 +726,7 @@ internal sealed partial class FakeDiscordState
             }
 
             // Who removes themself leaves: that is no kick.
-            var entry = IsAuditAuthor(userId) ? null : PrepareAuditUnderLock(guild, AuditLogAction.MemberKick, userId, ReadClock());
+            var entry = IsAuditAuthor(userId) ? null : PrepareAuditUnderLock(guild, AuditLogAction.MemberKick, userId, instant: null);
 
             EndVoiceStateUnderLock(guildId, userId);
             var snapshot = member.ToSnapshot();

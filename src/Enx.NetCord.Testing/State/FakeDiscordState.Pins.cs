@@ -87,6 +87,7 @@ internal sealed partial class FakeDiscordState
             var now = instant ?? ReadClock();
             // Drawn before the first write: a generator which fails leaves the message unpinned and publishes nothing.
             var systemId = ResolveNewId(null, now);
+            var entry = PreparePinAuditUnderLock(channel, message, AuditLogAction.MessagePin, now);
             var pinnedAt = NextPinTime(channel, now);
             message.PinnedAt = pinnedAt;
             channel.LastPinTimestamp = pinnedAt;
@@ -117,6 +118,7 @@ internal sealed partial class FakeDiscordState
                     AuthorMemberOf(channel, pinner.Id)
                 )
             );
+            RecordAuditUnderLock(entry);
             return true;
         }
     }
@@ -127,7 +129,8 @@ internal sealed partial class FakeDiscordState
     /// <see cref="MessageEdited"/>; unpinning a message that is not pinned commits a <see cref="MessageEdited"/> then a
     /// <see cref="ChannelPinsUpdated"/>. Both compute the channel's <c>last_pin_timestamp</c> again from the pins that remain (observed as the
     /// value of the dispatch, UR-143; that a message which was not pinned also changes the stored value is an extrapolation). Neither touches
-    /// <c>edited_timestamp</c>. An archived or locked thread refuses it as it refuses a pin (hypothesis).
+    /// <c>edited_timestamp</c>. An archived or locked thread refuses it as it refuses a pin (hypothesis). Only the unpin of a pinned message
+    /// writes an audit log entry: the other changes nothing.
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -137,8 +140,18 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
+            DateTimeOffset? instant = null;
             if (
-                !TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure, RoutePermissions.PinMessage)
+                !TryGetMessage(
+                    caller,
+                    channelId,
+                    messageId,
+                    ref instant,
+                    out var channel,
+                    out var message,
+                    out var failure,
+                    RoutePermissions.PinMessage
+                )
             )
             {
                 return failure;
@@ -157,14 +170,23 @@ internal sealed partial class FakeDiscordState
                 return false;
             }
 
+            var entry = PreparePinAuditUnderLock(channel, message, AuditLogAction.MessageUnpin, instant);
             message.PinnedAt = null;
             RefreshLastPinTimestamp(channel);
 
             Publish(new ChannelPinsUpdated(NextChangeNumber(), channel.GuildId, channel.Id, channel.LastPinTimestamp));
             PublishMessageEdited(channel, message);
+            RecordAuditUnderLock(entry);
             return true;
         }
     }
+
+    // The MESSAGE_PIN or MESSAGE_UNPIN entry of a pin that changes, none in a DM. The target is the author of the message (hypothesis,
+    // UR-244). Call only under the lock.
+    private AuditDraft? PreparePinAuditUnderLock(ChannelEntity channel, MessageEntity message, int action, DateTimeOffset? instant) =>
+        channel.GuildId is { } guildId
+            ? PrepareAuditUnderLock(_guilds[guildId], action, message.AuthorId, instant, new(ChannelId: channel.Id, MessageId: message.Id))
+            : null;
 
     // The most recent pin still in the channel, or null: call under the lock, from an unpin only. Deleting a pinned message leaves the stored
     // date as it is (observed, UR-143), so it may be newer than every remaining pin until the next unpin.

@@ -284,7 +284,10 @@ public sealed class DeleteMessageTests
         await rest.DeleteMessagesAsync(general.Id, [ids[0], ids[2], ids[3]], cancellationToken: Ct);
 
         Assert.Equal([ids[1]], (await rest.GetMessagesAsync(general.Id).ToListAsync(Ct)).Select(m => m.Id));
-        var change = Assert.IsType<MessagesBulkDeleted>(Assert.Single(Drain(subscription)));
+        var facts = Drain(subscription);
+        Assert.Equal(2, facts.Count);
+        var change = Assert.IsType<MessagesBulkDeleted>(facts[0]);
+        Assert.Equal(AuditLogAction.MessageBulkDelete, Assert.IsType<AuditLogEntryCreated>(facts[1]).Entry.Action);
         Assert.Equal((guild.Id, general.Id), (change.GuildId, change.ChannelId));
         Assert.Equal([ids[0], ids[2], ids[3]], change.MessageIds.AsEnumerable());
         discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{general.Id}/messages/bulk-delete");
@@ -314,7 +317,10 @@ public sealed class DeleteMessageTests
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[^1].StatusCode);
         Assert.Null(discord.State.FindMessage(general.Id, ordinary.Id));
         Assert.NotNull(discord.State.FindMessage(general.Id, system.Id));
-        var change = Assert.IsType<MessagesBulkDeleted>(Assert.Single(Drain(subscription)));
+        var facts = Drain(subscription);
+        Assert.Equal(2, facts.Count);
+        var change = Assert.IsType<MessagesBulkDeleted>(facts[0]);
+        Assert.Equal(AuditLogAction.MessageBulkDelete, Assert.IsType<AuditLogEntryCreated>(facts[1]).Entry.Action);
         Assert.Equal([ordinary.Id], change.MessageIds.AsEnumerable());
     }
 
@@ -373,7 +379,10 @@ public sealed class DeleteMessageTests
 
         Assert.Null(discord.State.FindMessage(general.Id, real));
         Assert.NotNull(discord.State.FindMessage(otherChannel.Id, elsewhere));
-        var change = Assert.IsType<MessagesBulkDeleted>(Assert.Single(Drain(subscription)));
+        var facts = Drain(subscription);
+        Assert.Equal(2, facts.Count);
+        var change = Assert.IsType<MessagesBulkDeleted>(facts[0]);
+        Assert.Equal(AuditLogAction.MessageBulkDelete, Assert.IsType<AuditLogEntryCreated>(facts[1]).Entry.Action);
         Assert.Equal([real], change.MessageIds.AsEnumerable());
     }
 
