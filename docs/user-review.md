@@ -1329,7 +1329,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse / décision** :
   - **Bornes** : le texte d'une réponse est limité à 55 caractères, comme le dit `poll.mdx` ; la spec dit 300.
   - **Champs manquants** : une question sans texte, ou une réponse sans texte ni emoji, donne `50035` `BASE_TYPE_REQUIRED`.
-  - **Emoji vide** : `{"emoji":{}}`, sans `id` ni `name`, est accepté comme emoji (hypothèse ; à refuser peut-être).
+  - **Emoji vide** : `{"emoji":{}}`, sans `id` ni `name`, n'est pas un emoji : une réponse qui n'a que lui est refusée (`BASE_TYPE_REQUIRED`, hypothèse).
   - **Édition** : un `poll` envoyé à l'édition d'un message sans sondage est ignoré sans erreur, car il est absent de `MessageEditRequestPartial` ; un message à sondage ne se modifie pas (`520003`, ADR 0021).
   - **Résultats** : `answer_id` vaut 1, 2, … ; `expiry` = création + `duration` heures (24 par défaut) ; `results` = `{answer_counts: [], is_finalized: false}`.
 - **Procédure** : dans `$CH1`, envoyer des sondages avec une réponse de 56 caractères, puis de 300 ; une question vide ; une réponse vide ; une réponse `{"poll_media":{"emoji":{}}}`. Puis un `PATCH` d'un message à sondage avec un autre `poll`. Relever statut, `code` et arbre `errors`, ainsi que `answer_id`, `expiry` et `results` de la réponse.
