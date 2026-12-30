@@ -17,7 +17,8 @@ using NetCord.Rest;
 using Xunit;
 ```
 
-- [Tester une guilde Community](#tester-une-guilde-community) : salons d'annonces, de stage, média
+- [Tester une guilde Community](#tester-une-guilde-community) : salons d'annonces, de stage, média,
+  [salons obligatoires (`50074`)](#salons-des-règles-et-des-mises-à-jour)
 - [Tester les permissions](#tester-les-permissions) : [`50013`](#provoquer-un-50013-missing-permissions),
   [réglages de salon](#permissions-par-salon), [messages](#messages)
 - [Réagir avec un emoji personnalisé](#réagir-avec-un-emoji-personnalisé)
@@ -87,6 +88,26 @@ var news = await rest.CreateGuildChannelAsync(guild.Id, new("news", ChannelType.
 Assert.IsType<AnnouncementGuildChannel>(news);
 ```
 
+### Le seed n'est pas soumis à ces règles
+
+Le seed décrit un état existant : il crée ces salons dans toute guilde, sans demander ni ajouter de
+fonctionnalité. Un salon média (`guild.MediaChannel`, `MediaForumGuildChannel` chez NetCord) ne peut
+venir **que** du seed : le bot ne peut pas en créer par REST (`50024`), quelles que soient les
+fonctionnalités.
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test"); // no feature
+var news = guild.AnnouncementChannel("news");
+var stage = guild.StageChannel("stage");
+var media = guild.MediaChannel("media");
+using var rest = discord.CreateRestClient();
+
+Assert.IsType<AnnouncementGuildChannel>(await rest.GetChannelAsync(news.Id, cancellationToken: Ct));
+Assert.IsType<StageGuildChannel>(await rest.GetChannelAsync(stage.Id, cancellationToken: Ct));
+Assert.IsType<MediaForumGuildChannel>(await rest.GetChannelAsync(media.Id, cancellationToken: Ct));
+```
+
 ### Salons des règles et des mises à jour
 
 Dans une guilde `COMMUNITY`, le bot ne peut pas supprimer le salon des règles ni celui des mises à jour : il
@@ -112,26 +133,6 @@ Assert.Null((await rest.GetGuildAsync(guild.Id, cancellationToken: Ct)).RulesCha
 
 Le statut HTTP (400) et l'ordre des refus (après `50001` et `50013`) restent à confirmer sur Discord
 (UR-237).
-
-### Le seed n'est pas soumis à ces règles
-
-Le seed décrit un état existant : il crée ces salons dans toute guilde, sans demander ni ajouter de
-fonctionnalité. Un salon média (`guild.MediaChannel`, `MediaForumGuildChannel` chez NetCord) ne peut
-venir **que** du seed : le bot ne peut pas en créer par REST (`50024`), quelles que soient les
-fonctionnalités.
-
-```csharp
-await using var discord = FakeDiscord.Create();
-var guild = discord.Seed.Guild("Test"); // no feature
-var news = guild.AnnouncementChannel("news");
-var stage = guild.StageChannel("stage");
-var media = guild.MediaChannel("media");
-using var rest = discord.CreateRestClient();
-
-Assert.IsType<AnnouncementGuildChannel>(await rest.GetChannelAsync(news.Id, cancellationToken: Ct));
-Assert.IsType<StageGuildChannel>(await rest.GetChannelAsync(stage.Id, cancellationToken: Ct));
-Assert.IsType<MediaForumGuildChannel>(await rest.GetChannelAsync(media.Id, cancellationToken: Ct));
-```
 
 Détail : [ADR 0018](../adr/0018-guild-features.md),
 [`state.md`](../technical/state.md) (« Fonctionnalités de la guilde »).
@@ -911,7 +912,8 @@ Assert.Equal([player], announced!);
 Assert.Equal([player], joined!);
 ```
 
-Les rôles dès l'arrivée, et l'absence de `role_ids` sans rôle, restent à confirmer sur Discord (UR-230).
+La hiérarchie des rôles et `MANAGE_ROLES` jugé dans la guilde (UR-216), les rôles dès l'arrivée et l'absence
+de `role_ids` sans rôle (UR-230) restent à confirmer sur Discord.
 
 Détail : [`state.md`](../technical/state.md) (« Invitations par le seed »),
 [`gateway.md`](../technical/gateway.md) (« Invitations »).
