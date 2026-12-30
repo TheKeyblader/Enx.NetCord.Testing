@@ -43,7 +43,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-REST-02C — Webhooks de type 2 : `POST /channels/{channel_id}/followers` (publie `WebhooksUpdated` pour le salon cible, `channel.mdx`), `source_guild`/`source_channel` — rest-implementer — M4-REST-02
 - [ ] M4-ADR-04R — (facultatif) Seed public d'un webhook, créé par un tiers par exemple : amendement ADR 0004 puis implémentation — architect, puis rest-implementer — M4-REST-02
 - [ ] M4-REST-03B — Invitations, compléments : routes `GET`/`PUT /invites/{code}/target-users` (CSV, multipart) et `…/job-status`, stockage des utilisateurs ciblés, corps multipart à la création, `target_application` rendu, `guild_scheduled_event` (après M4-REST-07) — rest-implementer — M4-REST-03
-- [ ] DOC-INVITE-01 — Guides : créer une invitation, y faire entrer un membre, l'épuiser (`03-gateway.md`, « Invitations », et recette) — docs-writer — M4-REST-03E
+- [~] (docs-writer) DOC-INVITE-01 — Guides : créer une invitation, y faire entrer un membre, l'épuiser (`03-gateway.md`, « Invitations », et recette) — docs-writer — M4-REST-03E
 - [~] (rest-implementer, lot M4-REST-03F) M4-REST-03F — Adhésion par une invitation : donner les rôles de `role_ids` (`POST /channels/{channel_id}/invites`) au membre qui entre ; parité, `state.md` — rest-implementer — M4-REST-03D
 - [ ] M4-REST-03G — `role_ids` dans `INVITE_CREATE` (`InviteCreatePayload`, `CreateOf`, test brut ; omis sans rôle, comme `target_user`) ; `InviteSnapshot.RoleIds` vient de 03F — gateway-implementer — M4-REST-03F
 - [~] (rest-implementer, lot M4-REST-03F) PAR-PERM-06A — Amendement 19B : réduction des emojis externes, routes de salon (post de forum compris) et webhook entrant — rest-implementer — PAR-PERM-06
