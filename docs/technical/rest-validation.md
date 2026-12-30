@@ -269,7 +269,8 @@ Snowflakes en chaîne, puis l'état complète les messages **à l'écriture** (`
 [`state.md`](state.md), « Emojis et Snowflakes des composants ») avec le nom (s'il n'a pas été envoyé) et
 `animated` de l'emoji qu'il connaît, et avec un nom vide pour un `id` inconnu (hypothèse, UR-196). L'`animated` de la
 requête n'est ni jugé ni repris. Un `id` inconnu n'est pas refusé, qu'un `name` l'accompagne ou non. Les composants d'un
-modal ne sont pas complétés : `InteractionModal.Components` les rend tels que le bot les a envoyés.
+modal ne sont pas complétés : `InteractionModal.Components` les rend tels que le bot les a envoyés, extensions de
+`file_types` en minuscules exceptées.
 
 ### Total des textes d'un message V2
 
@@ -2297,10 +2298,6 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
-<<<<<<< HEAD
-| PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | M4-REST-07A, 07B, 07C | ADR 0022 : quinze routes, leurs corps, sept erreurs et les lignes de « Permission par route » (« Événements planifiés, stages et auto-modération ») |
 | M4-REST-03B | `guild_scheduled_event` de `GET /invites/{code}` : rendu quand `guild_scheduled_event_id` nomme un événement `SCHEDULED` ou `ACTIVE` de la guilde de l'invitation, omis sans erreur sinon (ADR 0022, § 7) ; après 07A |
-=======
->>>>>>> feat/M4-REST-10B
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
