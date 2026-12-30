@@ -24,10 +24,11 @@ Sources : `discord-api-docs` @ `391bea74` (`guild-scheduled-event.mdx`, `stage-i
 `discord-api-spec` @ `1d9e9cc2` (relue à `860a2708`), `netcord` @ `92e737cb`.
 
 - **Le temps, selon Discord** : un événement **externe** commence à `scheduled_start_time` et finit à
-  `scheduled_end_time` ; un événement de stage ou de salon vocal ne commence **jamais seul** (« To start or end an event,
-  use this endpoint ») et finit « a few minutes » après le départ du dernier présent ; tout événement non commencé est
-  annulé « a few hours » après son heure ; une scène sans orateur se ferme « on the order of minutes ». Aucune de ces
-  durées n'est chiffrée. Ni les statuts des refus, ni l'ordre des events, ni le sort d'un événement terminé ne sont dits.
+  `scheduled_end_time` ; pour un stage ou un salon vocal, les docs ne donnent aucun début automatique et renvoient au
+  `PATCH` de `status` (« To start or end an event, use this endpoint »), puis une fin « a few minutes » après le départ
+  du dernier présent ; tout événement non commencé est annulé « a few hours » après son heure ; une scène sans orateur
+  se ferme « on the order of minutes ». Aucune durée n'est chiffrée. Ni les statuts des refus, ni l'ordre des events, ni
+  le sort d'un événement terminé ne sont dits.
 - **Auto-modération** : `keyword_filter` a sa syntaxe de jokers, `regex_patterns` est du « Rust flavored regex », les
   listes de `presets` sont internes à Discord, `SPAM` est un classifieur. Un message bloqué n'existe pas ; l'alerte est
   un message système de type 24 dont la forme n'est pas documentée.
@@ -67,7 +68,9 @@ passe paresseuse ; ce qu'il date « à quelques minutes » ou « à quelques heu
 - **Entité de guilde**, avec son ID : nom, description, type (1 stage, 2 vocal, 3 externe), salon ou lieu, début, fin,
   statut, créateur, image, et l'ensemble de ses **inscrits**. `privacy_level` vaut toujours 2.
 - **Par type** (docs) : stage et vocal ont un salon de la guilde, du type correspondant, et pas de lieu ; externe a un
-  lieu et une fin, et pas de salon.
+  lieu et une fin, et pas de salon. Passer à l'externe exige `"channel_id": null` dans le corps (docs) : le fake le
+  refuse sans cette clé, bien que NetCord ne sache pas l'envoyer. Un bot dont la conversion échouerait en vrai doit le
+  voir dans son test. *Rejeté* : remettre le salon à `null` d'office.
 - **100 événements `SCHEDULED` ou `ACTIVE` par guilde** au plus (`30038`), pour le bot comme pour le seed.
 - **Événement vu** par le bot : externe, ou dont le salon est vu (ADR 0019, § 2 ; les docs demandent `VIEW_CHANNEL`
   pour le lire). Un événement non vu sort des listes et de `GUILD_CREATE`, répond 403 `50001`, et ses faits sont tus.
@@ -87,16 +90,18 @@ Trois transitions (docs) : `SCHEDULED` → `ACTIVE`, `ACTIVE` → `COMPLETED`, `
 | Ce qui fait changer le statut | Stage, vocal | Externe |
 | --- | --- | --- |
 | `PATCH` du bot (`status`), gestes `StartScheduledEvent`, `EndScheduledEvent`, `CancelScheduledEvent` du seed | oui | oui |
-| l'horloge atteint `scheduled_start_time` | **rien** : Discord ne le démarre pas | → `ACTIVE`, par la passe |
+| l'horloge atteint `scheduled_start_time` | **rien** : aucun début automatique documenté | → `ACTIVE`, par la passe |
 | l'horloge atteint `scheduled_end_time` | rien | → `COMPLETED`, par la passe |
 | le salon se vide ; l'heure est passée depuis « quelques heures » | rien : durée non documentée, le seed le dit | — |
 
 - **La passe** est celle de l'ADR 0021, § 6, étendue : après les sondages échus et avant les archivages de fils, elle
   démarre puis termine les événements **externes** échus, par échéance puis par ID, un fait par changement de statut
   (deux pour un événement dont le début et la fin sont passés). Mêmes déclencheurs, mêmes exceptions, même écart avec
-  l'ADR 0003 ; avec l'horloge par défaut, figée, rien ne commence seul.
+  l'ADR 0003. Avec l'horloge par défaut, figée, rien ne commence seul, **sauf** un événement externe seedé avec un
+  début déjà passé : la première opération qui suit le démarre, et `StartScheduledEvent` lève ensuite.
 - **Démarrer un événement de stage ouvre la scène** (§ 4). Un événement vocal ne crée rien.
-- *Rejetés* : démarrer à l'heure un événement de stage ou vocal (les docs disent le contraire) ; des durées inventées
+- *Rejetés* : démarrer à l'heure un événement de stage ou vocal (déduction : les docs ne l'annoncent que pour
+  l'externe) ; des durées inventées
   pour l'annulation et la fin automatiques ; finir l'événement dès que le salon se vide (Discord attend, et un bot qui
   sort et revient perdrait son événement) ; un minuteur (ADR 0020, § 5).
 
@@ -121,7 +126,8 @@ Trois transitions (docs) : `SCHEDULED` → `ACTIVE`, `ACTIVE` → `COMPLETED`, `
 - **Fin** : route `DELETE`, geste `CloseStage`, fin de l'événement lié, suppression du salon. **Pas** quand le salon se
   vide ni faute d'orateur : durée non documentée (§ 2).
 - Ouvrir ou fermer une scène ne touche à aucun état vocal : `suppress` reste ce que l'entrée dans un stage a posé
-  (UR-144). `send_start_notification` est lu et sans effet.
+  (UR-144). `send_start_notification` est lu et sans effet. Aucun message système de stage (types 27, 28, 29, 31) n'est
+  écrit : les docs ne disent ni quand ni où Discord les poste (§ 10).
 
 ### 5. Auto-modération : règles
 
@@ -141,16 +147,9 @@ qui portent des messages : « ce membre écrit ceci ici, et cette règle se déc
 - **Refus** (`InvalidOperationException`, rien d'écrit) : règle absente, d'une autre guilde, désactivée ou qui ne porte
   pas sur les messages (`event_type` 2) ; auteur non membre, ou bot ; auteur ou salon exempté par la règle. Le geste ne
   vérifie **pas** que le contenu correspond au filtre : c'est ce que le test affirme.
-- **Effets, dans un commit**, par type d'action croissant :
-
-  | Action de la règle | Effet dans l'état |
-  | --- | --- |
-  | sans `BLOCK_MESSAGE` (1) | le message est d'abord créé, comme par `Message` ; le geste rend son ID |
-  | `BLOCK_MESSAGE` (1) | aucun message ; le geste rend `null` |
-  | `SEND_ALERT_MESSAGE` (2) | un message de type 24 dans le salon d'alerte, d'auteur le membre ; sauté si ce salon n'existe plus |
-  | `TIMEOUT` (3) | le membre est mis en timeout pour la durée de l'action ; sauté pour le propriétaire et un administrateur (invariant de l'ADR 0019, § 4) |
-  | `BLOCK_MEMBER_INTERACTION` (4) | rien : l'action des règles de profil |
-
+- **Effets, dans un commit** : le message est créé comme par `Message`, sauf si la règle le bloque (le geste rend alors
+  `null`) ; puis, par type d'action croissant, l'alerte (un message de type 24 dans son salon) et le timeout du membre,
+  propriétaire et administrateur exceptés (ADR 0019, § 4). Le message est contrôlé comme celui de `Message` même bloqué.
 - **Un fait par action exécutée**, avec la règle, le membre, le salon, le contenu, le mot et l'extrait tels que le test
   les donne, l'ID du message (absent s'il est bloqué) et celui de l'alerte (action 2 seulement).
 - **Hors du geste** : les règles de profil (`event_type` 2), la modification d'un message, le message **du bot**. Le
@@ -166,6 +165,10 @@ qui portent des messages : « ce membre écrit ceci ici, et cette règle se déc
   salon. L'opération juge, après l'existence de l'événement (`10070`) : pour créer, `CREATE_EVENTS` ; pour modifier ou
   supprimer, `MANAGE_EVENTS`, ou `CREATE_EVENTS` si le bot l'a créé ; lues dans le salon pour un événement de stage (avec
   les trois permissions du modérateur) ou vocal, dans la guilde pour un externe : 403 `50013`. Lire : événement vu (§ 1).
+  **Le salon est résolu avant qu'on y lise une permission** : absent, inconnu, d'une autre guilde ou du mauvais type, il
+  répond son refus (`50035`, `10003`, `50024`) avant tout `50013`. Un `PATCH` est jugé sur l'événement tel qu'il est,
+  puis, si le type ou le salon change, dans le salon d'arrivée une fois résolu. *Rejeté* : lire les permissions dans la
+  guilde quand le salon ne se résout pas (un `50013` masquerait la faute du corps).
 - **Stage** (quatre routes, hors de toute portée : le salon est dans le corps ou n'est pas sous `/channels`) :
   l'opération juge l'accès au salon (`50001`) puis le modérateur (`50013`) ; `150006` pour une scène déjà ouverte,
   `10067` sans scène.
@@ -193,7 +196,6 @@ qui portent des messages : « ce membre écrit ceci ici, et cette règle se déc
   L'alerte de type 24 et le message non bloqué suivent les règles des messages.
 - **`GUILD_CREATE`** : `guild_scheduled_events`, les événements `SCHEDULED` et `ACTIVE` que le bot voit ;
   `stage_instances`, les scènes ouvertes. Aucune règle d'auto-modération n'y figure (docs).
-- Le début d'un événement externe à son heure part selon ce que la passe constate, comme la fin d'un sondage.
 
 ### 9. Seed
 
@@ -208,7 +210,9 @@ y pourvoient) ; une classe d'options pour une seule description.
 
 Les routes d'exceptions de récurrence et de compteurs (➖ : NetCord ne les appelle pas) et `10071` ; les routes
 `/guilds/{guild_id}/voice-states/…` (orateurs, demande de parole), lignes de parité à part ; `20031`, `200000`, `200001`
-et `240000`, aucun contenu n'étant jugé ; la notification de début d'une scène ; le journal d'audit (M4-REST-08).
+et `240000`, aucun contenu n'étant jugé ; la notification de début d'une scène et ses messages système (`STAGE_START`
+27, `STAGE_END` 28, `STAGE_SPEAKER` 29, `STAGE_TOPIC` 31), à sonder avant de les modéliser ; le journal d'audit
+(M4-REST-08).
 
 ### 11. Lots
 
@@ -221,7 +225,7 @@ et `240000`, aucun contenu n'étant jugé ; la notification de début d'une scè
 | M4-REST-07E | gateway-implementer | § 8 pour l'auto-modération : quatre traductions, forme par session sans `MESSAGE_CONTENT` | 07C, 07D | `gateway.md` : quatre events, `message-content` |
 
 07A, 07B et 07C se suivent : ils écrivent dans `State/`, `Seed/` et `state.md` (07C ne dépend de 07B que par là : leur
-ordre peut s'inverser). 07D peut courir avec 07C. **Hypothèses à confirmer** : SE1 à SE16, SI1 à SI9 et AM1 à AM12 dans
+ordre peut s'inverser). 07D peut courir avec 07C. **Hypothèses à confirmer** : SE1 à SE17, SI1 à SI10 et AM1 à AM12 dans
 [`rest-validation.md`](../technical/rest-validation.md) ; en corriger une change une ligne de table, pas le modèle.
 
 ## API publique proposée
@@ -229,7 +233,8 @@ ordre peut s'inverser). 07D peut courir avec 07C. **Hypothèses à confirmer** :
 ```csharp
 // SeededGuild
 /// <summary>Creates an external scheduled event: it happens at a place that is not a channel, and has an end.</summary>
-/// <remarks>Once the clock passes its start, then its end, the next request or seed gesture starts it, then completes it.</remarks>
+/// <remarks>Once the clock passes its start, then its end, the next request or seed gesture starts it, then completes it. A start
+/// already in the past counts, even with the default frozen clock: <c>StartScheduledEvent</c> then throws, the event being active.</remarks>
 public ulong ScheduledEvent(
     string name, ulong creatorId, string location, DateTimeOffset start, DateTimeOffset end, ulong? id = null, string? description = null);
 /// <summary>Makes a member of the guild mark their interest in a scheduled event, whoever created it. A bot cannot subscribe.</summary>
@@ -326,15 +331,15 @@ async Task EventsStagesAndAutoModeration_ReachTheBot()                    // nee
 - **Négatif.** Le fake ne dit jamais si un contenu aurait été bloqué : le test l'affirme, et une règle mal écrite n'est
   pas détectée. Un message du bot n'est jamais bloqué. Les fins que Discord décide seul (salon vide, heure manquée,
   scène sans orateur) n'arrivent que par un geste. Le début d'un événement externe part à l'opération suivante, pas à
-  l'heure dite. La récurrence est absente. Huit gestes de plus sur `SeededGuild`. La plupart des statuts, des ordres
-  d'events, le sort d'un événement terminé et la forme de l'alerte de type 24 sont des hypothèses.
-- **ADR antérieures.** Complète l'ADR 0013 (stage), l'ADR 0019, § 7 (conditions de visibilité des nouveaux events) et
-  l'amendement 04G de l'ADR 0004 ; étend la passe de l'ADR 0021, § 6, donc **s'écarte de l'ADR 0003** sur les deux
-  mêmes phrases (une lecture ne produit pas de fait ; un refus n'écrit rien). Fixe pour M4-REST-03B la règle de
-  `guild_scheduled_event`. Aucun texte ne change.
+  l'heure dite. La récurrence est absente, et NetCord ne peut pas convertir un événement en externe (§ 1). Huit gestes
+  de plus sur `SeededGuild`. La plupart des statuts, des ordres d'events, le sort d'un événement terminé et la forme
+  de l'alerte de type 24 sont des hypothèses.
+- **ADR antérieures.** Complète l'ADR 0013 (stage), l'ADR 0019, § 7 et l'amendement 04G de l'ADR 0004 ; étend la passe
+  de l'ADR 0021, § 6, donc **s'écarte de l'ADR 0003** sur les deux mêmes phrases (une lecture ne produit pas de fait ;
+  un refus n'écrit rien). Fixe pour M4-REST-03B la règle de `guild_scheduled_event`. Aucun texte ne change.
 - **AOT, déterminisme.** Des DTO de plus dans les contextes source-generated ; la règle du seed se lit par ses
-  propriétés publiques, sans réflexion ; aucune `Regex` construite à l'exécution ; les échéances se lisent sur l'horloge
-  de l'état, sous son verrou ; les ID d'événement, de scène, de règle et d'alerte viennent du générateur.
+  propriétés publiques, sans réflexion ; aucune `Regex` à l'exécution ; échéances lues sur l'horloge de l'état, ID du
+  générateur.
 - **Parité.** Prépare, sans les promouvoir : `rest.md`, quinze routes (⬜) et la note de `GET /invites/{code}` ;
   `gateway.md`, douze events (⬜), `GUILD_CREATE` et la ligne `MESSAGE_CONTENT` ; `errors.md`, lignes à créer pour
   `10067`, `10070`, `30038`, `150006`, `180000`, `180002`, ➖ justifiés pour `10071`, `20031`, `200000`, `200001`.

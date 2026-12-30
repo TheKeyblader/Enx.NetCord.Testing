@@ -1129,8 +1129,9 @@ table des intents (`EventIntents` connaît déjà les douze events) et récrit s
   dans `GUILD_CREATE`.
 - **Ordres**, tous fixés par l'état : scène puis événement quand l'un entraîne l'autre (SI6) ; `MESSAGE_CREATE` du
   message non bloqué, puis par action l'effet (`MESSAGE_CREATE` de l'alerte, `GUILD_MEMBER_UPDATE` du timeout) avant
-  son `AUTO_MODERATION_ACTION_EXECUTION` (AM10, AM12) ; `GUILD_SCHEDULED_EVENT_DELETE` et `STAGE_INSTANCE_DELETE`
-  avant le `CHANNEL_DELETE` de leur salon (SE11, SI9).
+  son `AUTO_MODERATION_ACTION_EXECUTION` (AM10, AM12) ; à la suppression d'un salon, **à l'inverse de SI6**, les
+  `GUILD_SCHEDULED_EVENT_DELETE` puis `STAGE_INSTANCE_DELETE`, avant `CHANNEL_DELETE` (SE11, SI9). Aucun
+  `MESSAGE_CREATE` de type 27, 28, 29 ou 31 n'accompagne une scène (SI10).
 - **Échéance d'un événement externe** : comme la fin d'un sondage (« Sondages »). Avancer l'horloge puis appeler
   `FlushAsync` ne dispatche rien ; il faut une opération REST ou un geste du seed entre les deux. Une session qui
   s'identifie après l'heure voit l'événement `ACTIVE` dans `GUILD_CREATE`, sans event.
@@ -1138,7 +1139,7 @@ table des intents (`EventIntents` connaît déjà les douze events) et récrit s
   `CREATE`, `UPDATE`, `DELETE` ; il n'a pas de cache pour les règles ; `JsonStageInstance` ne lit pas
   `guild_scheduled_event_id`, à vérifier sur la frame (`discord.Recorded.GatewayFrames`).
 
-Hypothèses SE10 à SE16, SI6, SI8, SI9, AM9 à AM12 : [`rest-validation.md`](rest-validation.md), section de même nom.
+Hypothèses SE10 à SE16, SI6, SI8 à SI10, AM9 à AM12 : [`rest-validation.md`](rest-validation.md), section de même nom.
 
 Tests attendus, avec un vrai `GatewayClient` : `ScheduledEventDispatchTests`, `StageInstanceDispatchTests`,
 `AutoModerationDispatchTests` ; `ChannelVisibilityTests` (événement d'un salon non vu, events d'auto-modération sans
