@@ -365,14 +365,15 @@ public sealed class AutoModerationDispatchTests
     }
 
     [Theory, Parity("AUTO_MODERATION_ACTION_EXECUTION"), Parity("message-content"), Parity("MESSAGE_CREATE")]
-    [InlineData("<@{0}> a spoiler")]
-    [InlineData("a spoiler <@!{0}>")]
-    public async Task Execution_WithoutMessageContentButMentioningTheBot_KeepsTheContentLikeItsMessage(string format)
+    [InlineData("<@{0}> a spoiler", false)]
+    [InlineData("a spoiler <@!{0}>", false)]
+    [InlineData("<@{0}> a spoiler", true)]
+    public async Task Execution_WithoutMessageContentButMentioningTheBot_KeepsTheContentLikeItsMessage(string format, bool blocked)
     {
         // gateway.mdx, « Message Content Intent »: « Content in which the app is mentioned ». For this event: to confirm, UR-241.
         await using var discord = Create();
         var c = NewContext(discord);
-        var rule = c.Guild.AutoModerationRule(Rule(Timeout()));
+        var rule = c.Guild.AutoModerationRule(Rule(blocked ? Block() : Timeout()));
         using var client = await StartAsync(discord, Intents & ~GatewayIntents.MessageContent);
         var executions = RecordExecutions(client);
         var content = string.Format(CultureInfo.InvariantCulture, format, discord.ApplicationId);
@@ -381,8 +382,10 @@ public sealed class AutoModerationDispatchTests
 
         var execution = Assert.Single(executions);
         Assert.Equal((content, "*spoiler*", "spoiler"), (execution.Content, execution.MatchedKeyword, execution.MatchedContent));
-        var message = Assert.Single(frames, frame => frame.EventName == "MESSAGE_CREATE");
-        Assert.Equal(content, message.Data!.Value.GetProperty("content").GetString());
+
+        // A blocked message is never told: the execution alone carries its content.
+        var messages = frames.Where(frame => frame.EventName == "MESSAGE_CREATE");
+        Assert.Equal(blocked ? [] : [content], messages.Select(frame => frame.Data!.Value.GetProperty("content").GetString()!));
     }
 
     [Fact, Parity("message-content"), Parity("MESSAGE_CREATE")]

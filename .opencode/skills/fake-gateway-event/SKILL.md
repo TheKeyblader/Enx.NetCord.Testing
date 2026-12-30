@@ -305,8 +305,9 @@ Pièges et conventions de test :
   `AutoModerationExecution`, inclus dans les intents par défaut de NetCord, réservés à `MANAGE_GUILD` par l'état. Seul
   `TriggerAutoModeration` déclenche une règle. Pour voir tout ce qu'elle fait, ajoute `GuildMessages` (message, alerte),
   `GuildUsers` (timeout) et `MessageContent` (`content`, `matched_content`, `embeds` de l'alerte). Un `d` qui n'est pas un
-  message mais dont des champs exigent `MESSAGE_CONTENT` choisit entre deux formes dans `Shaped`, sauf
-  si le contenu nomme le bot (`MessageContentAccess.NamesInContent(texte, botId)`) : `d` commun, entier. Modèles : `AutoModerationDispatches.ExecutionOf`, `AutoModerationDispatchTests`.
+  message mais dont des champs exigent `MESSAGE_CONTENT` choisit entre deux formes dans `Shaped`, sauf si le
+  contenu nomme le bot (`MessageContentAccess.NamesInContent(texte, botId)`) : `d` commun, entier. Modèles :
+  `AutoModerationDispatches.ExecutionOf`, `AutoModerationDispatchTests`.
 - **Présence d'un tiers** : `discord.Seed.SetPresence(userId, UserStatusType.Online, new() { Activities = …, Platforms = … })`,
   avec `GatewayIntents.GuildPresences` (absent des intents par défaut de NetCord) ; une présence identique ne dispatche rien,
   et l'arrivée d'un membre en ligne non plus. `presence.User` n'a que son `Id`.
