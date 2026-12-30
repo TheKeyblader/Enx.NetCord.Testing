@@ -94,6 +94,17 @@ public sealed class DirectMessageInviteEmojiRunTests
         Assert.All("2.i,3.d,3.q,3.s".Split(','), step => Assert.Contains(step, run.Sent));
     }
 
+    // With the direct messages still open, a 200 would read as "Discord accepts a closed direct message".
+    [Fact]
+    public async Task Run_Ur230_TheClosingIsSkipped_ExactlyWhatSupposesClosedDirectMessagesIsHeld()
+    {
+        var whole = await ThreadRun.PlayAsync("UR-230");
+
+        var run = await ThreadRun.PlayAsync("UR-230", "1.close");
+
+        Assert.Equal("1.d,1.e,1.f,1.g,1.h,1.i,1.j,1.k,1.kr,1.l,1.m".Split(',').Order(), whole.Done.Except(run.Done).Order());
+    }
+
     // The requests of an account without a common guild mean something else while it is still a member.
     [Fact]
     public async Task Run_Ur230_TheLeaveIsSkipped_NothingIsSentAsIfItHadLeft()

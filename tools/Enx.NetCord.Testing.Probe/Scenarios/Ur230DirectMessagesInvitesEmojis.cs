@@ -98,7 +98,7 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
         );
         scenario.Deviation("1: the account without a common guild is $Second once it left $G1");
         scenario.Deviation(
-            "1: Discord shows nothing of 1.close: if 1.e is not refused, discard 1.d to 1.m and check the direct messages of $Second by hand (the 200 of 2.i strikes their entry without proving anything)"
+            "1: Discord sends nothing for 1.close, only 1.e shows it: skipped, 1.d to 1.m are not sent; if 1.e is not refused, discard 1.d to 1.m and check the direct messages of $Second by hand (the 200 of 2.i strikes their entry without proving anything)"
         );
         scenario.Deviation("2: $Operator reads the code of the invite in the settings of the server: no instruction can hold it");
         scenario.Deviation("2: of the invites of the guild, only those of the channels of the run are read");
@@ -161,14 +161,16 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
                 $"As $Second: right-click the server $G1 > Privacy Settings, turn OFF Direct Messages, then press Enter.",
                 HumanCompletion.Enter()
             )
-            .Leaves(run.Closed);
+            .Leaves(run.Closed)
+            .Confirm(out var closed);
         scenario
             .Step("1.d", "open the direct message again")
             .Rest(HttpMethod.Post, $"/users/@me/channels")
+            .Needs(closed)
             .Json($$"""{"recipient_id": {{run.Second}} }""")
             .Expect(Expect.Status(200).WithBody("id", Json.Is(dm)).Or("refused", Expect.Status(403).Code(50007)))
             .Observe("error", "message");
-        Refused(run, ["1.e", "1.f", "1.g", "1.h", "1.i"], dm, old);
+        Refused(run, ["1.e", "1.f", "1.g", "1.h", "1.i"], dm, old, closed);
         CommandInDm(
             run,
             "1.j",
@@ -176,13 +178,14 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             dm,
             $"As $Second, in the direct message with the bot, run /probe-ur230-… (its direct messages are still closed).",
             out var click,
-            out var token
+            out var token,
+            closed
         );
-        Answer(run, "1.k", "1.kr", dm, click, token);
+        Answer(run, "1.k", "1.kr", dm, click, token, closed);
         scenario
             .Step("1.l", "a followup to that interaction")
             .Rest(HttpMethod.Post, $"/webhooks/{scenario.Application}/{token}", ProbeAuth.None)
-            .Needs(click)
+            .Needs(click, closed)
             .Json($$"""{"content": "probe ur230 followup"}""")
             .CaptureIfCreated("id", out var followup)
             .Cleanup(HttpMethod.Delete, $"/channels/{dm}/messages/{followup}")
@@ -191,7 +194,7 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
         scenario
             .Step("1.m", "PATCH @original of that interaction")
             .Rest(HttpMethod.Patch, $"/webhooks/{scenario.Application}/{token}/messages/@original", ProbeAuth.None)
-            .Needs(click)
+            .Needs(click, closed)
             .Json($$"""{"content": "probe ur230 edited"}""")
             .Expect(Expect.Status(200).Or("refused for the direct message", Expect.Status(403).Code(50007)))
             .Observe("error", "message");
@@ -317,20 +320,20 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             .CaptureSecret("token", "interaction-token", out token, "token" + label);
 
     // The callback gives no ID: the answer is read back, so that it does not stay in the direct message of $Second.
-    private static void Answer(Run run, string number, string read, Ref dm, Ref click, SecretRef token)
+    private static void Answer(Run run, string number, string read, Ref dm, Ref click, SecretRef token, params Ref[] needs)
     {
         var scenario = run.Scenario;
         scenario
             .Step(number, "answer the command with a message")
             .Rest(HttpMethod.Post, $"/interactions/{click}/{token}/callback", ProbeAuth.None)
-            .Needs(click)
+            .Needs([click, .. needs])
             .Json($$"""{"type": 4, "data": {"content": "probe ur230 answer"} }""")
             .Expect(Expect.Status(204).Or("refused for the direct message", Expect.Status(403).Code(50007)))
             .Observe("error", "message");
         scenario
             .Step(read, "read the answer back, to delete it at the end")
             .Rest(HttpMethod.Get, $"/webhooks/{scenario.Application}/{token}/messages/@original", ProbeAuth.None)
-            .Needs(click)
+            .Needs([click, .. needs])
             .CaptureIfCreated("id", out var answer, "answer" + read.Replace(".", "", StringComparison.Ordinal))
             .Cleanup(HttpMethod.Delete, $"/channels/{dm}/messages/{answer}")
             .Expect(Expect.Status(200).Or("there is no answer", Expect.Status(404)))

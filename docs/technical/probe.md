@@ -1472,7 +1472,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-216 | aucun `NotAutomated` ; hors geste passé ou expiré (8 gestes) ; 3.d si 3.c2 ne lit pas `VIEW_AUDIT_LOG` ; 4.d si 4.c ne lit pas `MANAGE_GUILD` ; 2.g sans 2.f, 2.h sans la position lue en 2.f, 2.j sans 2.i, 2.k sans 2.i, 4.e sans 4.c, 2.n, 2.o, 2.p, 2.r, 2.on et 2.back sans 2.m ; tout ce qui suit 0.b si elle n'est pas `match` | aucun connu, jamais observé : les attendus sont le fake (HI1 à HI4) |
 | UR-104 | aucun | aucun connu, jamais observé. 6 (`{"emoji":{}}`) attend le refus `BASE_TYPE_REQUIRED` ; « an empty emoji object counts as an emoji » est l'hypothèse écrite dans le point |
 | UR-233 | 2, 7.b, 10.e (`NotAutomated`) ; 3 et 4 sans `--steps` ; hors geste passé ou expiré (14 gestes) ; 6.n et 6.s sans Community | aucun connu, jamais observé : les attendus sont ceux de l'ADR 0021 (P1 à P23). Une relance de 3 et 4 : `--steps 0.connect,3,4` |
-| UR-230 | 0.n si `$Second` n'a pas de pseudo, 0.r*n* au-delà de ses rôles (captures impossibles) ; hors geste passé ou expiré (8 gestes) ; sans `Guilds:G5`, les étapes de 3 qui écrivent l'emoji de `$G5` (3.q et 3.s restent) | aucun connu, jamais observé : attendus des amendements 04S et 04H de l'ADR 0004 et 19B de l'ADR 0019. 1.close passé sans avoir fermé les DM rend 1.d à 1.m sans valeur (rien ne le montre) ; 3.d et ce qui en dépend si le bot est administrateur ou porte un autre rôle |
+| UR-230 | 0.n si `$Second` n'a pas de pseudo, 0.r*n* au-delà de ses rôles (captures impossibles) ; hors geste passé ou expiré (8 gestes) ; sans `Guilds:G5`, les étapes de 3 qui écrivent l'emoji de `$G5` (3.q et 3.s restent) | aucun connu, jamais observé : attendus des amendements 04S et 04H de l'ADR 0004 et 19B de l'ADR 0019. 1.close passé retient 1.d à 1.m (`Confirm`) ; confirmé sans avoir fermé les DM, 1.e le montre (accepté) et 1.d à 1.m sont à écarter ; 3.d et ce qui en dépend si le bot est administrateur ou porte un autre rôle |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
 des 2026-12-06 et 2026-12-27) ; ce qu'il faisait avant est l'alternative
@@ -2276,8 +2276,8 @@ lecture de son membre répond 200 pendant un timeout aussi. Refusé (durée choi
 
 ### Sondages (MP-POLL-01)
 
-`Ur104PollBounds` (11 requêtes, environ 6 s, ni geste ni `IDENTIFY`) et `Ur233Polls` (90 requêtes,
-environ 63 s, 14 gestes, 1 `IDENTIFY`). Chaque sondage vit dans un salon de la run, ou dans un DM où
+`Ur104PollBounds` (11 requêtes, environ 6 s, ni geste ni `IDENTIFY`) et `Ur233Polls` (91 requêtes,
+environ 64 s, 14 gestes, 1 `IDENTIFY`). Chaque sondage vit dans un salon de la run, ou dans un DM où
 il est supprimé à la fin.
 
 UR-104 sépare le texte **absent** (`BASE_TYPE_REQUIRED` : 3.a pour la question, 5 pour une réponse) du
@@ -2305,7 +2305,9 @@ texte absent.
 - **Geste passé** : chaque vote capture `message_id` (`Vote`), que les lectures suivantes citent par
   `Needs` ; 2.p relit le message de `$Operator` et ne retient la référence que s'il porte
   `poll.question` ; 8.h3, 9.a et 9.b sont confirmés (`Confirm`). Le retrait (9, 9.r) et le vote (9.c)
-  dans le fil archivé se jugent dans des fenêtres distinctes.
+  dans le fil archivé se jugent dans des fenêtres distinctes, et 9.b vote dans un **second** sondage
+  du fil (9.q) où `$Operator` n'a jamais voté : après un retrait refusé, le silence du premier ne
+  dirait rien du vote. Les votes attendus filtrent `answer_id` ; les silences jugent tout vote.
 - **Hypothèses sans étape** (ADR 0021, `rest-validation.md`, « Sondages ») : P10 (`expire` sans
   permission ni refus dans un fil archivé ou verrouillé), P16 (message de résultat dans un fil), P18
   (votant parti, message supprimé) et la seconde moitié de P15 (résultat du sondage d'une
@@ -2324,7 +2326,7 @@ accepte un DM du bot.
 
 | Gestes | Compte | Preuve |
 | --- | --- | --- |
-| 1.close, 2.h : fermer puis rouvrir les DM de `$G1` | `$Second` | `Entrée` ; la réouverture est prouvée par 2.i (200) |
+| 1.close, 2.h : fermer puis rouvrir les DM de `$G1` | `$Second` | `Entrée`, confirmée pour 1.close (`Confirm`) ; 1.e montre la fermeture, 2.i la réouverture (200) |
 | 1.j, 1.t : lancer la commande globale dans le DM, avant et après le départ | `$Second` | `INTERACTION_CREATE` ; 1.t passe par `skip` si le client ne la propose plus |
 | 1.leave, 2.a, 2.f : partir, entrer par l'invitation à usage unique, repartir et revenir par l'illimitée | `$Second` | `GUILD_MEMBER_REMOVE`, `GUILD_MEMBER_ADD` |
 | 3.k : lancer la commande dans le salon | `$Operator` | `INTERACTION_CREATE` |
@@ -2340,8 +2342,9 @@ accepte un DM du bot.
   pseudo contre 0.m, posée par 1.leave et 2.f et **jamais rayée** : revenir ne les rend pas.
 - Ce que le bot écrit dans le DM de `$Second` est supprimé à la fin (1.b, 1.e, 1.o, 1.l, 2.i, et les
   réponses d'interaction, relues par 1.kr et 1.ur pour en avoir l'ID).
-- Si 1.close est passé sans avoir fermé les DM, 1.e n'est pas refusé : écarter 1.d à 1.m et vérifier
-  les DM de `$Second` à la main, le 200 de 2.i rayant alors leur entrée sans rien prouver.
+- 1.close passé retient 1.d à 1.m (`Confirm`). Confirmé sans avoir fermé les DM, 1.e n'est pas
+  refusé : écarter 1.d à 1.m et vérifier les DM de `$Second` à la main, le 200 de 2.i rayant alors leur
+  entrée sans rien prouver.
 - Section 3 : le bot n'a qu'un rôle et n'est pas administrateur (3.0a, 3.0b,
   `UrPermissions.OwnRole` et `UrThreads.NotAdministrator`), sinon il garderait
   `USE_EXTERNAL_EMOJIS` malgré l'overwrite ; 3.d et ce qui en dépend ne partent pas.

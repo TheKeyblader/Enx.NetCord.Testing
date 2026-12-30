@@ -710,11 +710,13 @@ internal sealed class Ur233Polls : IProbeScenario
         params Ref[] needs
     )
     {
+        // Every vote of these gestures is for "a", the first answer: another one does not end the gesture.
         var vote = Dispatch
             .Named(name)
             .Where("message_id", Json.Is(poll))
             .Where("user_id", Json.Is(account))
-            .Where("channel_id", Json.Is(room));
+            .Where("channel_id", Json.Is(room))
+            .Where("answer_id", Json.Is(1));
         scenario
             .Step(number, title)
             .Human(instruction, HumanCompletion.Event(vote).On(bot).By(actor))
@@ -791,6 +793,8 @@ internal sealed class Ur233Polls : IProbeScenario
     {
         var thread = PublicThread(scenario, "9.0", "a public thread", room, "ur233-archived");
         var poll = Poll(scenario, "9.p", "a poll of the bot in it", thread, "archived");
+        // Nobody votes in it before 9.b: a removal refused at 9.a would leave a second vote in the first poll nothing to say.
+        var untouched = Poll(scenario, "9.q", "a second poll of the bot, for the vote after the archiving", thread, "archived second");
         var added = Dispatch
             .Named(VoteAdded)
             .Where("message_id", Json.Is(poll))
@@ -804,8 +808,8 @@ internal sealed class Ur233Polls : IProbeScenario
         scenario
             .Step("9.v", "$Operator votes before the archiving")
             .Human(
-                $"Open the thread probe-ur233-archived-… of {room} and vote for the answer \"a\" of the poll.",
-                HumanCompletion.Event(added).On(bot)
+                $"Open the thread probe-ur233-archived-… of {room} and vote for the answer \"a\" of the poll \"probe ur233 archived\" (not the second one).",
+                HumanCompletion.Event(added.Where("answer_id", Json.Is(1))).On(bot)
             )
             .Needs(poll)
             .Capture("message_id", out var before, "voted9v");
@@ -819,14 +823,18 @@ internal sealed class Ur233Polls : IProbeScenario
         scenario
             .Step("9.a", "$Operator removes the vote in the archived thread")
             .Human(
-                $"Do not write in the archived thread. Try to remove your vote from its poll, whether the client lets you or not, then press Enter; type skip only if you did not try.",
+                $"Do not write in the archived thread. Try to remove your vote from the poll \"probe ur233 archived\", whether the client lets you or not, then press Enter; type skip only if you did not try.",
                 HumanCompletion.Enter()
             )
             .Needs(archived)
             .Confirm(out var triedRemoval);
         ArchivedRead(scenario, "9", "the thread is still archived, and what the removal sent", thread, triedRemoval)
             .ExpectDispatchesSince("9.a", bot, window =>
-                window.Scope(thread).InOrder(removed).Never(VoteAdded).Or("no removal", other => other.Never(removed))
+                window
+                    .Scope(thread)
+                    .InOrder(removed.Where("answer_id", Json.Is(1)))
+                    .Never(VoteAdded)
+                    .Or("no removal", other => other.Never(removed))
             );
         scenario
             .Step("9.r", "the voters of the first answer")
@@ -834,18 +842,19 @@ internal sealed class Ur233Polls : IProbeScenario
             .Needs(triedRemoval)
             .Expect(Expect.Status(200).WithBody("users", Json.Empty).Or("the vote for a stands", Expect.Status(200)))
             .Observe("voters", "users");
-        var vote = Dispatch.Named(VoteAdded).Where("message_id", Json.Is(poll));
+        // Silence is judged on any vote of the second poll; only one for "b" proves the vote accepted.
+        var vote = Dispatch.Named(VoteAdded).Where("message_id", Json.Is(untouched));
         scenario
             .Step("9.b", "$Operator votes in the archived thread")
             .Human(
-                $"Try to vote for the answer \"b\" of the same poll, whether the client lets you or not, then press Enter; type skip only if you did not try.",
+                $"Try to vote for the answer \"b\" of the poll \"probe ur233 archived second\", whether the client lets you or not, then press Enter; type skip only if you did not try.",
                 HumanCompletion.Enter()
             )
-            .Needs(archived)
+            .Needs(archived, untouched)
             .Confirm(out var triedVote);
         ArchivedRead(scenario, "9.c", "the thread is still archived, and what the vote sent", thread, triedVote)
             .ExpectDispatchesSince("9.b", bot, window =>
-                window.Scope(thread).Never(vote).Or("the vote is accepted", other => other.InOrder(vote))
+                window.Scope(thread).Never(vote).Or("the vote is accepted", other => other.InOrder(vote.Where("answer_id", Json.Is(2))))
             );
     }
 
@@ -908,7 +917,11 @@ internal sealed class Ur233Polls : IProbeScenario
             .Expect(Expect.Status(200).WithBody("poll.expiry", Json.Present))
             .OnRequest();
         var poll = natural;
-        var vote = Dispatch.Named(VoteAdded).Where("message_id", Json.Is(poll)).Where("user_id", Json.Is(operatorUser));
+        var vote = Dispatch
+            .Named(VoteAdded)
+            .Where("message_id", Json.Is(poll))
+            .Where("user_id", Json.Is(operatorUser))
+            .Where("answer_id", Json.Is(1));
         scenario
             .Step("3.v", "$Operator votes in the poll of the bot")
             .Human(
