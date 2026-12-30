@@ -80,8 +80,11 @@ public sealed class PollsConformanceTests
         Assert.Equal([1, 2, 3], read.Answers.Select(answer => answer.AnswerId));
         Assert.Equal(["Tea", "Blob", "None"], read.Answers.Select(answer => answer.PollMedia.Text));
         Assert.Equal((null, "🍵"), (read.Answers[0].PollMedia.Emoji!.Id, read.Answers[0].PollMedia.Emoji!.Name));
-        // Only the ID of a custom emoji is judged: the fake does not look its name up (UR-233).
-        Assert.Equal(blob, read.Answers[1].PollMedia.Emoji!.Id);
+        // The name of a custom emoji may be missing: the fake does not look it up (UR-233, PAR-POLL-01). "blob" is a static emoji.
+        var custom = read.Answers[1].PollMedia.Emoji!;
+        Assert.Equal(blob, custom.Id);
+        Assert.True(custom.Name is null or "blob", $"Unexpected emoji name '{custom.Name}'.");
+        Assert.False(custom.Animated);
         Assert.Null(read.Answers[2].PollMedia.Emoji);
         Assert.False(read.Results!.IsFinalized);
         Assert.Equal(NoCounts, Counts(read));
@@ -254,9 +257,16 @@ public sealed class PollsConformanceTests
         var fields = embed.Fields.ToDictionary(field => field.Name, field => field.Value);
         if (scenario == "custom")
         {
-            // Not judged: the fake does not look up the name and the animation of a custom emoji (UR-233).
-            fields.Remove("victor_answer_emoji_name");
-            fields.Remove("victor_answer_emoji_animated");
+            // The name and the animation may be missing: the fake does not look them up (UR-233, PAR-POLL-01). "blob" is a static emoji.
+            if (fields.Remove("victor_answer_emoji_name", out var name))
+            {
+                Assert.Equal("blob", name);
+            }
+
+            if (fields.Remove("victor_answer_emoji_animated", out var animated))
+            {
+                Assert.NotEqual("true", animated);
+            }
         }
 
         Assert.Equal(expected, fields);
