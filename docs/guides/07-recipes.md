@@ -733,8 +733,10 @@ Détail : [ADR 0021](../adr/0021-polls.md), [`state.md`](../technical/state.md) 
 
 ## Savoir qui a invité qui
 
-Discord ne dit pas par quelle invitation un membre est arrivé : le bot garde les `uses` de chaque invitation,
-et cherche à l'arrivée celle qui a augmenté. `channel.Invite(inviterId)` crée une invitation et rend son code,
+`GUILD_MEMBER_ADD` ne dit pas par quelle invitation un membre est arrivé : le bot garde les `uses` de chaque
+invitation, et cherche à l'arrivée celle qui a augmenté. NetCord expose aussi `SearchGuildUsersAsync`, dont
+`GuildUserInfo.SourceInviteCode` donne ce code, mais le fake y rend `null` pour l'instant.
+`channel.Invite(inviterId)` crée une invitation et rend son code,
 `SeededMemberOptions.InviteCode` fait entrer un membre par elle.
 
 Il faut au bot :
@@ -782,6 +784,9 @@ await discord.Gateway.FlushAsync(Ct);
 Assert.Equal(alice, invitedBy[carol]);
 ```
 
+Dans un test à plusieurs arrivées, appelez `FlushAsync` entre deux : sinon le premier handler voit déjà les
+deux hausses.
+
 `INVITE_CREATE` annonce toujours `uses: 0`, même pour une invitation seedée déjà utilisée
 (`SeededInviteOptions.Uses`) : lisez les `uses` par REST.
 
@@ -789,8 +794,10 @@ Assert.Equal(alice, invitedBy[carol]);
 
 Le membre qui prend la dernière utilisation (`MaxUses`) supprime l'invitation : le bot reçoit
 `INVITE_DELETE` **puis** `GUILD_MEMBER_ADD` (à confirmer, UR-230). L'invitation n'est alors plus dans la liste,
-et comparer les `uses` ne suffit plus : gardez celle que `INVITE_DELETE` vient d'annoncer. `guild.DeleteInvite`
-la révoque comme le ferait un modérateur.
+et comparer les `uses` ne suffit plus : gardez celle que `INVITE_DELETE` vient d'annoncer. Cet event ne porte
+que le code, le salon et la guilde : le bot doit aussi garder l'inviteur de chaque code. `guild.DeleteInvite`
+révoque une invitation comme le ferait un modérateur, et envoie le même event : `INVITE_DELETE` ne prouve donc
+pas une arrivée.
 
 ```csharp
 await using var discord = FakeDiscord.Create();
