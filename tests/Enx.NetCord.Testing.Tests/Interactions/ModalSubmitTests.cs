@@ -371,7 +371,7 @@ public sealed class ModalSubmitTests
     [InlineData(".pdf", "report.pdf.exe", "'.pdf'", ".pdf")]
     [InlineData("image", "clip.mp4", "'image'", ".png, .gif, .jpg, .jpeg, .jfif, .webp, .avif", "image")]
     [InlineData("video", "photo.png", "'video'", ".mp4, .mov, .qt, .webm", "video")]
-    [InlineData("audio .PDF", "photo.png", "'audio', '.PDF'", ".mp3, .m4a, .wav, .ogg, .opus, .flac, .PDF", "audio")]
+    [InlineData("audio .PDF", "photo.png", "'audio', '.pdf'", ".mp3, .m4a, .wav, .ogg, .opus, .flac, .pdf", "audio")]
     public async Task ModalSubmit_FileOfAnotherType_ThrowsNamingTheExtensionsAndCreatesNothing(
         string fileTypes,
         string fileName,
@@ -431,6 +431,24 @@ public sealed class ModalSubmitTests
         // The modal stays displayed: a corrected submission goes through.
         var received = await ReceiveAsync(discord.Interactions.ModalSubmit(opened).WithFile("files", "a.png", new byte[] { 1 }));
         Assert.Single(Field<FileUpload>(received, 0).Attachments);
+    }
+
+    [Fact]
+    [Parity("component:19")]
+    public async Task ModalSubmit_UpperCaseExtensions_AreShownInLowerCase()
+    {
+        // reference.mdx, "File Type Filtering": "Extensions are case-insensitive and are normalized to lowercase".
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+
+        var opened = await OpenAsync(discord, alice, general.Id, Upload(".PDF .Tar.GZ image"));
+
+        var upload = opened.Modal!.Components[0].GetProperty("component");
+        Assert.Equal([".pdf", ".tar.gz", "image"], upload.GetProperty("file_types").EnumerateArray().Select(type => type.GetString()));
+        Assert.Equal("files", upload.GetProperty("custom_id").GetString());
+        Assert.Equal(2, upload.GetProperty("max_values").GetInt32());
     }
 
     // The request schema allows a null file_types; NetCord does not write it: the callback is raw.

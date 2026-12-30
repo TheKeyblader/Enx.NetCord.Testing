@@ -89,7 +89,7 @@ phase 2 n'a qu'une feuille.
 | `TryReadArray` | un tableau ; absent et `null` = rien | `BASE_TYPE_BAD_TYPE` « Value must be of type array. » |
 | `TryReadObject` | un objet ; absent et `null` = rien | `MODEL_TYPE_CONVERT` au champ |
 | `ReadSnowflakeArray` | tableau de Snowflakes, taille et unicité | `BASE_TYPE_BAD_LENGTH`, `BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE` « Array values must be unique. » |
-| `ReadFileTypes` | le `file_types` d'un téléversement (19) et d'une option `ATTACHMENT` (11) : absent et `null` = vide ; 10 au plus (au-delà, les éléments ne sont pas lus), chacun 1 à 16, `image`, `video`, `audio` (en minuscules) ou `.extension` (`FileTypeFilter.IsDeclarable`, la table des groupes de la soumission) ; uniques sans tenir compte de la casse, jugé quand chaque élément est valide ; les valeurs sont gardées telles qu'envoyées | à `file_types` : `BASE_TYPE_BAD_TYPE`, `BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE` ; à `file_types.I` : `BASE_TYPE_BAD_TYPE`, `BASE_TYPE_BAD_LENGTH`, `FILE_TYPE_INVALID` « Value must be one of ('image', 'video', 'audio') or a dot-prefixed extension. » |
+| `ReadFileTypes` | le `file_types` d'un téléversement (19) et d'une option `ATTACHMENT` (11) : absent et `null` = vide ; 10 au plus (au-delà, les éléments ne sont pas lus), chacun 1 à 16, `image`, `video`, `audio` (en minuscules) ou `.extension` (`FileTypeFilter.IsDeclarable`, la table des groupes de la soumission) ; chaque valeur valide est passée en minuscules (`FileTypeFilter.Normalize`, normalisation documentée), l'unicité est jugée après, quand chaque élément est valide ; ce sont les valeurs normalisées qui sont rendues (un modal accepté est recopié par `ComponentValidation.NormalizeModalComponents`) | à `file_types` : `BASE_TYPE_BAD_TYPE`, `BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE` ; à `file_types.I` : `BASE_TYPE_BAD_TYPE`, `BASE_TYPE_BAD_LENGTH`, `FILE_TYPE_INVALID` « Value must be one of ('image', 'video', 'audio') or a dot-prefixed extension. » |
 | `AddRequired` | — | `BASE_TYPE_REQUIRED` « This field is required » |
 | `TryReadDateTime` | date-heure ISO 8601 | `DATE_TIME_TYPE_PARSE` « Could not parse {valeur}. Should be ISO8601. » (observé : UR-017, `before` des pins ; UR-019, `communication_disabled_until`) |
 | `AddChoices` | — | `BASE_TYPE_CHOICES` « Value must be one of (…). » |
@@ -1095,9 +1095,9 @@ bornes de la spec sont jugées (`name` 1 à 32, `description` 100 au plus). `nul
 | `channel_types` | `BASE_TYPE_CHOICES` (types de la spec et 16 : `FormValidation.CommandChannelTypes`, **sans** 6 ni 21 de l'énumération observée du `type` d'un salon, hypothèse non alignée), `BASE_TYPE_ARRAY_UNIQUE` |
 | `file_types` (option `ATTACHMENT`) | `FormValidation.ReadFileTypes`, la règle d'un téléversement d'un modal (« Lecteurs communs »), à `options.N.file_types[.I]`, sous-commande et groupe compris (`options.N.options.M.…`) |
 
-Une option ne garde que les champs de son type ; les champs propres à un autre type ne sont pas lus. Les codes du `file_types` d'une commande et la casse des noms de groupe sont des hypothèses (UR-234). La
-documentation dit les extensions « normalized to lowercase » (`reference.mdx`, « File Type Filtering ») ; le fake rend
-les valeurs telles qu'envoyées.
+Une option ne garde que les champs de son type ; les champs propres à un autre type ne sont pas lus. Les codes du
+`file_types` d'une commande et la casse des noms de groupe sont des hypothèses (UR-234). La commande garde et rend les
+extensions en minuscules (documenté, `reference.mdx`, « File Type Filtering »).
 
 **Localisations** (`ReadLocalizations`) : un objet (`MODEL_TYPE_CONVERT` sinon) dont chaque clé est l'une des
 locales de `reference.mdx` (`BASE_TYPE_CHOICES` à `name_localizations.<clé>` sinon, la liste **sans guillemets**,

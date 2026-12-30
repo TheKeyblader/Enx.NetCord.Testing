@@ -20,7 +20,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 /// <c>50006</c>), choices for 8 (at most 25), a modal for 9; it is ignored for 1, 6, 12 and 13. Message components are judged by
 /// <see cref="ComponentValidation"/> (the structure rules of every route that sends a message) and kept as normalized JSON
 /// (<see cref="MessageComponents"/>); those of a modal are judged by its modal entry point
-/// (<see cref="ComponentValidation.ReadModalComponents"/>) and kept as sent. The <c>poll</c> of a 4 is read by <see cref="PollValidation"/> and refused
+/// (<see cref="ComponentValidation.ReadModalComponents"/>) and kept as sent, <c>file_types</c> apart. The <c>poll</c> of a 4 is read by <see cref="PollValidation"/> and refused
 /// with the <c>EPHEMERAL</c> flag; one the state makes ephemeral is refused there. The message readers are the
 /// ones of the message routes (<see cref="MessageFormReaders"/>, embeds through <see cref="EmbedValidation"/>), with the same rules as the
 /// followups and <c>@original</c> since M2-03: <c>allowed_mentions</c> <c>parse</c> exclusive with its lists, and the <c>title</c> of an
@@ -334,9 +334,9 @@ internal static class InteractionCallbackValidators
         var title = ReadRequiredString(root, "title", 1, 45, scope);
         var components = ComponentValidation.ReadModalComponents(root, "components", scope);
 
-        // A returned array may hold refused components: only an empty scope makes a modal. The state keeps it as sent.
+        // A returned array may hold refused components: only an empty scope makes a modal. The state keeps it as sent, file_types apart.
         return scope.IsEmpty && customId is not null && title is not null && components is { } valid
-            ? new InteractionModalValue(customId, title, valid.Clone())
+            ? new InteractionModalValue(customId, title, ComponentValidation.NormalizeModalComponents(valid))
             : null;
     }
 
