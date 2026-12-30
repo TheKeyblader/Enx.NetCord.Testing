@@ -301,6 +301,12 @@ Pièges et conventions de test :
   dans les intents par défaut de NetCord. Démarrer ou terminer un événement de stage donne deux dispatchs, la scène d'abord ;
   dans un salon non vu, celui de la scène seul : ne les suppose jamais par paires. Échéance d'un événement externe
   paresseuse, comme celle d'un sondage. Modèles : `ScheduledEventDispatchTests`, `StageInstanceDispatchTests`.
+- **Auto-modération** : `AUTO_MODERATION_RULE_*` sous `AutoModerationConfiguration`, l'exécution sous
+  `AutoModerationExecution`, inclus dans les intents par défaut de NetCord, réservés à `MANAGE_GUILD` par l'état. Seul
+  `TriggerAutoModeration` déclenche une règle. Pour voir tout ce qu'elle fait, ajoute `GuildMessages` (message, alerte),
+  `GuildUsers` (timeout) et `MessageContent` (`content`, `matched_content`, `embeds` de l'alerte). Un `d` qui n'est pas un
+  message mais dont des champs exigent `MESSAGE_CONTENT` choisit entre deux formes dans `Shaped`, sans
+  `MessageContentAccess`. Modèles : `AutoModerationDispatches.ExecutionOf`, `AutoModerationDispatchTests`.
 - **Présence d'un tiers** : `discord.Seed.SetPresence(userId, UserStatusType.Online, new() { Activities = …, Platforms = … })`,
   avec `GatewayIntents.GuildPresences` (absent des intents par défaut de NetCord) ; une présence identique ne dispatche rien,
   et l'arrivée d'un membre en ligne non plus. `presence.User` n'a que son `Id`.
