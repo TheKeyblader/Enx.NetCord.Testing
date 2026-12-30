@@ -1167,6 +1167,7 @@ var rule = await rest.CreateAutoModerationRuleAsync(
     },
     cancellationToken: Ct
 );
+Assert.True(rule.TriggerMetadata.MentionRaidProtectionEnabled);
 
 var modified = await rest.ModifyAutoModerationRuleAsync(
     guild.Id,
