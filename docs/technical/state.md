@@ -2980,7 +2980,7 @@ du bot, group DM ; application sans utilisateur bot (`@everyone`). 06B reprend a
 | HE5 | emoji inconnu ou inutilisable, embeds, `emoji` des composants et d'un sondage : non jugés | écart assumé, à sonder |
 | HE6 | un texte gardé n'est pas rejugé ; une édition ne rejuge que le texte qu'elle envoie | hypothèse |
 
-Point utilisateur à attribuer (test manuel) pour HE1 à HE6.
+Test manuel : UR-230 ([`user-review.md`](../user-review.md)).
 
 ### Seed des emojis et stickers
 
