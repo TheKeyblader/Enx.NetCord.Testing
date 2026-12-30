@@ -73,8 +73,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 ## M5 — Hosting
 
 - [ ] M5-04 — (demande `dotnet publish` et le lancement du binaire, hors de la liste blanche du shell : accord de l’utilisateur ou job de CI) Publier un petit host en Native AOT et l'exécuter, pour prouver ce que les analyseurs ne montrent pas — test-engineer — M5-01
-- [~] (test-engineer ; en relecture) M5-ERGO-01C — `HostTests` et `TextCommandTests.AssertReplied` par `discord.Messages` — test-engineer — M5-ERGO-01B
-- [ ] M5-ERGO-01D — Guides : lire ce que le bot a envoyé, attendre un handler qui se suspend ; changer ensemble le guide et sa copie `Guides/ServicesGuideTests.cs` (lit encore `RequestBody` pour `"42"`) — docs-writer — M5-ERGO-01C
+- [ ] M5-ERGO-01D — Guides : lire ce que le bot a envoyé, attendre un handler qui se suspend ; changer ensemble le guide et sa copie `Guides/ServicesGuideTests.cs` (lit encore `RequestBody` pour `"42"`) ; `06-hosting.md:184` (ancienne assertion de `HostTests`), `05-services.md:93-97` (réponse lue dans `discord.Recorded`) — docs-writer — M5-ERGO-01C
 - [ ] M3-ADR-12E-ACC — Passer 12E de l'ADR 0012 à « Accepté » (statut seulement) — architect — UR-235
 - [ ] DOC-SYNC-01 — Skill `discord-parity`, procédure « Sync » : renvoi vers les seams Hosting de `sources.md` et relecture de `CreateConfiguration` **avant** de lancer les tests sur un nouveau paquet NetCord (une propriété de transport non transmise laisserait partir des requêtes vers le vrai Discord) — general — PAR-SEAM-05
 - [ ] M5-ADR-10-ACC — (joindre, avant l'acceptation : renvoi « Lots » de `hosting.md`, qui n'existe plus ; en-tête « à créer : M5-00, PAR-SEAM-05 », livrés ; remarque XML de `PostAsync`, plus stricte que le code) ADR 0010 : passer « acceptée » après l'avis de l'utilisateur (UR-217 à UR-219) — architect — réponses
