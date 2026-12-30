@@ -590,8 +590,9 @@ Plusieurs de ces règles restent à confirmer sur Discord (UR-210, UR-214). Dét
   pour ses webhooks (à confirmer). Le suivi d'un salon d'annonces, qui l'envoie aussi sur Discord, n'est
   pas livré.
 - Invitations : `INVITE_CREATE` et `INVITE_DELETE` (intent `GuildInvites`) suivent la création et la
-  suppression par REST, suppression du salon comprise. Une invitation réutilisée (même salon, mêmes
-  réglages, sans `Unique = true`) ou expirée n'envoie rien. Le comportement de Discord à la réutilisation,
+  suppression par REST, suppression du salon comprise, et les [gestes du seed](07-recipes.md#savoir-qui-a-invité-qui)
+  (`channel.Invite`, `guild.DeleteInvite`, épuisement par `InviteCode`). Une invitation réutilisée (même salon,
+  mêmes réglages, sans `Unique = true`) ou expirée n'envoie rien. Le comportement de Discord à la réutilisation,
   à l'expiration et à la suppression du salon reste à confirmer ([parité](../parity/gateway.md)).
 - Aucune limite de débit Gateway ni expiration de session dans le temps.
 

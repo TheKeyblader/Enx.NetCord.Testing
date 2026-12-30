@@ -506,6 +506,6 @@ La liste à jour est dans [`docs/parity/`](../parity/README.md) et [`docs/roadma
 | Interactions (autocomplete, menus, éphémères, followups) | [`docs/technical/interactions.md`](../technical/interactions.md) |
 | Harnais Services | [guide Services](05-services.md), [`docs/technical/services.md`](../technical/services.md), [ADR 0008](../adr/0008-services-harness.md) |
 | Assertions | [`docs/technical/assertions.md`](../technical/assertions.md), [ADR 0012](../adr/0012-agnostic-assertions.md) |
-| Guilde Community, permissions (`50013`), emojis personnalisés, fils, sondages | [recettes](07-recipes.md) |
+| Guilde Community, permissions (`50013`), emojis personnalisés, fils, sondages, invitations | [recettes](07-recipes.md) |
 | Hosting (host Gateway, bot HTTP) | [guide Hosting](06-hosting.md), [`docs/technical/hosting.md`](../technical/hosting.md), [ADR 0010](../adr/0010-hosting-integration.md) |
 | Parité et limites | [`docs/parity/`](../parity/README.md) |

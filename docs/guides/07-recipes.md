@@ -27,6 +27,7 @@ using Xunit;
 - [Tester les sondages](#tester-les-sondages) : [votes](#envoyer-un-sondage-et-recevoir-les-votes),
   [fin](#terminer-le-sondage-et-lire-le-résultat), [échéance](#échéance),
   [refus](#ce-qui-est-refusé)
+- [Savoir qui a invité qui](#savoir-qui-a-invité-qui) : invitations, `uses`, épuisement
 
 ## Tester une guilde Community
 
@@ -729,3 +730,104 @@ Assert.Throws<InvalidOperationException>(() => general.Vote(poll.Id, 2, alice));
 
 Détail : [ADR 0021](../adr/0021-polls.md), [`state.md`](../technical/state.md) (« Sondages »),
 [`gateway.md`](../technical/gateway.md) (« Sondages »).
+
+## Savoir qui a invité qui
+
+Discord ne dit pas par quelle invitation un membre est arrivé : le bot garde les `uses` de chaque invitation,
+et cherche à l'arrivée celle qui a augmenté. `channel.Invite(inviterId)` crée une invitation et rend son code,
+`SeededMemberOptions.InviteCode` fait entrer un membre par elle.
+
+Il faut au bot :
+
+| Pour | Intent | Permission |
+| --- | --- | --- |
+| `GUILD_MEMBER_ADD` | `GuildUsers` (privilégié) | — |
+| lire les `uses` (`GetGuildInvitesAsync`) | — | `MANAGE_GUILD` |
+| `INVITE_CREATE`, `INVITE_DELETE` | `GuildInvites` | `MANAGE_CHANNELS` dans le salon |
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test", botPermissions: Permissions.ManageGuild);
+var (alice, bob) = (guild.Member("alice"), guild.Member("bob"));
+var general = guild.TextChannel("general");
+var fromAlice = general.Invite(alice);
+general.Invite(bob);
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers });
+
+// The bot under test: it remembers the uses, then looks for the invite whose uses went up.
+var uses = new Dictionary<string, int>();
+var invitedBy = new Dictionary<ulong, ulong>();
+client.GuildUserAdd += async member =>
+{
+    foreach (var invite in await client.Rest.GetGuildInvitesAsync(member.GuildId, cancellationToken: Ct))
+    {
+        if (invite.Uses > uses.GetValueOrDefault(invite.Code))
+        {
+            invitedBy[member.Id] = invite.Inviter!.Id;
+        }
+
+        uses[invite.Code] = invite.Uses!.Value;
+    }
+};
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+foreach (var invite in await client.Rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct))
+{
+    uses[invite.Code] = invite.Uses!.Value;
+}
+
+var carol = guild.Member("carol", options: new() { InviteCode = fromAlice });
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Equal(alice, invitedBy[carol]);
+```
+
+`INVITE_CREATE` annonce toujours `uses: 0`, même pour une invitation seedée déjà utilisée
+(`SeededInviteOptions.Uses`) : lisez les `uses` par REST.
+
+### Invitation épuisée ou révoquée
+
+Le membre qui prend la dernière utilisation (`MaxUses`) supprime l'invitation : le bot reçoit
+`INVITE_DELETE` **puis** `GUILD_MEMBER_ADD` (à confirmer, UR-230). L'invitation n'est alors plus dans la liste,
+et comparer les `uses` ne suffit plus : gardez celle que `INVITE_DELETE` vient d'annoncer. `guild.DeleteInvite`
+la révoque comme le ferait un modérateur.
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test", botPermissions: Permissions.ManageGuild | Permissions.ManageChannels);
+var alice = guild.Member("alice");
+var general = guild.TextChannel("general");
+var single = general.Invite(alice, new SeededInviteOptions { MaxUses = 1 });
+var other = general.Invite(alice);
+using var client = discord.CreateGatewayClient(
+    new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers | GatewayIntents.GuildInvites }
+);
+var events = new List<string>();
+client.InviteDelete += invite =>
+{
+    events.Add($"delete {invite.InviteCode}");
+    return default;
+};
+client.GuildUserAdd += member =>
+{
+    events.Add("join");
+    return default;
+};
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+guild.Member("bob", options: new() { InviteCode = single });
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Equal([$"delete {single}", "join"], events);
+var left = await client.Rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct);
+Assert.Equal([other], left.Select(invite => invite.Code));
+
+guild.DeleteInvite(other);
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Equal($"delete {other}", events[^1]);
+```
+
+Détail : [`state.md`](../technical/state.md) (« Invitations par le seed »),
+[`gateway.md`](../technical/gateway.md) (« Invitations »).
