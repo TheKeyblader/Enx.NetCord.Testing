@@ -346,6 +346,7 @@ Implémentation :
 - [x] M4-ADR-22 — Fait (merge M4-ADR-22, commits `69f250bf`, `4bb69a7d`, `44ea9f91` ; APPROVE en seconde revue ; UR-238 à UR-241) — ADR 0022 : événements planifiés, stage instances, auto-modération (état, seed, REST, Gateway, découpage de M4-REST-07) — architect — M4-REST-01, M4-REST-05A
 - [x] M4-REST-10B — Fait (merge M4-REST-10B, commits `78c55d70`, `bcb3722c` ; APPROVE, `50086` laissé ⬜ faute de déclencheur documenté ; UR-237) — `50074` (suppression du salon des règles ou des mises à jour d'une guilde `COMMUNITY`) et `50086` (ADR 0018 § 6) — rest-implementer — M4-REST-10
 - [x] PAR-INT-14B — Fait (merge M4-REST-10B, commit `d5433a0a`) — `file_types` normalisés : XML doc d'`InteractionModal.Components` et `docs/technical/interactions.md` — interactions-implementer — PAR-INT-14
+- [x] MP-ALIGN-07B — Fait (merge MP-ALIGN-07B, commits `da540396`, `93131d93` ; APPROVE ; lancement en MP-RUN-02B) — Passer en ancienne réponse l'attendu « current fake » d'UR-019 étape 9 — discord-prober — PAR-REST-07B
 
 ## M5 — Hosting
 
