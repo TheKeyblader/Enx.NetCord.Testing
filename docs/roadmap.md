@@ -37,7 +37,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] MP-RUN-19 — Lancer hors d'OpenCode : `run UR-204`, `run UR-215` (sans geste), `run UR-205` (4 gestes ; couvre UR-221 en partie), puis avec *Community* sur `$G1` : `run UR-207`, `run UR-208` (sans geste), `run UR-206` (1 geste) ; bot à un seul rôle et sans *Administrator* pour UR-204 et UR-206 ; permissions exactes dans [`probe.md`](technical/probe.md), « Fils » ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-THREAD-01
 - [ ] MP-RUN-20 — Lancer hors d'OpenCode : `run UR-214` (5 gestes), `run UR-088` (1 geste, ~6 min ; **noter d'abord le salon système et le salon AFK de `$G1`**), `run UR-216` (8 gestes ; à lancer seule, elle change les droits du bot) ; après un arrêt brutal, remettre les réglages listés, puis `sweep` deux fois ; prérequis dans `plan` et [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-PERM-02
 - [ ] MP-RUN-21 — Lancer hors d'OpenCode : `run UR-223`, puis `run UR-223 --steps 4` ; `run UR-226` ; `run UR-225` (*Community*), puis, facultatif, `run UR-225 --steps 1` (~2 h 10) ; `run UR-231` (3 gestes, *Community* ; noter ce que montre le client au clic) ; `run UR-228` (5 gestes, timeout de **5 minutes** ; s'il s'arrête pendant l'étape 5, lever le timeout puis `sweep`) ; bot à un seul rôle, sans *Administrator* ; prérequis dans `plan` et [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-THREAD-02
-- [~] (architect) MP-ADR-15I — (accord de l'utilisateur, UR-236, 2026-12-30) Amendement de l'ADR 0015 : `expire` permis sur un sondage créé par la run, et `answers/{n}` non lu comme un ID de cible ; automatiserait UR-233 2, 3 et 7.b — architect — UR-236
+- [~] (architect ; `241ec2f2`, arrêté au quota : resserrer `answers/{n}` à un sondage de la run, puis relecture normale) MP-ADR-15I — (accord de l'utilisateur, UR-236, 2026-12-30) Amendement de l'ADR 0015 : `expire` permis sur un sondage créé par la run, et `answers/{n}` non lu comme un ID de cible ; automatiserait UR-233 2, 3 et 7.b — architect — UR-236
 - [ ] MP-POLL-03 — Code de MP-ADR-15I dans la sonde (`expire` sur un sondage de la run, `answers/{n}`), étapes d'UR-233 qu'il automatise — discord-prober — MP-ADR-15I
 - [ ] MP-ADR-15H — (facultatif, à décider avec l'utilisateur) Amendement de l'ADR 0015 : la sonde pourrait ajouter et retirer `$Second` dans un fil créé par la run ; automatiserait UR-205 2 et 3 et une partie d'UR-221 — architect — MP-THREAD-01
 - [ ] M4-REST-02C — Webhooks de type 2 : `POST /channels/{channel_id}/followers` (publie `WebhooksUpdated` pour le salon cible, `channel.mdx`), `source_guild`/`source_channel` — rest-implementer — M4-REST-02
@@ -54,9 +54,9 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] PAR-ERR-EVENT — `errors.md` : `10067`, `10070`, `30038`, `150006`, `180000`, `180002` ; justification de `10071`, `20031`, `200000`, `200001`, `240000` — parity-auditor — M4-REST-07C
 - [ ] M4-T-07 — Conformité des événements planifiés, scènes et règles d'auto-modération — test-engineer — M4-REST-07E
 - [ ] MP-EVENT-01 — Sonde des hypothèses SE, SI et AM jouables par le bot (UR-239 à UR-241) — discord-prober — M4-REST-07C
-- [~] (architect) M4-ADR-22-ACC — ADR 0022 et 0023 « Acceptées », points utilisateur attribués, `architecture.md` — architect — UR-238, UR-242
+- [~] (architect ; `a1e261fe` sur feat/MP-ADR-15I, à relire) M4-ADR-22-ACC — ADR 0022 et 0023 « Acceptées », points utilisateur attribués, `architecture.md` — architect — UR-238, UR-242
 - [ ] M4-REST-08F — ADR 0023 : événements, scènes, règles et leurs exécutions — rest-implementer — M4-REST-08E, M4-REST-07C
-- [ ] DOC-ARCH-06 — `architecture.md` : 08B, 08C (et lots suivants livrés) — architect — M4-REST-08B, M4-REST-08C
+- [~] (architect ; `a1e261fe` sur feat/MP-ADR-15I, à relire) DOC-ARCH-06 — `architecture.md` : 08B, 08C (et lots suivants livrés) — architect — M4-REST-08B, M4-REST-08C
 - [ ] M4-T-08 — Conformité du journal d'audit, ce que 08A à 08D n'ont pas couvert — test-engineer — M4-REST-08B, M4-REST-08C
 - [ ] DOC-AUDIT-02 — `07-recipes.md`, journal d'audit : liste des actions « pas encore » journalisées à réduire après 08D, 08E et 08F — docs-writer — M4-REST-08F
 - [ ] MP-AUDIT-01 — Sonde des hypothèses AL jouables (UR-243 à UR-245) — discord-prober — M4-REST-08A
@@ -71,7 +71,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 ## M5 — Hosting
 
 - [ ] M5-04 — (demande `dotnet publish` et le lancement du binaire, hors de la liste blanche du shell : accord de l’utilisateur ou job de CI) Publier un petit host en Native AOT et l'exécuter, pour prouver ce que les analyseurs ne montrent pas — test-engineer — M5-01
-- [~] (architect) M3-ADR-12E-ACC — Passer 12E de l'ADR 0012 à « Accepté » (statut seulement) — architect — UR-235
+- [~] (architect ; `a1e261fe` sur feat/MP-ADR-15I, à relire) M3-ADR-12E-ACC — Passer 12E de l'ADR 0012 à « Accepté » (statut seulement) — architect — UR-235
 - [ ] DOC-SYNC-01 — Skill `discord-parity`, procédure « Sync » : renvoi vers les seams Hosting de `sources.md` et relecture de `CreateConfiguration` **avant** de lancer les tests sur un nouveau paquet NetCord (une propriété de transport non transmise laisserait partir des requêtes vers le vrai Discord) — general — PAR-SEAM-05
 - [ ] M5-ADR-10-ACC — (joindre, avant l'acceptation : renvoi « Lots » de `hosting.md`, qui n'existe plus ; en-tête « à créer : M5-00, PAR-SEAM-05 », livrés ; remarque XML de `PostAsync`, plus stricte que le code) ADR 0010 : passer « acceptée » après l'avis de l'utilisateur (UR-217 à UR-219) — architect — réponses
 
