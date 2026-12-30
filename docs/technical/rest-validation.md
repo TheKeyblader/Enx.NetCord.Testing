@@ -978,8 +978,8 @@ Corps du `POST` (`CreateGuildInviteRequest`), chaque champ facultatif et nullabl
   corps **absent** n'est pas une erreur : NetCord n'en envoie pas quand `InviteProperties` est `null`, alors que
   les docs exigent `{}` (hypothèse, à confirmer (UR-088)). Un corps `multipart/form-data` (`target_users_file`) n'est pas
   servi : `50109`.
-- Le `X-Audit-Log-Reason` est accepté, rien n'est stocké : ces routes n'écrivent pas encore au journal d'audit
-  (M4-REST-08E).
+- Le `X-Audit-Log-Reason` d'une création ou d'une suppression va à l'entrée 40 ou 42 (« Journal d'audit »,
+  « Raison »).
 - Le code de l'invitation est **dérivé du générateur de Snowflakes** (voir `state.md`), pas d'un `Random`.
 
 ## Webhooks
@@ -2273,7 +2273,7 @@ Hypothèses propres au lot 05B, qu'UR-192 ne teste pas (**UR-201**) :
 - dans le lot de positions de rôles, la position d'arrivée est jugée comme le rôle, et une entrée sans `position` l'est
   aussi.
 
-## Journal d'audit (M4-REST-08A, 08B, 08D)
+## Journal d'audit (M4-REST-08A, 08B, 08D, 08E)
 
 Décision : [ADR 0023](../adr/0023-audit-log.md) (proposée). Modèle, origine d'une entrée, enregistreur, lecture et table
 des actions par opération : [`state.md`](state.md), section de même nom. Dans `Rest/` : `Routes/AuditLog/`
@@ -2306,8 +2306,9 @@ recopie les propriétés de l'entrée sérialisée et ajoute `guild_id` ([`gatew
 - **Réponse** : huit tableaux **toujours présents** (requis par la spec ; NetCord en fait huit dictionnaires et lève sur
   un `null` ou un ID en double) : `audit_log_entries`, `users`, `webhooks`, `threads`, `guild_scheduled_events`,
   `auto_moderation_rules`, `integrations` et `application_commands`. Les deux derniers sont toujours vides (AL4) ;
-  `webhooks`, `threads`, `guild_scheduled_events` et `auto_moderation_rules`, typés par les DTO des routes de ces
-  objets, restent vides tant qu'aucune action ne les vise (08E, 08F).
+  `webhooks` (`IncomingWebhookResponse`, **sans `token`**, avec `user`) et `threads` (le DTO d'un fil) portent les
+  cibles des entrées rendues qui existent encore ([`state.md`](state.md), « Lecture ») ; `guild_scheduled_events` et
+  `auto_moderation_rules` restent vides tant qu'aucune action ne les vise (08F).
 - **Entrée** : `id`, `action_type`, `user_id`, `target_id` (chaîne ou `null`, toujours présent) ; `reason` omis quand
   il est nul, `changes` quand il est vide, `options` quand il est nul (`AuditLogWire.ToEntry`).
 - `users` contient toujours l'auteur de chaque entrée rendue : `RestAuditLogEntry.User` lève sinon.
@@ -2323,7 +2324,9 @@ recopie les propriétés de l'entrée sérialisée et ajoute `guild_id` ([`gatew
   et `Serialization/` ne connaît pas `State/`. La clé `type` d'un overwrite est un nombre dans `changes` et une chaîne
   dans `options`.
 
-À implémenter (08E, 08F) : **objets liés**, le DTO que la route de l'objet rend déjà ; un webhook sans `token` (AL4).
+**Objets liés** (`AuditLogWire`) : le DTO que la route de l'objet rend déjà (`WebhookWire`, `ChannelWire`). Le `token`
+d'un webhook est omis (`IncomingWebhookResponse.Token` nullable, nul ici seulement) (AL4). À implémenter (08F) : les
+événements planifiés et les règles d'auto-modération.
 
 ### Raison
 
@@ -2349,11 +2352,11 @@ Chacune garde sa ligne de parité 🟡 « à confirmer » ; « sonde » : jouabl
 | AL1 | guilde inconnue 404 `10004`, sans le bot 403 `50001`, sans `VIEW_AUDIT_LOG` 403 `50013` | permission documentée ; statuts : hypothèse | sonde : lire sans la permission |
 | AL2 | `action_type` hors de la liste ⇒ 400 `50035` ; `limit` 0 ou 101 ⇒ `50035` | hypothèse | sonde : `action_type=9999`, `limit=0` |
 | AL3 | `before` et `after` ensemble : `before` seul ; `target_id` filtre | ordre de chaque curseur documenté ; le reste : hypothèse (spec seule pour `target_id`) | sonde : les deux curseurs, puis `target_id` |
-| AL4 | `users` = auteurs et utilisateurs visés ; webhooks sans `token` ; objets supprimés absents ; `integrations` et `application_commands` vides | fils : documenté (note de « Audit Log Structure ») ; le reste : hypothèse | sonde : relever les huit listes après un ban, un webhook créé puis supprimé |
+| AL4 | `users` = auteurs et utilisateurs visés ; `webhooks` et `threads` = cibles des entrées rendues, par ID croissant, même dans un salon que le bot ne voit pas ; webhooks sans `token` ; objets supprimés absents ; `integrations` et `application_commands` vides | fils : documenté (note de « Audit Log Structure ») ; le reste : hypothèse | sonde : relever les huit listes après un ban, un webhook créé puis supprimé |
 | AL5 | pas d'entrée sans effet ; pas d'entrée de modification sans clé changée. La `position` n'est pas comparée : un `PATCH /channels` qui ne change qu'elle n'écrit ni 11 ni 16 | hypothèse | sonde : `PATCH` d'un rôle avec son nom actuel ; `PATCH` d'un salon avec sa seule `position` |
-| AL6 | n'écrivent rien : message supprimé par son auteur, départ, purge et expulsion d'un ban, contenu d'un salon supprimé, membres d'un rôle supprimé, ban répété, archivage et expirations | hypothèse | sonde : chaque geste, puis lecture |
+| AL6 | n'écrivent rien : message supprimé par son auteur, départ, purge et expulsion d'un ban, contenu d'un salon supprimé, membres d'un rôle supprimé, ban répété, archivage et expirations, invitation réutilisée ou épuisée, désarchivage d'un fil par un message, membres d'un fil | hypothèse | sonde : chaque geste, puis lecture |
 | AL7 | fusion : même action, auteur, cible et salon, moins de 5 minutes après la **création** de l'entrée ; `count` additionné ; ID et raison gardés | fusion et absence d'event documentées ; clé, durée et fenêtre fixe : hypothèse (durée rapportée par des tiers) | sonde : deux suppressions à 10 s, puis une troisième après 6 min ; deux salons |
-| AL8 | cible de 72, 74, 75 : l'auteur du message (pour le message d'un webhook, l'ID du webhook, qui n'est pas dans `users`) ; de 73 : le salon ; de 26 et 27 : `null` ; de 83 à 85 : la scène, par son ID, le salon étant dans `options.channel_id` | `options` documentées ; cibles : hypothèse | sonde : relever `target_id` (83 à 85 : dans une guilde de test qui a un salon stage) |
+| AL8 | cible de 72, 74, 75 : l'auteur du message (pour le message d'un webhook, l'ID du webhook, qui n'est pas dans `users`) ; de 73 : le salon ; de 26, 27, 40 et 42 : `null` ; de 83 à 85 : la scène, par son ID, le salon étant dans `options.channel_id` | `options` documentées ; cibles : hypothèse | sonde : relever `target_id` (83 à 85 : dans une guilde de test qui a un salon stage) |
 | AL9 | un `PATCH` de membre donne 24, puis 25, puis 26 ou 27, une entrée chacune au plus | hypothèse | sonde : pseudo et rôle dans un même `PATCH` |
 | AL10 | le pseudo du bot par `…/members/@me` écrit 24, auteur = cible | hypothèse | sonde |
 | AL11 | `bulk-ban` : une entrée 22 par banni, même raison | hypothèse | sonde : deux utilisateurs |
@@ -2423,6 +2426,6 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
-| M4-REST-08E, 08F | ADR 0023 : valeurs de `changes` et clés d'`options` des autres familles, objets liés, statut des hypothèses (« Journal d'audit ») |
+| M4-REST-08F | ADR 0023 : valeurs de `changes` et clés d'`options` des événements planifiés, des scènes et de l'auto-modération, objets liés, statut des hypothèses (« Journal d'audit ») |
 | M4-REST-03B | `guild_scheduled_event` de `GET /invites/{code}` : rendu quand `guild_scheduled_event_id` nomme un événement `SCHEDULED` ou `ACTIVE` de la guilde de l'invitation, omis sans erreur sinon (ADR 0022, § 7) |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |

@@ -203,8 +203,12 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   l'écriture ou un départ sur soi-même (`IsAuditAuthor`) ne préparent rien. Des `options` avec `Count` **fusionnent** d'elles-mêmes
   (même action, auteur, cible et salon, moins de cinq minutes). `changes` porte des valeurs typées (`AuditValue` :
   ajouter le type manquant et son écriture dans `AuditLogWire`), jamais du JSON. Une action qui compare un objet avant et
-  après ajoute sa fonction à `State/AuditChanges.cs` (clés nommées comme le DTO de réponse) et enregistre par
-  `RecordAuditUnderLock(entry, AuditChanges.X(before, after))` : sans changement, rien. Un test qui compte les faits
+  après ajoute sa fonction à `State/AuditChanges.cs` (clés nommées comme le DTO de réponse ; jamais un secret comme le
+  jeton d'un webhook) et enregistre par `RecordAuditUnderLock(entry, AuditChanges.X(before, after))` : sans changement,
+  rien. L'entrée se prépare dans la méthode que la route partage avec ses voisines (`ApplyWebhookChangeUnderLock`), pas
+  dans chaque route ; les routes à jeton et le seed n'ont pas d'origine et n'écrivent donc rien. Un test qui archive par
+  l'horloge pendant une requête s'abonne aux faits **avant** d'avancer l'horloge : `SubscribeGateway` fait aussi courir
+  la passe des échéances. Un test qui compte les faits
   d'une requête du bot écarte l'entrée par `WithoutAuditEntry(action)` (`State/StateTestSupport`), qui l'affirme. Un
   geste du seed qu'un modérateur peut signer lit `SeedGuard.ReadModeratorReason` avant tout autre contrôle, puis entoure
   l'opération de `using var origin = ActAsModerator(…)`, **y compris sans modérateur** (il efface l'origine ambiante).
