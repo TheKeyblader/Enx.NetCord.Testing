@@ -151,7 +151,15 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.MissingPermissions, input.UserId);
             }
 
-            return ApplyBan(guild, input.UserId, input.Reason, input.DeleteMessageSeconds, ReadClock());
+            var now = ReadClock();
+
+            // Banning a banned user writes no entry; neither the removal nor the purge of a ban has one of its own.
+            var entry = _bans.ContainsKey((guild.Id, input.UserId))
+                ? null
+                : PrepareAuditUnderLock(guild, AuditLogAction.MemberBanAdd, input.UserId, now);
+            var isNew = ApplyBan(guild, input.UserId, input.Reason, input.DeleteMessageSeconds, now);
+            RecordAuditUnderLock(entry);
+            return isNew;
         }
     }
 
@@ -181,12 +189,15 @@ internal sealed partial class FakeDiscordState
                 return refusal;
             }
 
-            if (!_bans.Remove((guild.Id, userId), out var ban))
+            if (!_bans.TryGetValue((guild.Id, userId), out var ban))
             {
                 return new StateFailure(StateFailureKind.UnknownBan, userId);
             }
 
+            var entry = PrepareAuditUnderLock(guild, AuditLogAction.MemberBanRemove, userId, ReadClock());
+            _bans.Remove((guild.Id, userId));
             Publish(new BanRemoved(NextChangeNumber(), ban.ToSnapshot(), _users[userId].ToSnapshot()));
+            RecordAuditUnderLock(entry);
             return true;
         }
     }
@@ -251,10 +262,15 @@ internal sealed partial class FakeDiscordState
             }
 
             var now = ReadClock(); // one reading for the whole mutation (ADR 0003)
+
+            // Every entry is prepared before the first ban, and they follow all the bans: one entry for each banned user, in request order.
+            var entries = eligible.ConvertAll(userId => PrepareAuditUnderLock(guild, AuditLogAction.MemberBanAdd, userId, now));
             foreach (var userId in eligible)
             {
                 ApplyBan(guild, userId, input.Reason, input.DeleteMessageSeconds, now);
             }
+
+            entries.ForEach(RecordAuditUnderLock);
 
             return new BulkBanResult([.. eligible], failed.ToImmutable());
         }

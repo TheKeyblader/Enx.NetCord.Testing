@@ -213,6 +213,14 @@ internal sealed class RestPipeline(RestPipelineContext context)
             Track(attempt, fakeRequest);
         }
 
+        // The reason ranks with the validation of the body, and is only judged on the requests that would sign an entry with it.
+        var audited = ReceivesAuditOrigin(caller, entry.Operation.Method, entry.Operation.Template);
+        if (audited && CheckAuditLogReason(fakeRequest.AuditLogReason) is { } tooLong)
+        {
+            MarkRefused(attempt, entry, fakeRequest, tooLong.Status, tooLong.Code);
+            return WithOrdinaryHeaders(FakeRestResponse.From(tooLong), entry);
+        }
+
         // Step 3 bis (amendment 05I, § 3): the scope of a route that judges its body first.
         if (
             entry.Scope is { Order: RouteScopeOrder.AfterValidation } lateScope
@@ -244,8 +252,35 @@ internal sealed class RestPipeline(RestPipelineContext context)
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+
+        // The entries the handler's operation writes are signed by the bot, with the reason of the request (ADR 0023, § 1). Set in every
+        // case, so that nothing inherited from the caller's flow ever signs a request that receives no origin.
+        using var origin = context.State.ActAs(audited ? new AuditOrigin(caller.UserId, fakeRequest.AuditLogReason) : null);
         var result = await handler(fakeRequest, cancellationToken).ConfigureAwait(false);
         return WithOrdinaryHeaders(FakeRestResponse.From(result), entry);
+    }
+
+    /// <summary>
+    /// Whether the handler of a request runs with an audit log origin: a request of the bot that writes. A route whose path carries a token
+    /// (a webhook, an interaction) has none, even when the client also sends the bot's authorization, as NetCord always does (hypothesis,
+    /// UR-244).
+    /// </summary>
+    /// <param name="caller">The resolved caller.</param>
+    /// <param name="method">The method of the operation, in upper case.</param>
+    /// <param name="template">The template of the operation.</param>
+    /// <returns><see langword="true"/> when the request receives an origin.</returns>
+    internal static bool ReceivesAuditOrigin(RestCaller caller, string method, string template) =>
+        caller.Kind == RestCallerKind.Bot
+        && method != "GET"
+        && !template.Split('/').Any(segment => segment is ['{', .., '}'] && RestRedaction.IsTokenName(segment[1..^1]));
+
+    // An audit log reason over 512 code points is refused before anything is written, in a 50035 of its own (hypothesis, UR-243).
+    private static DiscordError? CheckAuditLogReason(string? reason)
+    {
+        var errors = new FormErrors();
+        return reason is null || FormValidation.CheckMaxLength(reason, "reason", FakeDiscordState.MaxAuditLogReasonLength, errors)
+            ? null
+            : DiscordError.InvalidFormBody(errors);
     }
 
     // Step 2 bis a (ADR 0005, amendment 05I, § 1): every Snowflake parameter of the template, in the order of the path, in one 50035; only for
@@ -332,10 +367,10 @@ internal sealed class RestPipeline(RestPipelineContext context)
     }
 
     // `X-Audit-Log-Reason` is URL-encoded by the client (NetCord escapes it) and decoded by Discord (reference.mdx); a malformed
-    // escape is kept as sent (UnescapeDataString does not throw).
+    // escape is kept as sent (UnescapeDataString does not throw). A blank reason is none.
     private static string? ReadAuditLogReason(HttpRequestMessage request) =>
         request.Headers.TryGetValues("X-Audit-Log-Reason", out var values) && values.FirstOrDefault() is { } raw
-            ? Uri.UnescapeDataString(raw)
+            ? FakeDiscordState.NormalizeAuditLogReason(Uri.UnescapeDataString(raw))
             : null;
 
     // The requester's locale (application-commands.mdx): `X-Discord-Locale`, then `Accept-Language` (NetCord's `RestRequestProperties.Localization`,

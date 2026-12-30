@@ -606,6 +606,9 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.MissingPermissions, userId);
             }
 
+            // Who removes themself leaves: that is no kick.
+            var entry = IsAuditAuthor(userId) ? null : PrepareAuditUnderLock(guild, AuditLogAction.MemberKick, userId, ReadClock());
+
             EndVoiceStateUnderLock(guildId, userId);
             var snapshot = member.ToSnapshot();
             var user = _users[userId].ToSnapshot();
@@ -619,6 +622,7 @@ internal sealed partial class FakeDiscordState
             }
 
             Publish(new MemberRemoved(NextChangeNumber(), snapshot, user));
+            RecordAuditUnderLock(entry);
             return true;
         }
     }

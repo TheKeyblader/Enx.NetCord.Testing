@@ -18,6 +18,9 @@ internal sealed partial class FakeDiscordState
     /// </param>
     private void RunDeadlinesUnderLock(GuildEntity? guild, ref DateTimeOffset? now)
     {
+        // What the clock does is signed by nobody, even during the request that observes it (ADR 0023, § 1).
+        using var unsigned = ActAs(null);
+
         EndDuePollsUnderLock(ref now);
         StartAndEndDueScheduledEventsUnderLock(ref now);
         if (guild is not null)

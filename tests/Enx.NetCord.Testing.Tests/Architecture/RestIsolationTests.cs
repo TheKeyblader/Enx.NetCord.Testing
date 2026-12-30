@@ -71,6 +71,9 @@ public sealed class RestIsolationTests
         nameof(FakeDiscordState.GetWebhookMessage),
         nameof(FakeDiscordState.EditWebhookMessage),
         nameof(FakeDiscordState.DeleteWebhookMessage),
+        // The pipeline says who signs the audit log entries of the handler it calls (ADR 0023, § 1): it reads and writes no resource, and
+        // the operation the handler runs still judges its own StateCaller.
+        nameof(FakeDiscordState.ActAs),
     ];
 
     private const BindingFlags InstanceMembers =

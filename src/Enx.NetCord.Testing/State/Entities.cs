@@ -74,6 +74,9 @@ internal sealed class GuildEntity(ulong id, string name, ulong ownerId, long ord
     internal List<ulong> EmojiIds { get; } = [];
     internal List<ulong> StickerIds { get; } = [];
 
+    // The audit log, by creation order, so by ascending ID (ADR 0023). Its entries stay when the bot leaves.
+    internal List<AuditLogEntrySnapshot> AuditLog { get; } = [];
+
     internal GuildSnapshot ToSnapshot() =>
         new(Id, Name, OwnerId, IconHash, Description, Snowflake.CreatedAt(Id), Ordinal) { Settings = Settings, Features = Features };
 }

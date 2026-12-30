@@ -79,14 +79,14 @@ internal sealed record ScheduledEventSnapshot(
 /// <param name="Member">The membership of the user in the guild of the event, or <see langword="null"/> once they are no longer a member.</param>
 internal sealed record ScheduledEventSubscriber(UserSnapshot User, MemberSnapshot? Member);
 
-/// <summary>A scheduled event was created (the Gateway will turn it into <c>GUILD_SCHEDULED_EVENT_CREATE</c>, M4-REST-07D).</summary>
+/// <summary>A scheduled event was created (the Gateway turns it into <c>GUILD_SCHEDULED_EVENT_CREATE</c>).</summary>
 /// <param name="Number">The change number.</param>
 /// <param name="GuildId">The guild.</param>
 /// <param name="Event">The event.</param>
 internal sealed record ScheduledEventCreated(long Number, ulong GuildId, ScheduledEventSnapshot Event) : StateChange(Number);
 
 /// <summary>
-/// A scheduled event was modified, started, completed or canceled (<c>GUILD_SCHEDULED_EVENT_UPDATE</c>, M4-REST-07D). Every accepted
+/// A scheduled event was modified, started, completed or canceled (<c>GUILD_SCHEDULED_EVENT_UPDATE</c>). Every accepted
 /// modification publishes one, even without a change.
 /// </summary>
 /// <param name="Number">The change number.</param>
@@ -94,13 +94,13 @@ internal sealed record ScheduledEventCreated(long Number, ulong GuildId, Schedul
 /// <param name="Event">The event after the change.</param>
 internal sealed record ScheduledEventUpdated(long Number, ulong GuildId, ScheduledEventSnapshot Event) : StateChange(Number);
 
-/// <summary>A scheduled event was deleted, alone or with its channel (<c>GUILD_SCHEDULED_EVENT_DELETE</c>, M4-REST-07D).</summary>
+/// <summary>A scheduled event was deleted, alone or with its channel (<c>GUILD_SCHEDULED_EVENT_DELETE</c>).</summary>
 /// <param name="Number">The change number.</param>
 /// <param name="GuildId">The guild.</param>
 /// <param name="Event">The event as it was.</param>
 internal sealed record ScheduledEventDeleted(long Number, ulong GuildId, ScheduledEventSnapshot Event) : StateChange(Number);
 
-/// <summary>A user became interested in a scheduled event (<c>GUILD_SCHEDULED_EVENT_USER_ADD</c>, M4-REST-07D).</summary>
+/// <summary>A user became interested in a scheduled event (<c>GUILD_SCHEDULED_EVENT_USER_ADD</c>).</summary>
 /// <param name="Number">The change number.</param>
 /// <param name="GuildId">The guild.</param>
 /// <param name="EventId">The event.</param>
@@ -109,7 +109,7 @@ internal sealed record ScheduledEventDeleted(long Number, ulong GuildId, Schedul
 internal sealed record ScheduledEventUserAdded(long Number, ulong GuildId, ulong EventId, ulong UserId, ulong? ChannelId)
     : StateChange(Number);
 
-/// <summary>A user is no longer interested in a scheduled event (<c>GUILD_SCHEDULED_EVENT_USER_REMOVE</c>, M4-REST-07D).</summary>
+/// <summary>A user is no longer interested in a scheduled event (<c>GUILD_SCHEDULED_EVENT_USER_REMOVE</c>).</summary>
 /// <param name="Number">The change number.</param>
 /// <param name="GuildId">The guild.</param>
 /// <param name="EventId">The event.</param>

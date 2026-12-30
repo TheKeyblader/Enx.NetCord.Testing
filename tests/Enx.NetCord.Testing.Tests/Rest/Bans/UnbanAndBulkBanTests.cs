@@ -31,7 +31,9 @@ public sealed class UnbanAndBulkBanTests
         var gone = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildBanAsync(guild.Id, alice, cancellationToken: Ct));
         AssertError(gone, HttpStatusCode.NotFound, 10026);
         Assert.Empty(await rest.GetGuildBansAsync(guild.Id).ToListAsync(Ct));
-        var removed = Assert.IsType<BanRemoved>(Assert.Single(Drain(subscription)));
+        var facts = Drain(subscription);
+        Assert.Equal([typeof(BanRemoved), typeof(AuditLogEntryCreated)], facts.Select(fact => fact.GetType()));
+        var removed = Assert.IsType<BanRemoved>(facts[0]);
         Assert.Equal(
             (guild.Id, alice, "oops", "alice"),
             (removed.Ban.GuildId, removed.Ban.UserId, removed.Ban.Reason, removed.User.Username)
@@ -129,9 +131,19 @@ public sealed class UnbanAndBulkBanTests
         Assert.Null(discord.State.FindMessage(general.Id, recent));
         var facts = Drain(subscription);
 
-        // bob, then alice (and her recent message), then stranger
+        // bob, then alice (and her recent message), then stranger, then one audit log entry for each of them
         Assert.Equal(
-            [typeof(MemberRemoved), typeof(BanAdded), typeof(MemberRemoved), typeof(BanAdded), typeof(MessageDeleted), typeof(BanAdded)],
+            [
+                typeof(MemberRemoved),
+                typeof(BanAdded),
+                typeof(MemberRemoved),
+                typeof(BanAdded),
+                typeof(MessageDeleted),
+                typeof(BanAdded),
+                typeof(AuditLogEntryCreated),
+                typeof(AuditLogEntryCreated),
+                typeof(AuditLogEntryCreated),
+            ],
             facts.Select(f => f.GetType()).ToArray()
         );
         Assert.Equal(HttpStatusCode.OK, discord.Recorded.Requests.Last().StatusCode);

@@ -37,7 +37,9 @@ public sealed class RemoveAndAddMemberTests
         }
 
         Assert.Equal([discord.ApplicationId, guild.OwnerId, bob], remaining);
-        var removed = Assert.IsType<MemberRemoved>(Assert.Single(Drain(subscription)));
+        var facts = Drain(subscription);
+        Assert.Equal([typeof(MemberRemoved), typeof(AuditLogEntryCreated)], facts.Select(fact => fact.GetType()));
+        var removed = Assert.IsType<MemberRemoved>(facts[0]);
         Assert.Equal((alice, "alice"), (removed.Member.UserId, removed.User.Username));
         Assert.NotNull(discord.State.FindUser(alice)); // the user stays, only the membership goes
         Assert.Null(discord.State.FindMember(guild.Id, alice));

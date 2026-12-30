@@ -121,27 +121,27 @@ internal sealed record AutoModerationRuleSnapshot(
     EquatableArray<ulong> ExemptChannels
 );
 
-/// <summary>A rule was created (the Gateway will turn it into <c>AUTO_MODERATION_RULE_CREATE</c>, M4-REST-07E).</summary>
+/// <summary>A rule was created (the Gateway turns it into <c>AUTO_MODERATION_RULE_CREATE</c>).</summary>
 /// <param name="Number">The change number.</param>
 /// <param name="GuildId">The guild.</param>
 /// <param name="Rule">The rule.</param>
 internal sealed record AutoModerationRuleCreated(long Number, ulong GuildId, AutoModerationRuleSnapshot Rule) : StateChange(Number);
 
 /// <summary>
-/// A rule was modified (<c>AUTO_MODERATION_RULE_UPDATE</c>, M4-REST-07E). Every accepted modification publishes one, even without a change.
+/// A rule was modified (<c>AUTO_MODERATION_RULE_UPDATE</c>). Every accepted modification publishes one, even without a change.
 /// </summary>
 /// <param name="Number">The change number.</param>
 /// <param name="GuildId">The guild.</param>
 /// <param name="Rule">The rule after the change.</param>
 internal sealed record AutoModerationRuleUpdated(long Number, ulong GuildId, AutoModerationRuleSnapshot Rule) : StateChange(Number);
 
-/// <summary>A rule was deleted (<c>AUTO_MODERATION_RULE_DELETE</c>, M4-REST-07E).</summary>
+/// <summary>A rule was deleted (<c>AUTO_MODERATION_RULE_DELETE</c>).</summary>
 /// <param name="Number">The change number.</param>
 /// <param name="GuildId">The guild.</param>
 /// <param name="Rule">The rule as it was.</param>
 internal sealed record AutoModerationRuleDeleted(long Number, ulong GuildId, AutoModerationRuleSnapshot Rule) : StateChange(Number);
 
-/// <summary>An action of a triggered rule ran (<c>AUTO_MODERATION_ACTION_EXECUTION</c>, M4-REST-07E): one fact per action that runs.</summary>
+/// <summary>An action of a triggered rule ran (<c>AUTO_MODERATION_ACTION_EXECUTION</c>): one fact per action that runs.</summary>
 /// <param name="Number">The change number.</param>
 /// <param name="GuildId">The guild.</param>
 /// <param name="Action">The action.</param>

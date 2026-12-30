@@ -1,3 +1,4 @@
+using Enx.NetCord.Testing.Rest.Routes.AuditLog;
 using Enx.NetCord.Testing.Rest.Routes.AutoModeration;
 using Enx.NetCord.Testing.Rest.Routes.Bans;
 using Enx.NetCord.Testing.Rest.Routes.Channels;
@@ -50,6 +51,7 @@ internal static class RestRoutes
         .. AutoModerationRoutes.Bindings,
         .. TypingRoutes.Bindings,
         .. BanRoutes.Bindings,
+        .. AuditLogRoutes.Bindings,
         .. RecipientRoutes.Bindings,
         .. InteractionRoutes.Bindings,
         .. CommandRoutes.Bindings,

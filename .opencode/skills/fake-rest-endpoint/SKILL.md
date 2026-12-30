@@ -190,9 +190,17 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 - **Corps absent** : `PUT …/bans/{user_id}` et `POST …/bulk-ban` ont un corps requis ⇒ `TryReadJsonObject`
   rend `50109` ; `DELETE …/bans/{user_id}` en déclare un mais NetCord n'en envoie pas : son validateur ne le lit
   pas. NetCord n'écrit `delete_message_seconds` que s'il est non nul : `{}` est le corps courant.
-- **En-tête `X-Audit-Log-Reason`** : `FakeRestRequest.AuditLogReason` ; le validateur le recopie dans son
-  payload (`BanUserInput.Reason`), l'état le stocke (ce n'est pas un journal d'audit). NetCord :
-  `new RestRequestProperties { AuditLogReason = "…" }` passé en `properties:`.
+- **En-tête `X-Audit-Log-Reason`** : `FakeRestRequest.AuditLogReason` (vide = `null`). Le journal d'audit le
+  reçoit sans rien faire (voir ci-dessous) ; un validateur ne le recopie dans son payload que si la ressource le
+  stocke (ban). NetCord : `new RestRequestProperties { AuditLogReason = "…" }` passé en `properties:`.
+- **Écrire au journal d'audit** (ADR 0023 ; [`state.md`](../../../docs/technical/state.md), « Journal d'audit ») :
+  c'est l'**opération d'état** qui écrit, jamais un handler, et aucune ne reçoit l'auteur ni la raison en paramètre.
+  Après tous ses refus et **avant sa première écriture**, `var entry = PrepareAuditUnderLock(guild,
+  AuditLogAction.X, targetId, now)` (un brouillon par entrée ; `null` sans auteur ; peut lever en allouant l'ID),
+  puis, après ses `Publish`, `RecordAuditUnderLock(entry)`. Seulement là où l'opération publie son fait : un geste sans
+  effet, ou sur soi-même quand c'est un départ (`IsAuditAuthor`), ne prépare rien. Un geste du seed qui nomme son
+  auteur entoure l'opération de `using var origin = …` (`SeedGuard.ActAsModerator`). Une entrée consomme un
+  Snowflake et ajoute un fait `AuditLogEntryCreated` : les tests qui comptent les faits d'un geste le voient.
 - **Pagination à curseur que NetCord inverse** (bans, membres, guildes de l'utilisateur, `members-search`) : lire
   d'abord `PaginationProperties<T>.Prepare`, les énumérateurs de pagination et le commentaire « Reversed for a
   reason » du convertisseur, **avant** de choisir l'ordre rendu ; ce que fait le fake et les défauts de `limit` :

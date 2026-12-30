@@ -40,14 +40,14 @@ internal sealed record StageInstanceSnapshot(
     ulong? ScheduledEventId
 );
 
-/// <summary>A stage was opened (the Gateway will turn it into <c>STAGE_INSTANCE_CREATE</c>, M4-REST-07D).</summary>
+/// <summary>A stage was opened (the Gateway turns it into <c>STAGE_INSTANCE_CREATE</c>).</summary>
 /// <param name="Number">The change number.</param>
 /// <param name="GuildId">The guild.</param>
 /// <param name="Stage">The stage instance.</param>
 internal sealed record StageInstanceCreated(long Number, ulong GuildId, StageInstanceSnapshot Stage) : StateChange(Number);
 
 /// <summary>
-/// A stage instance was modified (<c>STAGE_INSTANCE_UPDATE</c>, M4-REST-07D). Every accepted modification publishes one, even without a
+/// A stage instance was modified (<c>STAGE_INSTANCE_UPDATE</c>). Every accepted modification publishes one, even without a
 /// change.
 /// </summary>
 /// <param name="Number">The change number.</param>
@@ -55,7 +55,7 @@ internal sealed record StageInstanceCreated(long Number, ulong GuildId, StageIns
 /// <param name="Stage">The stage instance after the change.</param>
 internal sealed record StageInstanceUpdated(long Number, ulong GuildId, StageInstanceSnapshot Stage) : StateChange(Number);
 
-/// <summary>A stage was closed, alone, with its scheduled event or with its channel (<c>STAGE_INSTANCE_DELETE</c>, M4-REST-07D).</summary>
+/// <summary>A stage was closed, alone, with its scheduled event or with its channel (<c>STAGE_INSTANCE_DELETE</c>).</summary>
 /// <param name="Number">The change number.</param>
 /// <param name="GuildId">The guild.</param>
 /// <param name="Stage">The stage instance as it was.</param>
