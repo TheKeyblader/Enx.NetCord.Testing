@@ -92,13 +92,13 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   `SeededDMChannel` et `SeededThread`),
   [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md), « API publique proposée » (proposée ; livré par
   M4-REST-07A : `ScheduledEvent` sur la guilde et sur un salon vocal ou stage, inscriptions, début, fin et annulation
-  par des gestes de la guilde ; livré par M4-REST-07B : `OpenStage` et `CloseStage` ; à implémenter par M4-REST-07C :
+  par des gestes de la guilde ; livré par M4-REST-07B : `OpenStage` et `CloseStage` ; livré par M4-REST-07C :
   `guild.AutoModerationRule`, écrite avec le type de NetCord, et `TriggerAutoModeration`, seul moyen de déclencher une
   règle),
-  [ADR 0023](adr/0023-audit-log.md), « API publique proposée » (proposée, à implémenter par M4-REST-08A, 08B et
-  08E : `moderatorId` et `reason` facultatifs sur `Ban`, `RemoveMember`, `SetMemberRoles`, `SetMemberNickname`,
-  `SetMemberTimeout`, `SetMemberMute`, `SetMemberDeaf`, `DeleteInvite` et `DeleteMessage` ; un geste n'écrit une entrée
-  du journal d'audit que s'il nomme son auteur).
+  [ADR 0023](adr/0023-audit-log.md), « API publique proposée » (proposée ; un geste n'écrit une entrée du journal
+  d'audit que s'il nomme son auteur, par `moderatorId` et `reason` facultatifs ; livré par M4-REST-08A : `Ban` et
+  `RemoveMember` ; à implémenter par M4-REST-08B : `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`,
+  `SetMemberMute`, `SetMemberDeaf` et `DeleteMessage` ; par M4-REST-08E : `DeleteInvite`).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -137,13 +137,15 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   « Gateway » ; sondage d'une interaction (06C) : voir « Interactions ».
 - Événements planifiés, stage instances, auto-modération : [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md)
   (proposée ; livré par M4-REST-07A : événements planifiés, état, passe des échéances, routes et seed ; livré par
-  M4-REST-07B : stage instances ; à implémenter : M4-REST-07C, règles d'auto-modération et `TriggerAutoModeration`,
-  puis M4-REST-07D et 07E, Gateway) : un événement externe commence et finit à ses heures par la passe des
+  M4-REST-07B : stage instances ; livré par M4-REST-07C : règles d'auto-modération et `TriggerAutoModeration` ;
+  dispatchs, 07D et 07E : voir « Gateway ») : un événement externe commence et finit à ses heures par la passe des
   échéances, les autres par une requête ou un geste du seed ; une scène et son événement de stage vont ensemble ; les
   règles sont stockées sans qu'aucun contenu soit jugé. Détail : [`state.md`](technical/state.md),
   [`rest-validation.md`](technical/rest-validation.md) et [`gateway.md`](technical/gateway.md), « Événements planifiés,
   stages et auto-modération ».
-- Journal d'audit : [ADR 0023](adr/0023-audit-log.md) (proposée, à implémenter par M4-REST-08A à 08F) : l'opération qui
+- Journal d'audit : [ADR 0023](adr/0023-audit-log.md) (proposée ; livré par M4-REST-08A : origine d'une entrée, raison,
+  enregistreur, route de lecture, entrées d'une expulsion, d'un ban et d'une levée de ban ; restent à implémenter :
+  M4-REST-08B à 08F, les autres actions, la fusion et, 08C, l'event Gateway) : l'opération qui
   a un auteur et un effet écrit son entrée dans son commit, l'auteur et la raison (`X-Audit-Log-Reason`) suivant le flot
   d'exécution ; fusion et rétention de 45 jours sur l'horloge ; lecture par `GET /guilds/{guild_id}/audit-logs`, event
   `GUILD_AUDIT_LOG_ENTRY_CREATE` réservé à `VIEW_AUDIT_LOG`. Détail : [`state.md`](technical/state.md),
@@ -201,7 +203,10 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   01G : rien d'un fil que le bot ne voit pas n'est dispatché, sauf son retrait du fil, `INTERACTION_CREATE` et un
   éphémère) ; sondages : [ADR 0021](adr/0021-polls.md), § 8 (proposée, livré par M4-REST-06B : un event par vote posé ou
   retiré, sans `MESSAGE_UPDATE` ; la fin d'un sondage part par `MESSAGE_UPDATE` puis `MESSAGE_CREATE`, sans traduction
-  propre).
+  propre) ; événements planifiés, scènes et auto-modération :
+  [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md), § 8 (proposée, livré par M4-REST-07D et 07E : rien
+  d'un événement dont le bot ne voit pas le salon, les scènes toujours, l'auto-modération réservée à `MANAGE_GUILD`) ;
+  journal d'audit : [ADR 0023](adr/0023-audit-log.md), § 7 (proposée, à implémenter par M4-REST-08C).
 - Détail : [`gateway.md`](technical/gateway.md) ; pour les permissions, [`state.md`](technical/state.md), « Ce que la
   Gateway dit au bot ».
 - Livré : connexion, handshake, `READY`, `RESUME`, pompe, barrières ; `GUILD_CREATE` initiaux et à
@@ -212,8 +217,11 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   rôles, bans, permissions de commandes, emojis et stickers (`GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE`, M3-03E),
   invitations (M3-03F), webhooks (`WEBHOOKS_UPDATE`, M3-03G), fils (`THREAD_CREATE`, `THREAD_UPDATE`,
   `THREAD_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE`, `threads` de `GUILD_CREATE`, M4-REST-01E ;
-  `THREAD_LIST_SYNC` quand le bot gagne la vue d'un salon, M4-REST-01G) et votes de sondage (`MESSAGE_POLL_VOTE_ADD`,
-  `MESSAGE_POLL_VOTE_REMOVE`, M4-REST-06B) ; `INTERACTION_CREATE` (M3-08) ; journal
+  `THREAD_LIST_SYNC` quand le bot gagne la vue d'un salon, M4-REST-01G), votes de sondage (`MESSAGE_POLL_VOTE_ADD`,
+  `MESSAGE_POLL_VOTE_REMOVE`, M4-REST-06B), événements planifiés et scènes (`GUILD_SCHEDULED_EVENT_CREATE`, `_UPDATE`,
+  `_DELETE`, `_USER_ADD`, `_USER_REMOVE`, `STAGE_INSTANCE_CREATE`, `_UPDATE`, `_DELETE`, `guild_scheduled_events` et
+  `stage_instances` de `GUILD_CREATE`, M4-REST-07D) et auto-modération (`AUTO_MODERATION_RULE_CREATE`, `_UPDATE`,
+  `_DELETE`, `AUTO_MODERATION_ACTION_EXECUTION`, M4-REST-07E) ; `INTERACTION_CREATE` (M3-08) ; journal
   interne des frames (M3-01B) et sa projection publique (M3-10A, voir « Enregistrements ») ; protocole de
   session aligné sur l'amendement 09C (PAR-GW-06) ; commandes de test
   `discord.Gateway.Disconnect`, `RequestReconnect` et `InvalidateSession` (close codes, op 7, op 9 ; M3-05) et
@@ -344,7 +352,7 @@ Rest/         (FakeDiscordRest, RestEffect, FakeRestRequestHandler, RouteTable, 
                DiscordError, RateLimitHeaders, gestionnaire de rate limit sans attente)
 Rest/Routes/<Domaine>/   (Channels, Messages, Reactions, Threads, Guilds, Members, Roles, Bans,
                           Emojis, Stickers, Webhooks, Invites, Users, Applications, Commands,
-                          Interactions, AutoModeration, ScheduledEvents, StageInstances, Polls, …)
+                          Interactions, AutoModeration, ScheduledEvents, StageInstances, Polls, AuditLog, …)
 Gateway/      (FakeDiscordGateway, FakeWebSocketConnection*, FakeGatewayServer, FakeGatewaySession,
                EventIntents, GatewayClientFactory, GatewayJsonContext et payloads des frames)
 Gateway/Dispatch/   (GatewayDispatches : fait → dispatchs ; <Domaine>Dispatches.cs ; DTO des `d`)
