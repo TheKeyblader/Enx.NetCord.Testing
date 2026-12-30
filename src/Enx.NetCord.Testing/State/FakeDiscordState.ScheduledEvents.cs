@@ -138,7 +138,9 @@ internal sealed partial class FakeDiscordState
     /// (<see cref="StateFailureKind.MissingPermissions"/>); a completed or canceled event
     /// (<see cref="StateFailureKind.ScheduledEventFinished"/>); when the type or the channel changes, the channel of arrival, then the
     /// permissions of the bot there; then the form of the result: a field an active event no longer changes, what its type requires or
-    /// refuses, the dates and the status. The bot may ask for the current status again; the seed may not.
+    /// refuses, the dates and the status; then, for the start of a stage event, a channel whose stage is already open
+    /// (<see cref="StateFailureKind.StageCreationFailed"/>). The bot may ask for the current status again; the seed may not. Starting a
+    /// stage event opens the stage of its channel, completing it closes the stage, the fact of the stage first.
     /// </summary>
     internal StateResult<ScheduledEventSnapshot> UpdateScheduledEvent(
         StateCaller caller,
@@ -249,6 +251,22 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.InvalidScheduledEventTransition, entity.Id, Index: (int)entity.Status);
             }
 
+            // Starting a stage event opens the stage of its channel, the one of arrival: its ID is reserved before the first write.
+            ulong? openedStageId = null;
+            if (
+                type == GuildScheduledEventEntityType.StageInstance
+                && entity.Status == GuildScheduledEventStatus.Scheduled
+                && status == GuildScheduledEventStatus.Active
+            )
+            {
+                if (_stageInstances.ContainsKey(channelId!.Value))
+                {
+                    return new StateFailure(StateFailureKind.StageCreationFailed, channelId.Value);
+                }
+
+                openedStageId = ResolveNewId(null, now ?? ReadClock());
+            }
+
             entity.Name = update.Name ?? entity.Name;
             entity.Description = update.Description.IsSet ? update.Description.Value : entity.Description;
             entity.ImageHash = update.ImageHash.IsSet ? update.ImageHash.Value : entity.ImageHash;
@@ -259,7 +277,7 @@ internal sealed partial class FakeDiscordState
             entity.EndsAt = endsAt;
             if (status != entity.Status)
             {
-                ChangeStatusUnderLock(entity, status);
+                ChangeStatusUnderLock(entity, status, openedStageId);
             }
             else
             {
@@ -300,6 +318,7 @@ internal sealed partial class FakeDiscordState
             }
 
             var snapshot = SnapshotOf(entity);
+            CloseStageOfEventUnderLock(entity);
             Publish(new ScheduledEventDeleted(NextChangeNumber(), guild.Id, snapshot));
             RemoveScheduledEventUnderLock(guild, entity);
             return snapshot;
@@ -528,10 +547,23 @@ internal sealed partial class FakeDiscordState
                 .Select(SnapshotOf),
         ];
 
-    // The only write of the status (Scheduled to Active, Active to Completed, Scheduled to Canceled): the modification of an event and the
-    // deadline pass go through it. It publishes nothing for the event, its caller does. Call only under the lock.
-    private void ChangeStatusUnderLock(ScheduledEventEntity entity, GuildScheduledEventStatus status)
+    // The only write of the status (Scheduled to Active, Active to Completed, Scheduled to Canceled): the modification of an event, the
+    // opening and closing of a stage and the deadline pass go through it. It publishes nothing for the event, its caller does, but it moves
+    // the stage with the event (ADR 0022, § 4) and publishes the fact of the stage, which so comes first (SI6): a completed event closes its
+    // stage, and a started one opens a stage under `openedStageId`, the ID its caller reserved (none when the stage is open already). Call
+    // only under the lock.
+    private void ChangeStatusUnderLock(ScheduledEventEntity entity, GuildScheduledEventStatus status, ulong? openedStageId = null)
     {
+        if (openedStageId is { } stageId)
+        {
+            // The topic is the name of the event, which is at most 100 characters long, a topic 120.
+            OpenStageUnderLock(stageId, _channels[entity.ChannelId!.Value], entity.Name, StageInstancePrivacyLevel.GuildOnly, entity.Id);
+        }
+        else if (status == GuildScheduledEventStatus.Completed)
+        {
+            CloseStageOfEventUnderLock(entity);
+        }
+
         entity.Status = status;
         TrackScheduledEventUnderLock(entity);
     }

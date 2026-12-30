@@ -57,6 +57,30 @@ public sealed class SeededVoiceChannel
         string? description = null
     ) => SeedScheduledEvents.CreateInChannel(_fake, Id, name, creatorId, start, end, id, description);
 
+    /// <summary>Opens the stage of this stage channel, as a stage moderator would, and returns the ID of the stage instance.</summary>
+    /// <remarks>
+    /// The stage is guild only, has no scheduled event, and stays open until it is closed: an empty channel does not close it. A stage
+    /// channel has one stage at most. To open the stage of a scheduled event, start the event:
+    /// <see cref="SeededGuild.StartScheduledEvent"/>. No permission is checked, no voice state changes, no message is posted and no REST
+    /// request is recorded.
+    /// </remarks>
+    /// <param name="topic">The topic, 1 to 120 characters.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <returns>The stage instance ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="topic"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The length of <paramref name="topic"/> is out of bounds, or <paramref name="id"/> is zero.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel does not exist, is not a stage channel or already has an open stage, or the ID was already assigned. Nothing is written.
+    /// </exception>
+    public ulong OpenStage(string topic, ulong? id = null) => SeedStageInstances.Open(_fake, Id, topic, id);
+
+    /// <summary>Closes the stage, as a moderator would or as Discord does once no speaker is left.</summary>
+    /// <remarks>A stage that goes with a scheduled event completes that event. No REST request is recorded.</remarks>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel does not exist or has no open stage. Nothing is written.</exception>
+    public void CloseStage() => SeedStageInstances.Close(_fake, Id);
+
     /// <summary>Makes a member join this channel, move to it from another voice channel of the guild, or change their self mute and deafen flags in it.</summary>
     /// <remarks>
     /// <para>

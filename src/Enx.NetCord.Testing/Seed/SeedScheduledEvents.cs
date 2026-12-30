@@ -135,6 +135,13 @@ internal static class SeedScheduledEvents
             throw new InvalidOperationException($"Scheduled event {eventId} is {NameOf(failure)}: {rule}.");
         }
 
+        if (failure.Kind == StateFailureKind.StageCreationFailed)
+        {
+            throw new InvalidOperationException(
+                $"Channel {failure.ResourceId} already has an open stage: close it before starting scheduled event {eventId}."
+            );
+        }
+
         throw Describe(guildId, failure);
     }
 

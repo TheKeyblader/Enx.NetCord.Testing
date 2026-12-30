@@ -667,6 +667,7 @@ internal sealed partial class FakeDiscordState
 
             DeleteInvitesOfChannelUnderLock(channelId);
             DeleteScheduledEventsOfChannelUnderLock(guild, channelId);
+            DeleteStageInstanceOfChannelUnderLock(channelId);
             RemoveThreadsOfChannelUnderLock(channel);
             RemoveChannelUnderLock(channel);
 
