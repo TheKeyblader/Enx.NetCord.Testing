@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Enx.NetCord.Testing.State;
 
 // The custom emojis (ADR 0017): the entity, its detached value, the facts and the inputs. The operations are in
@@ -7,7 +9,7 @@ namespace Enx.NetCord.Testing.State;
 /// The bounds of a custom emoji name, shared by every writer of one: the length is the spec's, the character set is a
 /// hypothesis (UR-078).
 /// </summary>
-internal static class EmojiRules
+internal static partial class EmojiRules
 {
     internal const int MinNameLength = 2;
     internal const int MaxNameLength = 32;
@@ -17,6 +19,13 @@ internal static class EmojiRules
 
     /// <summary>Whether a character may be part of a custom emoji name (and of the <c>name</c> of <c>name:id</c>).</summary>
     internal static bool IsNameCharacter(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
+
+    /// <summary>
+    /// A custom emoji written in a text, <c>&lt;:name:id&gt;</c> or <c>&lt;a:name:id&gt;</c> (<c>reference.mdx</c>, "Message Formatting"):
+    /// the name has the characters of <see cref="IsNameCharacter"/> and the lengths above.
+    /// </summary>
+    [GeneratedRegex("<a?:(?<name>[A-Za-z0-9_]{2,32}):(?<id>[0-9]+)>", RegexOptions.CultureInvariant)]
+    internal static partial Regex TextPattern();
 }
 
 /// <summary>

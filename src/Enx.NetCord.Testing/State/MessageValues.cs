@@ -1,10 +1,29 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using NetCord;
 
 namespace Enx.NetCord.Testing.State;
 
 // Immutable values carried by messages. They are plain data (no behaviour) shared by inputs, entities and snapshots,
 // so a message never exposes anything mutable. Embeds keep the strings as sent: Discord does not normalize them.
+
+/// <summary>
+/// What whoever writes the text of a message may do with it (ADR 0019, § 2 and amendment 19B). What it may not do is filtered out of the
+/// message, never refused. Each operation that writes a text says who writes: it is never read from the message.
+/// </summary>
+/// <param name="MentionEveryone"><c>@everyone</c>, <c>@here</c> and the roles that are not mentionable mention (<c>MENTION_EVERYONE</c>).</param>
+/// <param name="ExternalEmojis">The custom emojis of another guild are kept as written (<c>USE_EXTERNAL_EMOJIS</c>).</param>
+internal readonly record struct MessageWritePermissions(bool MentionEveryone, bool ExternalEmojis)
+{
+    /// <summary>Gets what an exempt writer has: everything.</summary>
+    internal static MessageWritePermissions All { get; } = new(MentionEveryone: true, ExternalEmojis: true);
+
+    /// <summary>Reads them from a permission set.</summary>
+    /// <param name="permissions">The permission bits of the writer.</param>
+    /// <returns>What they let the writer do.</returns>
+    internal static MessageWritePermissions From(ulong permissions) =>
+        new((permissions & (ulong)Permissions.MentionEveryone) != 0, (permissions & (ulong)Permissions.UseExternalEmojis) != 0);
+}
 
 /// <summary>The footer of an embed.</summary>
 internal sealed record EmbedFooterValue(string? Text, string? IconUrl);

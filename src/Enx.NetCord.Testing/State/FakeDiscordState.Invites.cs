@@ -99,7 +99,7 @@ internal sealed partial class FakeDiscordState
     /// <see cref="RoutePermissions.ManageRoles"/> in the guild and every role below the bot's highest one
     /// (<see cref="StateFailureKind.MissingPermissions"/>), then an invite whose <see cref="CreateInviteInput.CreatedAt"/> makes it already
     /// expired (<see cref="StateFailureKind.InviteAlreadyExpired"/>, seed only). Unless <see cref="CreateInviteInput.Unique"/> is set, a live
-    /// invite of the same channel, inviter and settings that is still usable is returned as it is and nothing is published (hypothesis:
+    /// invite of the same channel, inviter, settings and roles that is still usable is returned as it is and nothing is published (hypothesis:
     /// Discord's "similar invite"). A new invite gets a code derived from an ID of the snowflake generator, so it is deterministic for a
     /// given generator, and publishes an <see cref="InviteCreated"/>. The clock is read once.
     /// </summary>
@@ -133,7 +133,8 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.UnknownUser, targetUserId);
             }
 
-            if (CheckInviteRolesUnderLock(caller, _guilds[channel.GuildId!.Value], input.RoleIds) is { } refused)
+            var guild = _guilds[channel.GuildId!.Value];
+            if (CheckInviteRolesUnderLock(caller, guild, input.RoleIds) is { } refused)
             {
                 return refused;
             }
@@ -147,10 +148,12 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.InviteAlreadyExpired, channel.Id);
             }
 
+            var roleIds = GrantableRolesUnderLock(guild, input.RoleIds);
             if (!input.Unique)
             {
                 var similar = _invites
                     .Values.Where(invite => IsSimilarInvite(invite, channel.Id, input))
+                    .Where(invite => GrantableRolesUnderLock(guild, invite.RoleIds).ToHashSet().SetEquals(roleIds))
                     .OrderBy(invite => invite.Ordinal)
                     .FirstOrDefault();
                 if (similar is not null)
@@ -176,6 +179,7 @@ internal sealed partial class FakeDiscordState
                 TargetType = input.TargetType,
                 TargetUserId = input.TargetUserId,
                 TargetApplicationId = input.TargetApplicationId,
+                RoleIds = roleIds,
             };
             _invites.Add(code, invite);
             Publish(new InviteCreated(NextChangeNumber(), invite.ToSnapshot(), InviterOf(invite)));
@@ -282,11 +286,18 @@ internal sealed partial class FakeDiscordState
     }
 
     // The invite a new member joins through, checked after every other refusal of the membership and before any write or allocation: it
-    // must be live and of the guild (amendment 04H of ADR 0004). Without a code there is nothing to check. Call only under the lock.
-    private StateFailure? CheckJoinInviteUnderLock(GuildEntity guild, string? code, DateTimeOffset now, out InviteEntity? invite)
+    // must be live and of the guild (amendment 04H of ADR 0004), and the roles it gives are added to those of the membership, after them
+    // and without duplicates. A role with ADMINISTRATOR received this way refuses a timeout like any other. Without a code there is nothing
+    // to do. Call only under the lock.
+    private StateFailure? CheckJoinInviteUnderLock(
+        GuildEntity guild,
+        ref MemberFixture membership,
+        DateTimeOffset now,
+        out InviteEntity? invite
+    )
     {
         invite = null;
-        if (code is null)
+        if (membership.InviteCode is not { } code)
         {
             return null;
         }
@@ -297,9 +308,28 @@ internal sealed partial class FakeDiscordState
             return new StateFailure(StateFailureKind.UnknownInvite, 0);
         }
 
+        var roleIds = (membership.RoleIds ?? []).Union(GrantableRolesUnderLock(guild, found.RoleIds)).ToList();
+        if (membership.TimedOutFor is not null && HasAdministratorUnderLock(guild, roleIds))
+        {
+            return new StateFailure(StateFailureKind.MissingPermissions, guild.Id);
+        }
+
+        membership = membership with { RoleIds = roleIds };
         invite = found;
         return null;
     }
+
+    // Which IDs of a `role_ids` list an invite can give now: the roles of the guild, once each, in the order of the list. @everyone, which
+    // every member has, a managed role, which nobody else gets, an unknown ID and a role deleted since are left out. Call only under the lock.
+    private ImmutableArray<ulong> GrantableRolesUnderLock(GuildEntity guild, ImmutableArray<ulong> roleIds) =>
+        roleIds.IsDefaultOrEmpty
+            ? []
+            :
+            [
+                .. roleIds
+                    .Distinct()
+                    .Where(id => id != guild.Id && _roles.TryGetValue(id, out var role) && role.GuildId == guild.Id && !role.Managed),
+            ];
 
     /// <summary>
     /// Counts one more use of the invite a new member joins through, if any. The use that reaches a nonzero maximum deletes the invite and
@@ -469,6 +499,9 @@ internal sealed partial class FakeDiscordState
             invite.TargetUserId is { } targetId && _users.TryGetValue(targetId, out var target) ? target.ToSnapshot() : null,
             guild.MemberUserIds.Count,
             PresenceCountUnderLock(guild)
-        );
+        )
+        {
+            Roles = [.. GrantableRolesUnderLock(guild, invite.RoleIds).Select(id => _roles[id].ToSnapshot())],
+        };
     }
 }
