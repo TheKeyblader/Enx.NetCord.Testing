@@ -9,7 +9,8 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// (<see cref="MessageDispatches"/>), reactions (<see cref="ReactionDispatches"/>), poll votes (<see cref="PollDispatches"/>), the current
 /// user (<see cref="UserDispatches"/>), members (<see cref="MemberDispatches"/>), voice states (<see cref="VoiceDispatches"/>), presences (<see cref="PresenceDispatches"/>), roles (<see cref="RoleDispatches"/>), bans
 /// (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>), invites (<see cref="InviteDispatches"/>), emojis and
-/// stickers (<see cref="ExpressionDispatches"/>), webhooks (<see cref="WebhookDispatches"/>) and interactions
+/// stickers (<see cref="ExpressionDispatches"/>), webhooks (<see cref="WebhookDispatches"/>), scheduled events
+/// (<see cref="ScheduledEventDispatches"/>), stages (<see cref="StageInstanceDispatches"/>) and interactions
 /// (<see cref="InteractionDispatches"/>).
 /// </summary>
 internal static class GatewayDispatches
@@ -100,6 +101,17 @@ internal static class GatewayDispatches
 
             // A webhook that moves publishes two facts; one that goes with its channel publishes none (UR-187).
             WebhooksUpdated updated => [WebhookDispatches.UpdateOf(updated)],
+
+            // A stage and its scheduled event publish one fact each, in the order they are sent. The bot may be told of the stage alone: the state
+            // does not queue the event of a channel the bot does not see.
+            ScheduledEventCreated created => [ScheduledEventDispatches.CreateOf(created)],
+            ScheduledEventUpdated updated => [ScheduledEventDispatches.UpdateOf(updated)],
+            ScheduledEventDeleted deleted => [ScheduledEventDispatches.DeleteOf(deleted)],
+            ScheduledEventUserAdded added => [ScheduledEventDispatches.UserAddOf(added)],
+            ScheduledEventUserRemoved removed => [ScheduledEventDispatches.UserRemoveOf(removed)],
+            StageInstanceCreated created => [StageInstanceDispatches.CreateOf(created)],
+            StageInstanceUpdated updated => [StageInstanceDispatches.UpdateOf(updated)],
+            StageInstanceDeleted deleted => [StageInstanceDispatches.DeleteOf(deleted)],
 
             // The internal facts, the emojis of the application among them: Discord has no event for those.
             _ => [],
