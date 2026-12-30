@@ -16,6 +16,9 @@ internal sealed class UserEntity(ulong id, string username, long ordinal)
     internal string? BannerHash { get; set; }
     internal bool IsBot { get; set; }
 
+    // Set by the seed only; never on the wire, so it is in no snapshot (ADR 0004, amendment 04S).
+    internal bool RefusesBotDirectMessages { get; set; }
+
     internal UserSnapshot ToSnapshot() => new(Id, Username, GlobalName, AvatarHash, BannerHash, IsBot, Snowflake.CreatedAt(Id), Ordinal);
 }
 

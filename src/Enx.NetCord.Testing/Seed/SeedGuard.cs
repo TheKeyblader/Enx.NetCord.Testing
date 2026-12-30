@@ -207,6 +207,24 @@ internal static class SeedGuard
         Unwrap(fake.State.UpdateGuildRole(StateCaller.Fixture, new UpdateRoleInput(guildId, roleId, Permissions: (ulong)permissions)));
     }
 
+    /// <summary>Sets whether a user accepts direct messages from the bot; no fact, no REST request.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="userId">The user, other than the bot.</param>
+    /// <param name="accepts">Whether the bot can send direct messages to the user.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="ArgumentException">The user is the bot.</exception>
+    /// <exception cref="InvalidOperationException">The user does not exist in this fake.</exception>
+    public static void SetAcceptsDirectMessages(FakeDiscord fake, ulong userId, bool accepts)
+    {
+        fake.ThrowIfDisposed();
+        if (userId == fake.ApplicationId)
+        {
+            throw new ArgumentException("The bot does not send direct messages to itself: pass another user.", nameof(userId));
+        }
+
+        Unwrap(fake.State.SetAcceptsDirectMessages(userId, accepts));
+    }
+
     /// <summary>
     /// Replaces the permission overwrite of a target in a channel through the state, as the fixture caller: the operation of
     /// <c>PUT /channels/{channel_id}/permissions/{overwrite_id}</c>, with no REST request.

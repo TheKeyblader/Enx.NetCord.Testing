@@ -317,8 +317,9 @@ internal sealed class DiscordError
     public static DiscordError CannotMessageUser() => new(HttpStatusCode.BadRequest, 50007, "Cannot send messages to this user");
 
     /// <summary>
-    /// 403 with code 50007: a message to a user who does not accept it. No route of the fake produces it (the status is a hypothesis, unlike
-    /// the 400 of <see cref="CannotMessageUser"/> on the opening of a DM): a test can inject it.
+    /// 403 with code 50007: the bot sends a message to a user who does not accept its direct messages
+    /// (<c>Seed.SetAcceptsDirectMessages</c>, ADR 0004 amendment 04S). The status is a hypothesis, unlike the 400 of
+    /// <see cref="CannotMessageUser"/> on the opening of a DM.
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError CannotSendMessagesToUser() => new(HttpStatusCode.Forbidden, 50007, "Cannot send messages to this user");
@@ -949,6 +950,7 @@ internal sealed class DiscordError
             StateFailureKind.MessageTooOldForBulkDelete => MessageTooOldToBulkDelete(),
             StateFailureKind.CannotExecuteInDm => CannotExecuteOnDm(),
             StateFailureKind.CannotMessageUser => CannotMessageUser(),
+            StateFailureKind.CannotSendMessagesToUser => CannotSendMessagesToUser(),
             StateFailureKind.CannotExecuteOnChannelType => CannotExecuteOnChannelType(),
             StateFailureKind.AnnouncementChannelRequiresNews => AnnouncementChannelRequiresNews(),
             StateFailureKind.StoreChannelRequiresSku => StoreChannelRequiresSku(),

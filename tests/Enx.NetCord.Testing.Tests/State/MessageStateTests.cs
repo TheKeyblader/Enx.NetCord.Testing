@@ -235,6 +235,24 @@ public sealed class MessageStateTests
         Assert.Null(state.FindChannel(channel.Id)?.LastMessageId);
     }
 
+    // Amendment 04S of ADR 0004: only the Bot caller, in its DM with the user who refuses, is refused.
+    [Fact]
+    public void CreateMessage_UserWhoRefusesDirectMessages_JudgesNeitherTheFixtureNorAGroupDm()
+    {
+        var state = NewState();
+        var bot = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User;
+        var (_, _, user) = Seed(state);
+        var dm = state.GetOrCreateDmChannel(new CreateDmChannelInput(user.Id)).Value.Channel;
+        var group = state.CreateGroupDmChannel(new CreateGroupDmChannelInput([user.Id])).Value;
+        state.SetAcceptsDirectMessages(user.Id, accepts: false).ValueOrThrow();
+
+        var refused = state.CreateMessage(StateCaller.Bot, new CreateMessageInput(dm.Id, bot.Id, "a"));
+
+        Assert.Equal((StateFailureKind.CannotSendMessagesToUser, user.Id), (refused.Failure.Kind, refused.Failure.ResourceId));
+        Assert.True(state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, bot.Id, "b")).IsSuccess);
+        Assert.True(state.CreateMessage(StateCaller.Bot, new CreateMessageInput(group.Id, bot.Id, "c")).IsSuccess);
+    }
+
     private static List<ulong> Ids(StateResult<System.Collections.Immutable.ImmutableArray<MessageSnapshot>> result) =>
         [.. result.Value.Select(m => m.Id)];
 }

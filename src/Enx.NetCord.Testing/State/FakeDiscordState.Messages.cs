@@ -72,6 +72,11 @@ internal sealed partial class FakeDiscordState
     /// <c>tts</c> false, and without <c>MENTION_EVERYONE</c> its mentions are filtered: neither is a refusal.
     /// </para>
     /// <para>
+    /// In the DM with a user who does not accept its direct messages (<see cref="SetAcceptsDirectMessages"/>), the
+    /// <see cref="StateCaller.Bot"/> caller is refused (<see cref="StateFailureKind.CannotSendMessagesToUser"/>, the resource being that
+    /// user), after the channel access, the channel type and the author, and before the nonce and the reference; nothing is written.
+    /// </para>
+    /// <para>
     /// In a thread, a locked one refuses the <see cref="StateCaller.Bot"/> caller without <c>MANAGE_THREADS</c>
     /// (<see cref="StateFailureKind.ThreadLocked"/>), and a message reopens an archived one, with a <see cref="ThreadUpdated"/> before the
     /// arrival of its author and the message (ADR 0020, § 5).
@@ -118,6 +123,18 @@ internal sealed partial class FakeDiscordState
             if (!MayActIn(channel, author.Id))
             {
                 return new StateFailure(StateFailureKind.NotChannelRecipient, channel.Id);
+            }
+
+            // The user who refuses the bot's direct messages: judged at each send, on the value of the moment, before the nonce and
+            // the reference. Only this operation: an interaction's messages are written through its token (ADR 0004, amendment 04S).
+            if (
+                caller == StateCaller.Bot
+                && IsBotDm(channel)
+                && channel.RecipientIds is [var recipientId]
+                && _users[recipientId].RefusesBotDirectMessages
+            )
+            {
+                return new StateFailure(StateFailureKind.CannotSendMessagesToUser, recipientId);
             }
 
             var required = ContentPermissions(

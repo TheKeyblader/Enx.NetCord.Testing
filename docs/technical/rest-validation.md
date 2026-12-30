@@ -1875,10 +1875,11 @@ l'opération. Opérations : [`state.md`](state.md), « Permissions des routes de
 | HM8 | (UR-213) toute requête sur le message d'autrui qui n'édite pas son contenu demande `MANAGE_MESSAGES`, corps sans `flags` compris |
 | HM9 | (UR-213) modifier son propre message ne demande pas `SEND_MESSAGES` ; les permissions d'un contenu ajouté sont celles d'un envoi (les règles implicites de `permissions.mdx` les retirent quand `SEND_MESSAGES` manque). Ces règles retirent aussi `MENTION_EVERYONE` (« Denying `SEND_MESSAGES` implicitly denies `MENTION_EVERYONE`… »), mais le filtre des mentions lit la valeur **calculée** (ADR 0019, § 2) : sans `SEND_MESSAGES`, une édition garde `@everyone` |
 
-`50007` n'est produit par aucune route de messages : les docs ne donnent que le code, et le seed n'a pas de geste pour
-un destinataire qui refuse les DM. **À implémenter (M1-06K)**, amendement 04S de l'ADR 0004 : `POST …/messages` du bot dans
-le DM d'un utilisateur qui refuse ses messages ⇒ 403 `50007`, après la forme du corps ; place dans l'opération et tableau
-d'hypothèses : [`state.md`](state.md), « DM refusés par un utilisateur ».
+`POST …/messages` du bot dans le DM d'un utilisateur qui refuse ses messages (`Seed.SetAcceptsDirectMessages`,
+amendement 04S de l'ADR 0004) ⇒ 403 `50007`, réponse et forward compris : après la forme du corps (`50035`, `50006`), avant le
+nonce imposé et la référence. L'ouverture du DM et les autres routes ne sont pas refusées. Lieu, statut et rang du refus :
+hypothèses (UR-230) ; opération et tableau : [`state.md`](state.md), « DM refusés par un utilisateur ». `50278` n'est pas
+produit.
 
 `USE_EXTERNAL_EMOJIS` n'est jugé que pour une réaction. **À implémenter (PAR-PERM-06A, 06B)**, amendement 19B de l'ADR
 0019 : sans cette permission, l'emoji d'une autre guilde écrit dans `content` ou un Text Display est réduit à `:nom:`, sans
