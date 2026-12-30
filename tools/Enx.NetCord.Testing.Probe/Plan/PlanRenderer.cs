@@ -214,6 +214,11 @@ internal static partial class PlanRenderer
             RenderDispatches(lines, step, dispatches);
         }
 
+        if (step.Confirms is { } confirmed)
+        {
+            lines.Add($"{Indent}confirms {confirmed.Label} (nothing that needs it follows a skipped gesture)");
+        }
+
         foreach (var capture in step.Captures)
         {
             var positions =

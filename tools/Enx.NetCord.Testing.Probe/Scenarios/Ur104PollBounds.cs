@@ -4,8 +4,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
 /// UR-104: the bounds and the field codes of the poll of a message, what a creation renders, and the edit of a poll message. An
-/// answer is limited to 55 characters (the docs; the spec says 300), an empty one is refused, and the edit of a poll message is
-/// 400 <c>520003</c> (ADR 0021). Every poll lives one hour at the least, in a temporary channel the run deletes.
+/// answer is limited to 55 characters (the docs; the spec says 300), a missing text is <c>BASE_TYPE_REQUIRED</c> and an empty one
+/// <c>BASE_TYPE_BAD_LENGTH</c>, and the edit of a poll message is 400 <c>520003</c> (ADR 0021). Every poll lives one hour at the least, in a temporary channel the run deletes.
 /// </summary>
 internal sealed class Ur104PollBounds : IProbeScenario
 {
@@ -40,6 +40,21 @@ internal sealed class Ur104PollBounds : IProbeScenario
             .Observe("error", "errors");
 
         scenario
+            .Step("3.a", "no question at all")
+            .Rest(HttpMethod.Post, $"/channels/{room}/messages")
+            .Json($$$"""{"poll": {"answers": [{"poll_media": {"text": "a"} }], "duration": 1} }""")
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(50035)
+                    .FieldError("poll.question", "BASE_TYPE_REQUIRED")
+                    .Or("reported on its text", Expect.Status(400).Code(50035).FieldError("poll.question.text", "BASE_TYPE_REQUIRED"))
+                    .Or("another form error", Expect.Status(400).Code(50035))
+                    .Or("accepted", Expect.Status(200))
+            )
+            .Observe("error", "errors");
+
+        scenario
             .Step("3", "an empty question")
             .Rest(HttpMethod.Post, $"/channels/{room}/messages")
             .Json($$$"""{"poll": {"question": {"text": ""}, "answers": [{"poll_media": {"text": "a"} }], "duration": 1} }""")
@@ -47,11 +62,8 @@ internal sealed class Ur104PollBounds : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50035)
-                    .FieldError("poll.question.text", "BASE_TYPE_REQUIRED")
-                    .Or(
-                        "a length error on the question",
-                        Expect.Status(400).Code(50035).FieldError("poll.question.text", "BASE_TYPE_BAD_LENGTH")
-                    )
+                    .FieldError("poll.question.text", "BASE_TYPE_BAD_LENGTH")
+                    .Or("reported as missing", Expect.Status(400).Code(50035).FieldError("poll.question.text", "BASE_TYPE_REQUIRED"))
                     .Or("another form error", Expect.Status(400).Code(50035))
                     .Or("accepted", Expect.Status(200))
             )
@@ -65,10 +77,10 @@ internal sealed class Ur104PollBounds : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50035)
-                    .FieldError("poll.answers.0.poll_media.text", "BASE_TYPE_REQUIRED")
+                    .FieldError("poll.answers.0.poll_media.text", "BASE_TYPE_BAD_LENGTH")
                     .Or(
-                        "a length error on the answer",
-                        Expect.Status(400).Code(50035).FieldError("poll.answers.0.poll_media.text", "BASE_TYPE_BAD_LENGTH")
+                        "reported as missing",
+                        Expect.Status(400).Code(50035).FieldError("poll.answers.0.poll_media.text", "BASE_TYPE_REQUIRED")
                     )
                     .Or("another form error", Expect.Status(400).Code(50035))
                     .Or("accepted", Expect.Status(200))

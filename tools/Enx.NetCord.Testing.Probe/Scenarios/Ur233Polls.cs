@@ -18,6 +18,7 @@ internal sealed class Ur233Polls : IProbeScenario
     private const string VoteAdded = "MESSAGE_POLL_VOTE_ADD";
     private const string VoteRemoved = "MESSAGE_POLL_VOTE_REMOVE";
     private const string Button = "probe_ur233";
+    private const int Loading = 1 << 7;
 
     private const string Conversion =
         """{"flags":32768,"content":null,"poll":null,"components":[{"type":10,"content":"probe ur233 converted"}]}""";
@@ -58,6 +59,7 @@ internal sealed class Ur233Polls : IProbeScenario
         Voters(scenario, g1, room, limited);
         Branch(scenario, room);
         Interaction(scenario, bot, room, command);
+        Followups(scenario, bot, room, command);
         Click(scenario, room, rich);
         ByTheOperator(scenario, bot, room, operatorUser);
         Votes(scenario, bot, room, operatorUser, second);
@@ -91,7 +93,7 @@ internal sealed class Ur233Polls : IProbeScenario
         scenario.Deviation("1: the response with a poll is a deferred response to which PATCH @original adds the poll (P4)");
         scenario.Deviation("8: the silence in a channel the bot does not see is taken through a temporary role of the run");
         scenario.Deviation(
-            "11: the gestures of 5 and of 1 are used again (followup and components V2 on the command, ephemeral defer on the click); its callback 7 is 1.o; 11.d would need one gesture more"
+            "11: its two ephemeral polls use the gestures of 5 and of 1, its callback 7 is 1.o; the command is run twice more, once deferred in public (11.f, then 11.e and 11.g, each once a read shows the response still pending) and once answered with a text (11.d)"
         );
     }
 
@@ -332,17 +334,6 @@ internal sealed class Ur233Polls : IProbeScenario
             .Rest(HttpMethod.Post, $"/interactions/{interaction}/{token}/callback", ProbeAuth.None)
             .Json($$"""{"type":5}""")
             .Expect(Expect.Status(204).Or("5 was accepted: already answered", Expect.Status(400).Code(40060)));
-        // Refused, it leaves the response deferred: 1.j then adds its poll.
-        scenario
-            .Step("11.e", "PATCH @original of the deferred response with a poll and the components V2 flag")
-            .Rest(HttpMethod.Patch, $"/webhooks/{app}/{token}/messages/@original", ProbeAuth.None)
-            .Json(
-                ProbeJson.FromLiteral(
-                    "{\"flags\":32768,\"components\":[{\"type\":10,\"content\":\"probe ur233\"}],\"poll\":" + PollObject("v2") + "}"
-                )
-            )
-            .Expect(Expect.Status(400).Code(50035).Or("accepted", Expect.Status(200)))
-            .Observe("error", "errors");
         scenario
             .Step("1.j", "PATCH @original adds a poll to the deferred response")
             .Rest(HttpMethod.Patch, $"/webhooks/{app}/{token}/messages/@original", ProbeAuth.None)
@@ -382,16 +373,114 @@ internal sealed class Ur233Polls : IProbeScenario
             .Step("11.a", "an ephemeral followup with a poll")
             .Rest(HttpMethod.Post, $"/webhooks/{app}/{token}", ProbeAuth.None)
             .Json(ProbeJson.FromLiteral("{\"flags\":64,\"poll\":" + PollObject("followup") + "}"))
-            .Expect(EphemeralPoll())
+            .Expect(PollRefused())
             .Observe("error", "errors");
-        scenario
-            .Step("11.d", "PATCH @original with a poll on a response already shown, without one")
-            .NotAutomated(
-                "it needs a third interaction of its own, one gesture more (the command answers 1.j, the click 11.b), and its token is never shown to you; the fake answers 200 and ignores the poll"
-            );
     }
 
-    private static RestExpectation EphemeralPoll() =>
+    // Step 11: the followups and edits of a response still pending, then of one already shown, each on its own run of the command.
+    private static void Followups(ScenarioBuilder scenario, GatewayHandle bot, Ref room, Ref command)
+    {
+        var app = scenario.Application;
+        scenario
+            .Step("11.run", "$Operator runs the command again: its response stays pending")
+            .Human(
+                $"In {room}, run {command} a second time. The answer comes from the next steps.",
+                HumanCompletion.Command(command).On(bot).In(room)
+            )
+            .Capture("id", out var deferred)
+            .CaptureSecret("token", "interaction-token", out var deferredToken);
+        scenario
+            .Step("11.f0", "defer the response, in public")
+            .Rest(HttpMethod.Post, $"/interactions/{deferred}/{deferredToken}/callback", ProbeAuth.None)
+            .Json($$"""{"type":5}""")
+            .Expect(Expect.Status(204));
+        scenario
+            .Step("11.f", "its first followup: an ephemeral poll")
+            .Rest(HttpMethod.Post, $"/webhooks/{app}/{deferredToken}", ProbeAuth.None)
+            .Json(ProbeJson.FromLiteral("{\"flags\":64,\"poll\":" + PollObject("first followup") + "}"))
+            .Expect(PollRefused())
+            .Observe("error", "errors")
+            .Observe("flags", "flags");
+        var pending = Pending(scenario, "11.e0", app, deferredToken);
+        scenario
+            .Step("11.e", "PATCH @original of the pending response with a poll and the components V2 flag")
+            .Rest(HttpMethod.Patch, $"/webhooks/{app}/{deferredToken}/messages/@original", ProbeAuth.None)
+            .Needs(pending)
+            .Json(
+                ProbeJson.FromLiteral(
+                    "{\"flags\":32768,\"components\":[{\"type\":10,\"content\":\"probe ur233\"}],\"poll\":" + PollObject("v2") + "}"
+                )
+            )
+            .Expect(PollRefused())
+            .Observe("error", "errors");
+        var still = Pending(scenario, "11.g0", app, deferredToken);
+        scenario
+            .Step("11.g1", "edit the pending message by the route of the channel")
+            .Rest(HttpMethod.Patch, $"/channels/{room}/messages/{still}")
+            .Needs(still)
+            .Json($$"""{"content":"probe ur233 pending"}""")
+            .CaptureIfMatched("id", out var edited)
+            .Expect(Expect.Status(200))
+            .Observe("error message", "message");
+        scenario
+            .Step("11.g", "a followup with a poll alone: it completes the response")
+            .Rest(HttpMethod.Post, $"/webhooks/{app}/{deferredToken}", ProbeAuth.None)
+            .Needs(edited)
+            .Json(PollBody("completed"))
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("id", Json.Is(still))
+                    .WithBody("poll.question.text", Json.Is("probe ur233 completed"))
+                    .Or("a message of its own", Expect.Status(200).WithBody("poll.question.text", Json.Present))
+                    .Or("the poll is ignored", Expect.Status(200))
+                    .Or("refused", Expect.Status(400))
+            )
+            .Observe("error", "errors")
+            .Observe("flags", "flags");
+
+        scenario
+            .Step("11.run2", "$Operator runs the command once more: its response is shown")
+            .Human(
+                $"In {room}, run {command} a third time. The answer comes from the next steps.",
+                HumanCompletion.Command(command).On(bot).In(room)
+            )
+            .Capture("id", out var shown)
+            .CaptureSecret("token", "interaction-token", out var shownToken);
+        scenario
+            .Step("11.d0", "answer with a text")
+            .Rest(HttpMethod.Post, $"/interactions/{shown}/{shownToken}/callback", ProbeAuth.None)
+            .Json($$$"""{"type":4,"data":{"content":"probe ur233 shown"} }""")
+            .Expect(Expect.Status(204));
+        scenario
+            .Step("11.d", "PATCH @original with a poll on the response already shown")
+            .Rest(HttpMethod.Patch, $"/webhooks/{app}/{shownToken}/messages/@original", ProbeAuth.None)
+            .Json(ProbeJson.FromLiteral("{\"content\":\"probe ur233 edited\",\"poll\":" + PollObject("shown") + "}"))
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("content", Json.Is("probe ur233 edited"))
+                    .WithBody("poll", Json.AbsentOrNull)
+                    .Or("the poll is added", Expect.Status(200).WithBody("poll.question.text", Json.Present))
+                    .Or("refused as the edit of a poll message", Expect.Status(400).Code(520003))
+                    .Or("refused: a form error", Expect.Status(400).Code(50035))
+            )
+            .Observe("error", "errors");
+    }
+
+    // A pending (loading) response: what follows only means something while it is one.
+    private static Ref Pending(ScenarioBuilder scenario, string number, Ref application, SecretRef token)
+    {
+        scenario
+            .Step(number, "read the response: still pending")
+            .Rest(HttpMethod.Get, $"/webhooks/{application}/{token}/messages/@original", ProbeAuth.None)
+            .CaptureIfMatched("id", out var pending, Label("pending", number))
+            .Expect(Expect.Status(200).WithBody("flags", Json.AnyBit(Loading)).Or("already completed", Expect.Status(200)))
+            .Observe("flags", "flags");
+        return pending;
+    }
+
+    private static RestExpectation PollRefused() =>
         Expect
             .Status(400)
             .Code(50035)
@@ -430,7 +519,7 @@ internal sealed class Ur233Polls : IProbeScenario
             .Rest(HttpMethod.Patch, $"/webhooks/{scenario.Application}/{clickToken}/messages/@original", ProbeAuth.None)
             .Needs(click)
             .Json(PollBody("ephemeral deferred"))
-            .Expect(EphemeralPoll())
+            .Expect(PollRefused())
             .Observe("error", "errors");
     }
 
@@ -451,7 +540,17 @@ internal sealed class Ur233Polls : IProbeScenario
                     .On(bot)
             )
             .Capture("id", out var theirs);
-        var poll = theirs;
+        scenario
+            .Step("2.p", "read it back: what follows is only done on a poll")
+            .Rest(HttpMethod.Get, $"/channels/{room}/messages/{theirs}")
+            .Needs(theirs)
+            .CaptureIfMatched("id", out var poll, "theirPoll")
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("poll.question", Json.Present)
+                    .Or("no poll: another message than the one asked, or the Message Content intent is off", Expect.Status(200))
+            );
         scenario
             .Step("2.b", "the bot edits the poll of $Operator: which refusal comes first")
             .Rest(HttpMethod.Patch, $"/channels/{room}/messages/{poll}")
@@ -531,29 +630,56 @@ internal sealed class Ur233Polls : IProbeScenario
         ProbeText removal = $"In {room}, with your own account, remove your vote from the poll \"probe ur233 votes\".";
         ProbeText again = $"In {room}, with your own account, vote again for the answer \"a\" of the poll \"probe ur233 votes\".";
 
-        Vote(scenario, bot, "8.a", "$Operator votes", room, poll, VoteAdded, operatorUser, HumanActor.Operator, first);
-        Counts(scenario, "8.r", "read the counts: one vote", room, poll, 1);
-        Vote(scenario, bot, "7.v", "$Second votes", room, poll, VoteAdded, second, HumanActor.Second, other);
-        Listed(scenario, "7.o", "the voters, $Operator having voted first", room, poll);
-        Vote(scenario, bot, "8.b", "$Operator removes the vote", room, poll, VoteRemoved, operatorUser, HumanActor.Operator, removal);
-        Counts(scenario, "8.s", "read the counts: one vote left", room, poll, 1);
-        Vote(scenario, bot, "8.c", "$Operator votes again", room, poll, VoteAdded, operatorUser, HumanActor.Operator, again);
-        Listed(scenario, "7", "the voters again, $Operator having voted last: the order tells ID from time", room, poll);
+        var voted = Vote(scenario, bot, "8.a", "$Operator votes", room, poll, VoteAdded, operatorUser, HumanActor.Operator, first);
+        Counts(scenario, "8.r", "read the counts: one vote", room, poll, 1, voted);
+        var alsoVoted = Vote(scenario, bot, "7.v", "$Second votes", room, poll, VoteAdded, second, HumanActor.Second, other);
+        Listed(scenario, "7.o", "the voters, $Operator having voted first", room, poll, voted, alsoVoted);
+        var removed = Vote(
+            scenario,
+            bot,
+            "8.b",
+            "$Operator removes the vote",
+            room,
+            poll,
+            VoteRemoved,
+            operatorUser,
+            HumanActor.Operator,
+            removal,
+            voted
+        );
+        Counts(scenario, "8.s", "read the counts: one vote left", room, poll, 1, alsoVoted, removed);
+        var back = Vote(
+            scenario,
+            bot,
+            "8.c",
+            "$Operator votes again",
+            room,
+            poll,
+            VoteAdded,
+            operatorUser,
+            HumanActor.Operator,
+            again,
+            removed
+        );
+        Listed(scenario, "7", "the voters again, $Operator having voted last: the order tells ID from time", room, poll, alsoVoted, back);
         scenario
             .Step("7.l", "the first page of one voter")
             .Rest(HttpMethod.Get, $"/channels/{room}/polls/{poll}/answers/{scenario.Unknown}")
+            .Needs(alsoVoted, back)
             .Query("limit", "1")
             .Expect(Expect.Status(200).WithBody("users[0].id", Json.Present).WithBody("users[1]", Json.Absent))
             .Observe("first voter", "users[0].id");
         scenario
-            .Step("7.p", "the voters after $Operator")
+            .Step("7.p", "the voters after $Operator: read below whether $Operator is left out (after is exclusive)")
             .Rest(HttpMethod.Get, $"/channels/{room}/polls/{poll}/answers/{scenario.Unknown}")
+            .Needs(alsoVoted, back)
             .Query("after", operatorUser)
             .Expect(Expect.Status(200))
             .Observe("voters after $Operator", "users");
         scenario
             .Step("8", "read the counts and the absence of MESSAGE_UPDATE since the first vote")
             .Rest(HttpMethod.Get, $"/channels/{room}/messages/{poll}")
+            .Needs(alsoVoted, back)
             .Expect(
                 Expect
                     .Status(200)
@@ -569,7 +695,8 @@ internal sealed class Ur233Polls : IProbeScenario
             );
     }
 
-    private static void Vote(
+    // Returns what the dispatch of the vote gives: without a value, the vote was not seen and nothing may rest on it.
+    private static Ref Vote(
         ScenarioBuilder scenario,
         GatewayHandle bot,
         string number,
@@ -579,7 +706,8 @@ internal sealed class Ur233Polls : IProbeScenario
         string name,
         Ref account,
         HumanActor actor,
-        ProbeText instruction
+        ProbeText instruction,
+        params Ref[] needs
     )
     {
         var vote = Dispatch
@@ -590,21 +718,25 @@ internal sealed class Ur233Polls : IProbeScenario
         scenario
             .Step(number, title)
             .Human(instruction, HumanCompletion.Event(vote).On(bot).By(actor))
-            .Needs(poll)
+            .Needs([poll, .. needs])
+            .Capture("message_id", out var seen, Label("voted", number))
             .ExpectDispatches(bot, window => window.Scope(room).InOrder(vote.Observing("answer_id", "guild_id", "channel_id")));
+        return seen;
     }
 
-    private static void Counts(ScenarioBuilder scenario, string number, string title, Ref room, Ref poll, int count) =>
+    private static void Counts(ScenarioBuilder scenario, string number, string title, Ref room, Ref poll, int count, params Ref[] needs) =>
         scenario
             .Step(number, title)
             .Rest(HttpMethod.Get, $"/channels/{room}/messages/{poll}")
+            .Needs(needs)
             .Expect(Expect.Status(200).WithBody("poll.results.answer_counts[0].count", Json.Is(count)))
             .Observe("results", "poll.results");
 
-    private static void Listed(ScenarioBuilder scenario, string number, string title, Ref room, Ref poll) =>
+    private static void Listed(ScenarioBuilder scenario, string number, string title, Ref room, Ref poll, params Ref[] needs) =>
         scenario
             .Step(number, title)
             .Rest(HttpMethod.Get, $"/channels/{room}/polls/{poll}/answers/{scenario.Unknown}")
+            .Needs(needs)
             .Expect(
                 Expect
                     .Status(200)
@@ -635,13 +767,14 @@ internal sealed class Ur233Polls : IProbeScenario
                 $"In the channel probe-ur233-hidden-… of $G1, vote for the answer \"a\" of the poll, then press Enter.",
                 HumanCompletion.Enter()
             )
-            .Needs(poll);
+            .Needs(poll)
+            .Confirm(out var hiddenVote);
         TakeRole(scenario, "8.h4", "the bot takes the view back", guild, hiding);
         var vote = Dispatch.Named(VoteAdded).Where("message_id", Json.Is(poll));
         scenario
             .Step("8.h", "the voters show the vote was made, and nothing was said of it")
             .Rest(HttpMethod.Get, $"/channels/{hidden}/polls/{poll}/answers/{scenario.Unknown}")
-            .Needs(poll)
+            .Needs(hiddenVote)
             .Expect(
                 Expect
                     .Status(200)
@@ -674,11 +807,12 @@ internal sealed class Ur233Polls : IProbeScenario
                 $"Open the thread probe-ur233-archived-… of {room} and vote for the answer \"a\" of the poll.",
                 HumanCompletion.Event(added).On(bot)
             )
-            .Needs(poll);
+            .Needs(poll)
+            .Capture("message_id", out var before, "voted9v");
         scenario
             .Step("9.1", "archive the thread")
             .Rest(HttpMethod.Patch, $"/channels/{thread}")
-            .Needs(poll)
+            .Needs(before)
             .Json($$"""{"archived":true}""")
             .CaptureIfMatched("id", out var archived)
             .Expect(Expect.Status(200).WithBody("thread_metadata.archived", Json.Is(true)));
@@ -688,39 +822,44 @@ internal sealed class Ur233Polls : IProbeScenario
                 $"Do not write in the archived thread. Try to remove your vote from its poll, whether the client lets you or not, then press Enter; type skip only if you did not try.",
                 HumanCompletion.Enter()
             )
-            .Needs(archived);
+            .Needs(archived)
+            .Confirm(out var triedRemoval);
+        ArchivedRead(scenario, "9", "the thread is still archived, and what the removal sent", thread, triedRemoval)
+            .ExpectDispatchesSince("9.a", bot, window =>
+                window.Scope(thread).InOrder(removed).Never(VoteAdded).Or("no removal", other => other.Never(removed))
+            );
+        scenario
+            .Step("9.r", "the voters of the first answer")
+            .Rest(HttpMethod.Get, $"/channels/{thread}/polls/{poll}/answers/{scenario.Unknown}")
+            .Needs(triedRemoval)
+            .Expect(Expect.Status(200).WithBody("users", Json.Empty).Or("the vote for a stands", Expect.Status(200)))
+            .Observe("voters", "users");
+        var vote = Dispatch.Named(VoteAdded).Where("message_id", Json.Is(poll));
         scenario
             .Step("9.b", "$Operator votes in the archived thread")
             .Human(
                 $"Try to vote for the answer \"b\" of the same poll, whether the client lets you or not, then press Enter; type skip only if you did not try.",
                 HumanCompletion.Enter()
             )
-            .Needs(archived);
-        scenario
-            .Step("9", "the thread is still archived, and what the gestures sent")
-            .Rest(HttpMethod.Get, $"/channels/{thread}")
             .Needs(archived)
+            .Confirm(out var triedVote);
+        ArchivedRead(scenario, "9.c", "the thread is still archived, and what the vote sent", thread, triedVote)
+            .ExpectDispatchesSince("9.b", bot, window =>
+                window.Scope(thread).Never(vote).Or("the vote is accepted", other => other.InOrder(vote))
+            );
+    }
+
+    private static StepBuilder ArchivedRead(ScenarioBuilder scenario, string number, string title, Ref thread, Ref tried) =>
+        scenario
+            .Step(number, title)
+            .Rest(HttpMethod.Get, $"/channels/{thread}")
+            .Needs(tried)
             .Expect(
                 Expect
                     .Status(200)
                     .WithBody("thread_metadata.archived", Json.Is(true))
-                    .Or("a gesture unarchived the thread", Expect.Status(200).WithBody("thread_metadata.archived", Json.Is(false)))
-            )
-            .ExpectDispatchesSince("9.a", bot, window =>
-                window
-                    .Scope(thread)
-                    .InOrder(removed)
-                    .Never(VoteAdded)
-                    .Or("no removal and no vote", other => other.Never(removed, added))
-                    .Or("a vote is accepted", other => other.InOrder(Dispatch.Named(VoteAdded).Where("message_id", Json.Is(poll))))
+                    .Or("the gesture unarchived the thread", Expect.Status(200).WithBody("thread_metadata.archived", Json.Is(false)))
             );
-        scenario
-            .Step("9.r", "the voters of the first answer")
-            .Rest(HttpMethod.Get, $"/channels/{thread}/polls/{poll}/answers/{scenario.Unknown}")
-            .Needs(archived)
-            .Expect(Expect.Status(200).WithBody("users", Json.Empty).Or("the vote for a stands", Expect.Status(200)))
-            .Observe("voters", "users");
-    }
 
     // Steps 3 and 4, on request: polls of one hour left to their end (P12 to P15, P22).
     private static void Expiry(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref operatorUser)

@@ -550,7 +550,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Étape qui suppose un geste** : un geste passé ou expiré ne bloque rien. Capturer une valeur sur le geste
   (`Capture("guild_id", …)`) et la citer dans le `Scope(...)` des étapes à fenêtre, ou par `.Needs(…)` sur une
   étape `Rest` ; une référence dans un simple `Where` donnerait un `mismatch`. Ne pas retenir ainsi un geste de
-  remise en état. Tester chaque geste passé (`GestureDependencyTests`).
+  remise en état. Un geste terminé par `Entrée` n'a rien à capturer : `.Confirm(out var fait)`, cité par `Needs`,
+  distingue « tenté et refusé par le client » (on juge) de `skip` (`inconclusive`). Un message que l'utilisateur
+  crée se relit avant d'agir dessus (`CaptureIfMatched` sur ce qui le prouve). Tester chaque geste passé
+  (`GestureDependencyTests`, `PollRunTests`).
 - **Précondition que le bot ne crée pas seul** (message d'un tiers, salon forum/media/annonces d'une guilde
   Community) : par défaut, pas de clé de configuration (une clé de `requires` absente fait refuser tout le
   run). Quand le scénario ne peut rien faire sans elle (un compte qui existe sans être membre :

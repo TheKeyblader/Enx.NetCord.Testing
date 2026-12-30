@@ -8,6 +8,8 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 public sealed class DirectMessageInviteEmojiRunTests
 {
     private const string OtherGuild = "100000000000000005";
+    private const string RolesToCheck =
+        "check the nickname and every role of $Second in $G1 against what 0.m read, and give back what is missing";
 
     private static ProbeConfiguration WithOtherGuild() =>
         ProbeConfiguration.FromPairs([
@@ -29,7 +31,57 @@ public sealed class DirectMessageInviteEmojiRunTests
                 .Where(number => run.WindowVerdict(number) != "match")
         );
         Assert.Equal([], run.Plan.Steps.Where(step => step.Human is not null).Select(step => step.Number).Except(run.Asked));
-        Assert.Empty(run.Pending);
+        Assert.Equal([RolesToCheck], run.Pending);
+    }
+
+    // Coming back gives nothing back by itself: the roles stay to be checked, whichever join was made.
+    [Theory]
+    [InlineData("2.a")]
+    [InlineData("2.f")]
+    public async Task Run_Ur230_AJoinIsSkipped_TheRolesStayToBeChecked(string skipped)
+    {
+        var run = await ThreadRun.PlayAsync("UR-230", skipped);
+
+        Assert.Contains(RolesToCheck, run.Pending);
+    }
+
+    // What the leave loses is recorded even when --steps does not take the reads that give it back.
+    [Theory]
+    [InlineData("1.leave")]
+    [InlineData("2.f")]
+    public void Selection_Ur230_ALeave_RecordsTheMemberFirst(string leave)
+    {
+        var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find("UR-230")!);
+
+        var steps = plan.Selection(["0.connect", leave]).Steps.Select(step => step.Number).ToList();
+
+        Assert.True(steps.IndexOf("0.m") >= 0 && steps.IndexOf("0.m") < steps.IndexOf(leave));
+    }
+
+    // An administrator keeps the emoji whatever the overwrite says: nothing is judged under it.
+    [Fact]
+    public async Task Run_Ur230_TheBotIsAdministrator_NothingUnderTheOverwriteIsSent()
+    {
+        var run = await ThreadRun.PlayAsync("UR-230", configuration: WithOtherGuild(), arrange: replica =>
+            replica.Overrides["3.0b"] = Replies.Json(200, "[]")
+        );
+
+        Assert.All("3.d,3.dr,3.a,3.e,3.h,3.l,3.n,3.p,3.q,3.s".Split(','), step => Assert.DoesNotContain(step, run.Sent));
+        Assert.DoesNotContain("3.k", run.Asked);
+    }
+
+    // The answers of the command and the followup do not stay in the direct message of $Second.
+    [Fact]
+    public async Task Run_Ur230_WhatTheBotWroteInTheDirectMessage_IsDeleted()
+    {
+        var run = await ThreadRun.PlayAsync("UR-230");
+
+        var messages = run.Requests.Single(request => request.Step == "1.b").Path + "/";
+        var deleted = run.Requests.Count(request =>
+            request.IsCleanup && request.Method == HttpMethod.Delete && request.Path.StartsWith(messages, StringComparison.Ordinal)
+        );
+        // The old message, the two answers of the command, the followup and the message of 2.i.
+        Assert.Equal(5, deleted);
     }
 
     // Without Guilds:G5 there is no external emoji: what does not write it still runs.

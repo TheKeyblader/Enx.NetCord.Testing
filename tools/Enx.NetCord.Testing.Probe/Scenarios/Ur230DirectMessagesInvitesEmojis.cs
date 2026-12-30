@@ -1,5 +1,6 @@
 using Enx.NetCord.Testing.Probe.Model;
 using NetCord.Gateway;
+using static Enx.NetCord.Testing.Probe.Scenarios.UrPermissions;
 using static Enx.NetCord.Testing.Probe.Scenarios.UrThreads;
 
 namespace Enx.NetCord.Testing.Probe.Scenarios;
@@ -31,7 +32,8 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
         Ref Room,
         Ref Command,
         ManualUndo Closed,
-        ManualUndo Rejoin
+        ManualUndo Rejoin,
+        ManualUndo Membership
     );
 
     /// <inheritdoc />
@@ -44,6 +46,11 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
         var room = scenario.TempTextChannel(g1, "ur230");
         var rejoin = scenario.UndoByHand(
             "$Second left $G1: join it again with an invite of $Operator, then check its nickname and its roles",
+            first: true
+        );
+        // Coming back does not give them back, and the cleanup gives three roles at the most: never struck.
+        var membership = scenario.UndoByHand(
+            "check the nickname and every role of $Second in $G1 against what 0.m read, and give back what is missing",
             first: true
         );
         var closed = scenario.UndoByHand(
@@ -63,7 +70,7 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             .Cleanup(HttpMethod.Delete, $"/applications/{scenario.Application}/commands/{command}")
             .Expect(Expect.Status(201));
 
-        var run = new Run(scenario, bot, g1, operatorUser, second, room, command, closed, rejoin);
+        var run = new Run(scenario, bot, g1, operatorUser, second, room, command, closed, rejoin, membership);
         DirectMessages(run, out var dm);
         Invites(run, dm);
         Emojis(run);
@@ -76,12 +83,12 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
         scenario.Costs(
             Cost.Quota("global application-command creates", 1, "200 per day"),
             Cost.Note(
-                "before the run: the bot of $G1 is NOT Administrator and has, above the roles of $Second, View Channels, Manage Channels, Create Invite, Manage Server, Manage Roles, Manage Nicknames, Manage Webhooks, Send Messages, Embed Links and Use External Emojis; the Server Members intent of the portal is on; $G1 is the only guild $Second shares with the bot, $Second accepts direct messages from it and does not own $G1; $Operator manages $G1; Guilds:G5 (optional) is another guild of the bot that has a custom emoji"
+                "before the run: the bot of $G1 has ONE role, WITHOUT Administrator, which is above the roles of $Second and has View Channels, Manage Channels, Create Invite, Manage Server, Manage Roles, Manage Nicknames, Manage Webhooks, Send Messages, Embed Links and Use External Emojis; the Server Members intent of the portal is on; $G1 is the only guild $Second shares with the bot, $Second accepts direct messages from it and does not own $G1; $Operator manages $G1; Guilds:G5 (optional) is another guild of the bot that has a custom emoji"
             )
         );
         scenario.CostsOf(
             Cost.Destructive(
-                $"1.leave and 2.f make $Second LEAVE $G1: its roles and nickname are lost until the cleanup gives back the nickname and up to {RestoredRoles} roles read by 0.r1 to 0.r{RestoredRoles} (none if $Second did not join again, nor for a managed role): write them down before the run; ALWAYS take 0 with 1 and 2"
+                $"1.leave and 2.f make $Second LEAVE $G1: its roles and nickname are lost until the cleanup gives back the nickname and up to {RestoredRoles} roles read by 0.n and 0.r1 to 0.r{RestoredRoles} (none if $Second did not join again, nor for a managed role): write them down before the run; --steps adds 0.m only, which records them and gives nothing back: ALWAYS take 0 with 1 and 2"
             ),
             "1.leave",
             "2.f"
@@ -90,7 +97,9 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             "1: the opening is judged on a direct message opened before $Second closes: a first opening needs an account the bot never wrote to"
         );
         scenario.Deviation("1: the account without a common guild is $Second once it left $G1");
-        scenario.Deviation("1: Discord shows nothing of 1.close: if it was skipped, discard 1.d to 1.m");
+        scenario.Deviation(
+            "1: Discord shows nothing of 1.close: if 1.e is not refused, discard 1.d to 1.m and check the direct messages of $Second by hand (the 200 of 2.i strikes their entry without proving anything)"
+        );
         scenario.Deviation("2: $Operator reads the code of the invite in the settings of the server: no instruction can hold it");
         scenario.Deviation("2: of the invites of the guild, only those of the channels of the run are read");
         scenario.Deviation(
@@ -102,6 +111,15 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
     // The nickname and the roles of $Second are read first, to give them back once it joined again.
     private static void KeepMember(ScenarioBuilder scenario, Ref guild, Ref second)
     {
+        // Also added by --steps: what the leave loses is recorded even when nothing is selected to give it back.
+        scenario
+            .Step("0.m", "record the nickname and the roles of $Second before it leaves")
+            .Rest(HttpMethod.Get, $"/guilds/{guild}/members/{second}")
+            .Expect(Expect.Status(200).WithBody("user.id", Json.Is(second)))
+            .Precondition("1.leave", "2.f")
+            .Observe("nickname before the run", "nick")
+            .Observe("roles before the run", "roles");
+
         var nickname = scenario
             .Step("0.n", "keep the nickname of $Second, to give it back at the end (none: inconclusive)")
             .Rest(HttpMethod.Get, $"/guilds/{guild}/members/{second}")
@@ -160,12 +178,14 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             out var click,
             out var token
         );
-        Answer(run, "1.k", click, token);
+        Answer(run, "1.k", "1.kr", dm, click, token);
         scenario
             .Step("1.l", "a followup to that interaction")
             .Rest(HttpMethod.Post, $"/webhooks/{scenario.Application}/{token}", ProbeAuth.None)
             .Needs(click)
             .Json($$"""{"content": "probe ur230 followup"}""")
+            .CaptureIfCreated("id", out var followup)
+            .Cleanup(HttpMethod.Delete, $"/channels/{dm}/messages/{followup}")
             .Expect(Expect.Status(200).Or("refused for the direct message", Expect.Status(403).Code(50007)))
             .Observe("error", "message");
         scenario
@@ -190,7 +210,7 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
                 HumanCompletion.Event(removed).On(run.Bot).By(HumanActor.Second)
             )
             .Capture("user.id", out var left)
-            .Leaves(run.Rejoin);
+            .Leaves(run.Rejoin, run.Membership);
         scenario
             .Step("1.n", "open the direct message, without a common guild")
             .Rest(HttpMethod.Post, $"/users/@me/channels")
@@ -215,7 +235,7 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             out var token,
             left
         );
-        Answer(run, "1.u", click, token);
+        Answer(run, "1.u", "1.ur", dm, click, token);
     }
 
     // The writes of a bot in a direct message that refuses it: only the sending is expected to be refused.
@@ -296,14 +316,26 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             .Capture("id", out click, "click" + label)
             .CaptureSecret("token", "interaction-token", out token, "token" + label);
 
-    private static void Answer(Run run, string number, Ref click, SecretRef token) =>
-        run
-            .Scenario.Step(number, "answer the command with a message")
+    // The callback gives no ID: the answer is read back, so that it does not stay in the direct message of $Second.
+    private static void Answer(Run run, string number, string read, Ref dm, Ref click, SecretRef token)
+    {
+        var scenario = run.Scenario;
+        scenario
+            .Step(number, "answer the command with a message")
             .Rest(HttpMethod.Post, $"/interactions/{click}/{token}/callback", ProbeAuth.None)
             .Needs(click)
             .Json($$"""{"type": 4, "data": {"content": "probe ur230 answer"} }""")
             .Expect(Expect.Status(204).Or("refused for the direct message", Expect.Status(403).Code(50007)))
             .Observe("error", "message");
+        scenario
+            .Step(read, "read the answer back, to delete it at the end")
+            .Rest(HttpMethod.Get, $"/webhooks/{scenario.Application}/{token}/messages/@original", ProbeAuth.None)
+            .Needs(click)
+            .CaptureIfCreated("id", out var answer, "answer" + read.Replace(".", "", StringComparison.Ordinal))
+            .Cleanup(HttpMethod.Delete, $"/channels/{dm}/messages/{answer}")
+            .Expect(Expect.Status(200).Or("there is no answer", Expect.Status(404)))
+            .Observe("error", "message");
+    }
 
     // Step 2: a single-use invite, then an unlimited one; then the direct messages come back.
     private static void Invites(Run run, Ref dm)
@@ -379,7 +411,7 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             )
             .Needs(second)
             .Capture("user.id", out var again)
-            .Leaves(run.Rejoin)
+            .Leaves(run.Rejoin, run.Membership)
             .Undoes(run.Rejoin)
             .ExpectDispatches(run.Bot, window =>
                 window.Scope(run.Guild).InOrder(removed, added).Never(deleted).Or("only the join", other => other.InOrder(added))
@@ -437,6 +469,10 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
         var app = scenario.Application;
         var room = run.Room;
 
+        // An administrator keeps every permission despite the overwrite of 3.d: the steps under it would prove nothing.
+        var botRole = OwnRole(scenario, "3.0a", run.Guild);
+        var limited = NotAdministrator(scenario, "3.0b", run.Guild, botRole);
+
         scenario
             .Step("3.0", "read the custom emojis of $G5, to take the first one")
             .Rest(HttpMethod.Get, $"/guilds/{g5}/emojis")
@@ -469,16 +505,18 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
         scenario
             .Step("3.d", "deny the bot Use External Emojis in the channel")
             .Rest(HttpMethod.Put, $"/channels/{room}/permissions/{scenario.Bot}")
+            .Needs(limited)
             .Json($$"""{"type": 1, "deny": "262144"}""")
             .Cleanup(HttpMethod.Delete, $"/channels/{room}/permissions/{scenario.Bot}")
             .Expect(Expect.Status(204));
         scenario
             .Step("3.dr", "read the overwrite back")
             .Rest(HttpMethod.Get, $"/channels/{room}")
+            .Needs(limited)
             .CaptureIfMatched("id", out var denied)
             .Expect(Expect.Status(200).WithBody("permission_overwrites", Json.Item(scenario.Bot, "deny", Json.Is("262144"))));
 
-        Ref[] ready = [foreign, denied];
+        Ref[] ready = [foreign, denied, limited];
         ProbeJson Content() => $$"""{"content": "probe {{external}}", "embeds": [{"description": "probe {{external}}"}]}""";
         ProbeJson Buttons() =>
             $$"""{"content": "probe ur230", "components": [{"type": 1, "components": [{"type": 2, "style": 2, "custom_id": "probe_ur230", "emoji": {"id": {{foreign}}, "name": "probe_ext"} }] }] }""";
@@ -602,27 +640,28 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
         scenario
             .Step("3.k", "$Operator runs the command in the channel")
             .Human($"As $Operator, in {room}, run /probe-ur230-….", HumanCompletion.Command(run.Command).On(run.Bot).In(room))
+            .Needs(limited)
             .Capture("id", out var click)
             .CaptureSecret("token", "interaction-token", out var token);
         scenario
             .Step("3.l", "answer it with content and an embed")
             .Rest(HttpMethod.Post, $"/interactions/{click}/{token}/callback", ProbeAuth.None)
-            .Needs(click, foreign, denied)
+            .Needs(click, foreign, denied, limited)
             .Json($$"""{"type": 4, "data": {"content": "probe {{external}}", "embeds": [{"description": "probe {{external}}"}] } }""")
             .Expect(Expect.Status(204).Or("a form error", Expect.Status(400).Code(50035)))
             .Observe("error", "errors");
         scenario
             .Step("3.m", "read the response")
             .Rest(HttpMethod.Get, $"/webhooks/{app}/{token}/messages/@original", ProbeAuth.None)
-            .Needs(click, foreign, denied)
+            .Needs(click, foreign, denied, limited)
             .Expect(reducedContent)
             .Observe("content", "content");
-        Follow(scenario, "3.n", "a followup with a button", app, token, Buttons(), keptButton, [click, foreign, denied]);
-        Follow(scenario, "3.o", "a followup with a Text Display", app, token, Display(), reducedDisplay, [click, foreign, denied]);
+        Follow(scenario, "3.n", "a followup with a button", app, token, Buttons(), keptButton, [click, foreign, denied, limited]);
+        Follow(scenario, "3.o", "a followup with a Text Display", app, token, Display(), reducedDisplay, [click, foreign, denied, limited]);
         scenario
             .Step("3.p", "PATCH @original with content and an embed")
             .Rest(HttpMethod.Patch, $"/webhooks/{app}/{token}/messages/@original", ProbeAuth.None)
-            .Needs(click, foreign, denied)
+            .Needs(click, foreign, denied, limited)
             .Json(Content())
             .Expect(reducedContent)
             .Observe("content", "content");
@@ -640,7 +679,7 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
                 .Status(200)
                 .WithBody("content", Json.Kept("probe ", application))
                 .Or("reduced", Expect.Status(200).WithBody("content", Json.Is("probe :probe_app:"))),
-            [own, denied]
+            [own, denied, limited]
         );
         Write(
             scenario,
@@ -653,7 +692,7 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
                 .Status(200)
                 .WithBody("content", Json.Is("probe <:ghost:1>"))
                 .Or("reduced", Expect.Status(200).WithBody("content", Json.Is("probe :ghost:"))),
-            [denied]
+            [denied, limited]
         );
     }
 
