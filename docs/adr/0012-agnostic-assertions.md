@@ -548,7 +548,7 @@ frames.ShouldNotHaveSent(GatewayOpcode.Resume);       // it never resumed a sess
 
 ## Amendement 12E — Messages d'un salon : lecture, attente et assertions
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-30
 - **Tâche** : M5-ERGO-01 et M3-ADR-12D de la roadmap (implémentation : M5-ERGO-01P, 01A, 01B)
 
