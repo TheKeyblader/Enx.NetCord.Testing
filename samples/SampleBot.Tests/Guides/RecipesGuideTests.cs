@@ -687,7 +687,6 @@ public sealed class RecipesGuideTests
             },
             cancellationToken: Ct
         );
-        // Not in the guide: without it, the last assertion also passes if the protection was never enabled.
         Assert.True(rule.TriggerMetadata.MentionRaidProtectionEnabled);
 
         var modified = await rest.ModifyAutoModerationRuleAsync(
