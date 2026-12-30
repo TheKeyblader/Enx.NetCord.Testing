@@ -953,7 +953,7 @@ Corps du `POST` (`CreateGuildInviteRequest`), chaque champ facultatif et nullabl
 | `temporary`, `unique` | `ReadOptionalBoolean` | `BOOLEAN_TYPE_CONVERT` sinon ; défaut faux |
 | `target_type` | `ReadEnumeration` (1, 2) | hors énumération ⇒ `ENUM_TYPE_COERCE` ; 1 sans `target_user_id` ⇒ `BASE_TYPE_REQUIRED` sur `target_user_id` ; 2 sans `target_application_id` ⇒ `BASE_TYPE_REQUIRED` sur `target_application_id` (hypothèse : la forme de l'erreur, UR-088) |
 | `target_user_id`, `target_application_id` | `TryReadSnowflake` | `NUMBER_TYPE_COERCE` ; l'application n'est ni vérifiée ni rendue |
-| `role_ids` (≤ 250), `target_user_ids` (≤ 1000) | `ReadSnowflakeArray` (uniques) ; une chaîne ou `null` passent (la spec les type `string \| array \| null`) ; autre ⇒ `BASE_TYPE_BAD_TYPE` | **validés, puis non stockés** ; les `role_ids` d'un tableau sont d'abord jugés contre les permissions du bot (« Permissions ») |
+| `role_ids` (≤ 250), `target_user_ids` (≤ 1000) | `ReadSnowflakeArray` (uniques) ; une chaîne ou `null` passent (la spec les type `string \| array \| null`) ; autre ⇒ `BASE_TYPE_BAD_TYPE` | les `role_ids` d'un tableau sont jugés contre les permissions du bot (« Permissions »), puis gardés avec l'invitation et donnés à qui entre par elle ([`state.md`](state.md), « Invitations par le seed ») ; `target_user_ids` est **validé, puis non stocké** |
 
 - Un corps qui n'est pas un objet : `50035` `MODEL_TYPE_CONVERT` à la racine ; un JSON mal formé : `50109`. Un
   corps **absent** n'est pas une erreur : NetCord n'en envoie pas quand `InviteProperties` est `null`, alors que
@@ -2076,10 +2076,11 @@ nonce imposé et la référence. L'ouverture du DM et les autres routes ne sont 
 hypothèses (UR-230) ; opération et tableau : [`state.md`](state.md), « DM refusés par un utilisateur ». `50278` n'est pas
 produit.
 
-`USE_EXTERNAL_EMOJIS` n'est jugé que pour une réaction. **À implémenter (PAR-PERM-06A, 06B)**, amendement 19B de l'ADR
-0019 : sans cette permission, l'emoji d'une autre guilde écrit dans `content` ou un Text Display est réduit à `:nom:`, sans
-erreur, à la création comme à l'édition ; porteur, textes lus et hypothèses HE1 à HE6 : [`state.md`](state.md), « Emojis
-externes dans le texte d'un message ».
+`USE_EXTERNAL_EMOJIS` (amendement 19B de l'ADR 0019) : sans cette permission, l'emoji d'une autre guilde écrit dans
+`content` ou un Text Display est réduit à `:nom:`, sans erreur, à la création comme à l'édition par les routes de salon
+(premier message d'un post de forum compris), par le jeton d'un webhook entrant et par une interaction (callbacks 4 et 7,
+followups, éditions par jeton). Porteur, textes lus et hypothèses HE1 à HE6 : [`state.md`](state.md), « Emojis externes
+dans le texte d'un message ». Pour une réaction, c'est un refus (tableau des routes ci-dessus).
 
 ### Overwrites de salon
 

@@ -800,10 +800,12 @@ Décision : [ADR 0017](../adr/0017-custom-emojis-and-stickers.md), § 3 ; faits 
   `GUILD_MEMBER_ADD`, dans l'ordre des faits (hypothèse, UR-230) ; l'adhésion de tout autre tiers, `GUILD_MEMBER_ADD` seul.
   Chaque event a son propre intent, et le bot sans `MANAGE_CHANNELS` ne reçoit que le second ([`state.md`](state.md),
   « Invitations par le seed »).
-- **Non écrits** : `target_application` (l'état n'a que son ID, la réponse REST ne le rend pas non plus ; M4-REST-03B) et
-  `role_ids` (documenté, facultatif ; `InviteSnapshot`, que porte `InviteCreated`, n'a pas les rôles ; à implémenter,
-  M4-REST-03G). `type` n'est pas dans la table des docs ; NetCord le lit (`Invite.Type`) et prend son absence
-  pour 0, une invitation de guilde, la seule que le fake connaisse.
+- **`role_ids`** : les rôles de `InviteSnapshot.RoleIds`, donc ceux gardés à la création (sans `@everyone`, rôle géré ni ID
+  inconnu : [`state.md`](state.md), « Invitations »), dans l'ordre reçu. Le champ est facultatif dans la table des docs ;
+  l'omettre sans rôle, comme `target_user` sans cible, est une hypothèse (UR-230). Une invitation du seed n'en a jamais.
+- **Non écrit** : `target_application` (l'état n'a que son ID, la réponse REST ne le rend pas non plus ; M4-REST-03B). `type`
+  n'est pas dans la table des docs ; NetCord le lit (`Invite.Type`) et prend son absence pour 0, une invitation de guilde, la
+  seule que le fake connaisse.
 - **Sans fait, donc sans dispatch** : une invitation réutilisée (`unique` faux) et une invitation expirée.
 - **Salon supprimé** : un `INVITE_DELETE` par invitation vivante, en ordre de création, puis `CHANNEL_DELETE`. Les docs
   réservent ces events aux bots qui ont `MANAGE_CHANNELS` **sur le salon**, ce qui suppose un salon encore là ; un handler lit
@@ -1456,6 +1458,7 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | ban d'un membre : `GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`, purge (`MESSAGE_DELETE_BULK` au-delà d'un message par salon) ; re-ban sans second `GUILD_BAN_ADD` | hypothèse : à confirmer | UR-027 |
 | suppression d'un salon : un `INVITE_DELETE` par invitation vivante, avant `CHANNEL_DELETE` ; invitation réutilisée ou expirée : aucun event | hypothèse (docs : « Sent when an invite is deleted », rien sur ces cas) : à confirmer | UR-088 |
 | `uses` d'`INVITE_CREATE` toujours 0 | documenté (`gateway-events.mdx`, « Invite Create Event Fields ») | — |
+| `role_ids` d'`INVITE_CREATE` omis pour une invitation sans rôle | hypothèse (docs : champ facultatif, sans dire quand) : à confirmer | UR-230 |
 | dernière utilisation d'une invitation : `INVITE_DELETE`, puis `GUILD_MEMBER_ADD` | hypothèse (docs muettes) : à confirmer | UR-230 |
 | `WEBHOOKS_UPDATE` à la création, à la modification et à la suppression d'un webhook | documenté (`webhook.mdx`, « Fires a Webhooks Update ») | — |
 | suppression d'un salon qui a des webhooks : aucun `WEBHOOKS_UPDATE` | hypothèse (`channel.mdx`, « Delete/Close Channel », ne cite que `CHANNEL_DELETE`) : à confirmer | UR-187 (6) |
@@ -1531,7 +1534,6 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 
 ## À implémenter
 
-- **M4-REST-03G** : `role_ids` d'`INVITE_CREATE` (« Invitations »), une fois les rôles portés par `InviteSnapshot`.
 - **M4-REST-07D, 07E** : ADR 0022, § 8 : douze dispatchs, `guild_scheduled_events` et `stage_instances` de
   `GUILD_CREATE` (« Événements planifiés, stages et auto-modération »).
 
@@ -1591,7 +1593,7 @@ formes brutes, arrivée du bot sans `GUILD_MEMBER_ADD`, `GUILD_MEMBERS` désacti
 passe, guilde sans le bot), `RoleDispatchTests` (création, modification, suppression et cache, formes brutes,
 positions, rôle créé sans mise à jour des voisins, rôle porté supprimé : un ou plusieurs porteurs, bot porteur, sans
 `GUILD_MEMBERS` ; intent), `BanDispatchTests` (ban d'un membre avec purge, re-ban,
-levée, forme brute, intent), `InviteDispatchTests` (création, suppression, formes brutes, cible, réutilisation, intent,
+levée, forme brute, intent), `InviteDispatchTests` (création, suppression, formes brutes, cible, rôles, réutilisation, intent,
 salon et catégorie supprimés, expiration, guilde quittée par le bot), `WebhookDispatchTests` (création, modification,
 suppression, par le bot et par le jeton du webhook, déplacement, modification sans effet, exécution, forme brute, intent, guilde quittée par le bot, salon
 supprimé), `InteractionDispatchTests` (commande et bouton reçus, guilde du cache, octets de la

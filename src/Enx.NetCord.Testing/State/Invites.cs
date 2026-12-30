@@ -44,6 +44,9 @@ internal sealed class InviteEntity(
     internal ulong? TargetUserId { get; set; }
     internal ulong? TargetApplicationId { get; set; }
 
+    // The `role_ids` given to who joins through the invite; a role deleted since stays listed and is skipped at the arrival.
+    internal ImmutableArray<ulong> RoleIds { get; init; } = [];
+
     /// <summary>Gets the instant the invite stops working, or <see langword="null"/> when it never expires.</summary>
     internal DateTimeOffset? ExpiresAt => ExpiryOf(CreatedAt, MaxAge);
 
@@ -76,7 +79,10 @@ internal sealed class InviteEntity(
             TargetUserId,
             TargetApplicationId,
             Ordinal
-        );
+        )
+        {
+            RoleIds = RoleIds,
+        };
 }
 
 /// <summary>A detached invite.</summary>
@@ -109,7 +115,14 @@ internal sealed record InviteSnapshot(
     ulong? TargetUserId,
     ulong? TargetApplicationId,
     long Ordinal
-);
+)
+{
+    /// <summary>
+    /// Gets the roles given to who joins through the invite, as they were kept at its creation (a role deleted since stays listed); empty
+    /// without one.
+    /// </summary>
+    internal ImmutableArray<ulong> RoleIds { get; init; } = [];
+}
 
 /// <summary>An invite with what the invite routes render of it: its guild, its channel, its inviter, its target user and the guild's counts, taken under one lock.</summary>
 /// <param name="Invite">The invite.</param>
@@ -131,6 +144,9 @@ internal sealed record InviteDetails(
 {
     /// <summary>Gets whether the reader may not see the invite metadata (<c>GET /guilds/{guild_id}/invites</c> without <c>MANAGE_GUILD</c>).</summary>
     internal bool MetadataHidden { get; init; }
+
+    /// <summary>Gets the roles a member would get by joining through the invite now, as they are now.</summary>
+    internal ImmutableArray<RoleSnapshot> Roles { get; init; } = [];
 }
 
 /// <summary>
@@ -164,7 +180,7 @@ internal sealed record InviteDeleted(long Number, InviteSnapshot Invite) : State
 /// <param name="TargetType">The type of target (1 or 2), or <see langword="null"/> for none.</param>
 /// <param name="TargetUserId">The user whose stream the invite shows (target type 1).</param>
 /// <param name="TargetApplicationId">The embedded application the invite opens (target type 2).</param>
-/// <param name="RoleIds">The roles the invite would give; judged against the permissions of the bot and not stored (no route accepts an invite).</param>
+/// <param name="RoleIds">The roles given to a member who joins through the invite; judged against the permissions of the bot.</param>
 /// <param name="Uses">The uses the invite starts with; seed only.</param>
 /// <param name="CreatedAt">When the invite was created, or <see langword="null"/> for the clock's instant; seed only.</param>
 internal sealed record CreateInviteInput(

@@ -94,8 +94,8 @@ internal sealed partial class FakeDiscordState
                 return editRefusal;
             }
 
-            var mayMentionEveryone = MayMentionEveryone(interaction.Snapshot);
-            return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(message, input, now, mayMentionEveryone));
+            var writes = InteractionWritePermissions(interaction.Snapshot);
+            return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(message, input, now, writes));
         }
     }
 
@@ -170,7 +170,7 @@ internal sealed partial class FakeDiscordState
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownChannel);
             }
 
-            var mayMentionEveryone = MayMentionEveryone(interaction.Snapshot);
+            var writes = InteractionWritePermissions(interaction.Snapshot);
             if (
                 interaction.Callback is { Type: InteractionCallbackKind.DeferredChannelMessageWithSource }
                 && interaction.ResponseMessageId is { } pendingId
@@ -187,9 +187,7 @@ internal sealed partial class FakeDiscordState
                     return editRefusal;
                 }
 
-                return InteractionWebhookOutcome.Accepted(
-                    ApplyInteractionEditUnderLock(pending, loaded, now, mayMentionEveryone, unarchived)
-                );
+                return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(pending, loaded, now, writes, unarchived));
             }
 
             // A deleted followup keeps its ID in FollowupIds, so it still counts; the one that completed a defer never entered it (UR-126).
@@ -227,7 +225,7 @@ internal sealed partial class FakeDiscordState
             }
 
             message.Attachments.AddRange(attachments);
-            ApplyMentions(message, channel.GuildId, input.AllowedMentions, repliedAuthorId: null, mayMentionEveryone);
+            ApplyMentions(message, channel.GuildId, input.AllowedMentions, repliedAuthorId: null, writes);
 
             if (ephemeral)
             {
@@ -408,41 +406,27 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Applies an edit sent through a token to the message where it is (the ephemeral state never changes), completes a loading response, with
     /// its poll if one is sent, sets <c>edited_timestamp</c> and commits a <see cref="MessageEdited"/>. Shared by the messages of an interaction and of an incoming webhook.
-    /// Call only under the lock, after every check. The caller of the token judges <paramref name="mayMentionEveryone"/> (ADR 0019, § 2).
+    /// Call only under the lock, after every check. The caller of the token says what <paramref name="permissions"/> it has on the text (ADR 0019, § 2).
     /// <paramref name="unarchived"/> is the thread the edit unarchives, when it is a followup that completes a loading response.
     /// </summary>
     private MessageSnapshot ApplyInteractionEditUnderLock(
         MessageEntity message,
         InteractionWebhookMessageInput input,
         DateTimeOffset now,
-        bool mayMentionEveryone,
+        MessageWritePermissions permissions,
         ChannelEntity? unarchived = null
     )
     {
         var channel = _channels[message.ChannelId];
         var addsPoll = AddsPoll(message, input);
 
-        // Allocated first: a fault of the generator leaves the message unchanged.
-        var added = AllocateAttachments(input.Attachments, now);
+        var media = PrepareEditedMediaUnderLock(message, input.RetainedAttachments, input.Attachments, input.Components, now);
         if (input.ChangeContent)
         {
             message.Content = input.Content ?? string.Empty;
         }
 
-        RetainAttachments(message, input.RetainedAttachments);
-        message.Attachments.AddRange(added);
-        if (input.Embeds is { } embeds)
-        {
-            // The attachments are settled first: an embed refers to a file the message has once the edit is applied (UR-107).
-            message.Embeds.Clear();
-            message.Embeds.AddRange(AttachmentLinks.Rewrite(embeds, channel.Id, message.Attachments));
-        }
-
-        if (input.Components is { } components)
-        {
-            message.Components = CompleteComponents(components, channel.Id, message.Attachments, now);
-        }
-
+        ApplyEditedMedia(message, media, input.Embeds);
         message.Flags = EditedFlags(message, input.Flags);
         RebuildEditedMentions(
             message,
@@ -450,7 +434,7 @@ internal sealed partial class FakeDiscordState
             input.AllowedMentions,
             input.ChangeContent,
             input.Components is not null,
-            mayMentionEveryone
+            permissions
         );
         message.Flags &= ~LoadingFlag;
         message.EditedTimestamp = now;
@@ -463,7 +447,6 @@ internal sealed partial class FakeDiscordState
 
         if (unarchived is not null)
         {
-            // The components may have allocated the IDs of their media: only now can nothing fail any more.
             UnarchiveForNewMessageUnderLock(unarchived, now);
         }
 

@@ -305,7 +305,7 @@ internal sealed class GuildStickersUpdatePayload
 }
 
 /// <summary>
-/// The <c>d</c> of <c>INVITE_CREATE</c> (« Invite Create Event Fields »). <c>target_application</c> and <c>role_ids</c> are not modeled. The
+/// The <c>d</c> of <c>INVITE_CREATE</c> (« Invite Create Event Fields »). <c>target_application</c> is not modeled. The
 /// table has no <c>type</c>, which NetCord reads and takes for 0 (a guild invite) when absent.
 /// </summary>
 internal sealed class InviteCreatePayload
@@ -360,6 +360,11 @@ internal sealed class InviteCreatePayload
     /// <summary>Gets when the invite expires, written <c>null</c> for never.</summary>
     [JsonPropertyName("expires_at")]
     public required string? ExpiresAt { get; init; }
+
+    /// <summary>Gets the IDs of the roles given to who joins through the invite, omitted without one (hypothesis, UR-230).</summary>
+    [JsonPropertyName("role_ids")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? RoleIds { get; init; }
 }
 
 /// <summary>The <c>d</c> of <c>INVITE_DELETE</c> (« Invite Delete Event Fields »).</summary>

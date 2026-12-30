@@ -227,6 +227,80 @@ internal static class MessageComponents
             .OfType<string>();
 
     /// <summary>
+    /// Rewrites the <c>content</c> of every text display of a component array, the ones <see cref="TextDisplayContents"/> reads.
+    /// </summary>
+    /// <param name="components">The array as sent or as normalized.</param>
+    /// <param name="rewrite">Gives the new content of a text display, or the one it was given when nothing changes.</param>
+    /// <returns><paramref name="components"/> itself when no content changes, otherwise a detached copy.</returns>
+    internal static JsonElement RewriteTextDisplays(JsonElement components, Func<string, string> rewrite)
+    {
+        ArgumentNullException.ThrowIfNull(rewrite);
+        if (components.ValueKind != JsonValueKind.Array)
+        {
+            return components;
+        }
+
+        var changed = false;
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            WriteRewrittenTexts(writer, components, Track);
+        }
+
+        return changed ? Parse(buffer.WrittenSpan) : components;
+
+        string Track(string content)
+        {
+            var rewritten = rewrite(content);
+            changed |= !string.Equals(content, rewritten, StringComparison.Ordinal);
+            return rewritten;
+        }
+    }
+
+    // Walks as Enumerate does: the items of an array, then the child properties of a component. Every `content` of a text display is
+    // rewritten: a raw body may repeat the key.
+    private static void WriteRewrittenTexts(Utf8JsonWriter writer, JsonElement element, Func<string, string> rewrite)
+    {
+        if (element.ValueKind == JsonValueKind.Array)
+        {
+            writer.WriteStartArray();
+            foreach (var item in element.EnumerateArray())
+            {
+                WriteRewrittenTexts(writer, item, rewrite);
+            }
+
+            writer.WriteEndArray();
+            return;
+        }
+
+        if (TypeOf(element) is not { } type)
+        {
+            element.WriteTo(writer);
+            return;
+        }
+
+        writer.WriteStartObject();
+        foreach (var property in element.EnumerateObject())
+        {
+            writer.WritePropertyName(property.Name);
+            if (type == TextDisplay && property.NameEquals("content") && property.Value.ValueKind == JsonValueKind.String)
+            {
+                writer.WriteStringValue(rewrite(property.Value.GetString()!));
+            }
+            else if (ChildProperties.Contains(property.Name))
+            {
+                WriteRewrittenTexts(writer, property.Value, rewrite);
+            }
+            else
+            {
+                property.Value.WriteTo(writer);
+            }
+        }
+
+        writer.WriteEndObject();
+    }
+
+    /// <summary>
     /// Judges what an edit leaves a message (M2-05D, M2-06): the top level of the components it sends against the flags the message will have
     /// (<see cref="CheckTopLevel"/>), and, for a message that is Components V2 once edited, the legacy fields it still has: Discord answers
     /// <c>400</c> unless <c>content</c>, <c>embeds</c> and <c>sticker_ids</c> are reset to empty (<c>message.mdx</c>, Edit Message, <c>flags</c>).

@@ -187,13 +187,16 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   message créé par une interaction doit recevoir son `Interaction` **avant** l'appel. Test d'un ping de rôle ou d'`@everyone`
   par une réponse : `AllowedMentions = AllowedMentionsProperties.All`. Détail : `state.md`, « Texte lu pour les
   mentions », « Mentions par défaut » et « Mentions d'une édition ».
-- **Permissions d'écriture** (PAR-PERM-04) : toute écriture d'un message par une interaction passe à `ApplyMentions`,
-  `RebuildEditedMentions` ou `ApplyInteractionEditUnderLock` la valeur `MayMentionEveryone(interaction.Snapshot)`
-  de l'interaction **qui écrit**, jamais `true` ni une permission recalculée ; un `tts` créé suit `Snapshot.MaySendTts`, jamais
-  l'`app_permissions` envoyée, dont le masque `ResponsePermissions` efface ce bit. Filtre, jamais un refus. Piège de test : le bot seedé est administrateur ; pour un filtre, `Seed.Guild(…, botPermissions: 0)`, un
-  `@everyone` réduit et `SetPermissionOverwrite(discord.ApplicationId, …)` (`InteractionWritePermissionTests`). Sans
-  le bot, c'est `@everyone` (application installée) ou l'invocateur (installation utilisateur) qu'il faut régler ; un salon privé garde
-  tout. Détail : `interactions.md`, « Permissions d'écriture ».
+- **Permissions d'écriture** (PAR-PERM-04, PAR-PERM-06B) : toute écriture d'un message par une interaction passe à
+  `ApplyMentions`, `RebuildEditedMentions` ou `ApplyInteractionEditUnderLock` la valeur
+  `InteractionWritePermissions(interaction.Snapshot)` de l'interaction **qui écrit** (mentions et emojis d'une autre
+  guilde), jamais `MessageWritePermissions.All` ni une permission recalculée ; un `tts` créé suit `Snapshot.MaySendTts`,
+  jamais l'`app_permissions` envoyée, dont le masque `ResponsePermissions` efface ce bit. Filtre, jamais un refus. Piège
+  de test : le bot seedé est administrateur ; pour un filtre, `Seed.Guild(…, botPermissions: 0)`, un `@everyone` réduit
+  et `SetPermissionOverwrite(discord.ApplicationId, …)` (`InteractionWritePermissionTests`). Sans le bot, c'est
+  `@everyone` (application installée) ou l'invocateur (installation utilisateur) qu'il faut régler ; un salon privé
+  garde tout, sauf l'emoji d'une guilde hors du DM du bot (`:nom:`, `ExternalEmojiWriteTests`). Détail :
+  `interactions.md`, « Permissions d'écriture ».
 - **Écrire dans un fil** (M4-REST-01F) : un message non éphémère créé par un jeton (interaction, webhook) s'écrit toujours par
   `UnarchiveForNewMessageUnderLock(channel, now)` puis `StoreMessageUnderLock(channel, message, now)`, **une fois tous les ID
   alloués** (pièces, composants, sondage), jamais par `_messages.Add` ; aucun membre ajouté, aucun verrou jugé. Une édition
@@ -201,6 +204,10 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   par `CheckTakesInteractions` (fil archivé, salon sans messages). Test : ordre des faits lu par `State.SubscribeGateway()`,
   et générateur d'ID qui échoue sur la pièce jointe (rien d'écrit, fil toujours archivé ; `ThreadInteractionTests`). Une
   interaction dans un fil privé demande `thread.AddMember(user)`. Détail : `state.md`, « Webhooks et interactions ».
+- **Éditer un message** (M4-REST-01I) : après les contrôles et avant toute écriture (acquittement compris),
+  `PrepareEditedMediaUnderLock` alloue tous les ID (pièces, puis médias des composants) ; `ApplyEditedMedia` écrit ensuite.
+  Jamais `AllocateAttachments` ni `CompleteComponents` une fois le message touché. Un nouveau chemin d'édition entre dans
+  `EditAllocationTests`. Détail : `state.md`, « ID d'une édition ».
 - **Refus gardés** : une liste par interaction (`InteractionEntity.RefusedAttempts`), écrite par
   celui qui refuse, **sous le verrou, avant** que la main revienne au bot. Le type d'une tentative
   refusée se lit **toujours** par `InteractionCallbackPeek.PeekType`, jamais par un second lecteur.

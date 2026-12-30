@@ -231,7 +231,8 @@ internal sealed record InteractionSnapshot(
 
     /// <summary>
     /// Gets the root <c>app_permissions</c>, the value sent with the interaction. Fixed at creation and never computed again: it judges the
-    /// mentions of what the interaction writes, by its callback or its token, as long as the token lives (ADR 0019, § 2).
+    /// mentions and the external emojis of what the interaction writes, by its callback or its token, as long as the token lives (ADR 0019,
+    /// § 2 and amendment 19B).
     /// </summary>
     internal required ulong AppPermissions { get; init; }
 

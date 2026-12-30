@@ -60,6 +60,30 @@ public sealed class InvitesConformanceTests
 
     [Fact]
     [Parity("POST /channels/{channel_id}/invites")]
+    [Parity("GET /invites/{code}")]
+    public async Task CreateGuildChannelInviteAsync_RoleIds_ShowsThePartialRolesAndConformsToGuildInviteResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var player = guild.Role("player");
+        using var rest = discord.CreateRestClient();
+
+        var invite = await rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties { RoleIds = [player] },
+            cancellationToken: Ct
+        );
+        var read = await rest.GetInviteAsync(invite.Code, cancellationToken: Ct);
+
+        Assert.Equal((player, "player"), (Assert.Single(invite.Roles!).Id, invite.Roles![0].Name));
+        Assert.Equal(player, Assert.Single(read.Roles!).Id);
+        ContractAssert.Conforms(discord, "POST /channels/{channel_id}/invites");
+        ContractAssert.Conforms(discord, "GET /invites/{code}");
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/invites")]
     [Parity("50024")]
     public async Task CreateGuildChannelInviteAsync_Category_Returns50024WithTheDiscordErrorEnvelope()
     {

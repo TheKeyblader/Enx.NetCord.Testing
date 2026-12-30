@@ -46,7 +46,7 @@ internal sealed partial class FakeDiscordState
     /// Computes the permissions an interaction carries, all computed values of its channel (no implicit permission). <c>User</c>: the invoking
     /// user's. <c>App</c>, the root <c>app_permissions</c>, follows the installations written in the interaction (ADR 0007, amendment 07D, § 2;
     /// ADR 0004, amendment 04L, § 3): in a guild, with a guild installation, the bot user's when it is a member, otherwise
-    /// <see cref="InstalledApplicationPermissionsUnderLock"/>; with the user installation alone, the invoking user's, limited to
+    /// <see cref="InstalledApplicationPermissionsUnderLock"/>; with the user installation alone, the invoking user's; those two are limited to
     /// <see cref="ResponsePermissions"/>. <c>ChannelApp</c>, the <c>app_permissions</c> of a partial channel: the bot user's permissions,
     /// <see langword="null"/> when it is not a member (<c>change-log.mdx</c>, 2026-07-16) and outside a guild; it never depends on the
     /// installations. In a private channel the first two are fixed: the DM with the bot has its own value (<see cref="IsBotDm"/>). Call only
@@ -69,8 +69,29 @@ internal sealed partial class FakeDiscordState
         var bot = BotChannelPermissionsUnderLock(guild, channel);
         var app = owners.GuildInstall is null
             ? user & ResponsePermissions
-            : bot ?? InstalledApplicationPermissionsUnderLock(guild, channel);
+            : bot ?? (InstalledApplicationPermissionsUnderLock(guild, channel) & ResponsePermissions);
         return (user, app, bot);
+    }
+
+    /// <summary>
+    /// Whether the messages an interaction creates keep their <c>tts</c> (<see cref="InteractionSnapshot.MaySendTts"/>): the
+    /// <c>SEND_TTS_MESSAGES</c>, in the channel, of whoever the <c>App</c> of <see cref="InvocationPermissionsUnderLock"/> comes from, read
+    /// before it is cut to <see cref="ResponsePermissions"/>, which do not include it. That is the bot user, or <c>@everyone</c> where the
+    /// application is installed without it (<c>change-log.mdx</c>, 2022-06-29), or the invoking user, whose <c>User</c> is
+    /// <paramref name="userPermissions"/>, when only their installation authorizes the interaction (hypothesis). A private channel keeps the
+    /// <c>tts</c> (hypothesis), as a channel route does. Call only under the lock.
+    /// </summary>
+    private bool MaySendTtsUnderLock(ChannelEntity channel, GuildEntity? guild, InteractionOwners owners, ulong userPermissions)
+    {
+        if (guild is null)
+        {
+            return true;
+        }
+
+        var bits = owners.GuildInstall is null
+            ? userPermissions
+            : BotChannelPermissionsUnderLock(guild, channel) ?? InstalledApplicationPermissionsUnderLock(guild, channel);
+        return (bits & (ulong)Permissions.SendTtsMessages) != 0;
     }
 
     /// <summary>
@@ -84,17 +105,16 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Computes the permissions of an application installed in a guild without its bot user: those of <c>@everyone</c> in the channel (every
-    /// one for an administrator, otherwise the role then its overwrite), limited to what a response uses (<c>change-log.mdx</c>, 2022-06-29;
-    /// ADR 0004, amendment 04L, § 3; ADR 0019, § 5). The owner of the guild plays no part. Call only under the lock.
+    /// one for an administrator, otherwise the role then its overwrite), before they are cut to <see cref="ResponsePermissions"/>
+    /// (<c>change-log.mdx</c>, 2022-06-29; ADR 0004, amendment 04L, § 3; ADR 0019, § 5). The owner of the guild plays no part. Call only under
+    /// the lock.
     /// </summary>
     private ulong InstalledApplicationPermissionsUnderLock(GuildEntity guild, ChannelEntity channel)
     {
         var everyone = _roles[guild.Id].Permissions;
-        var bits =
-            (everyone & AdministratorPermission) != 0
-                ? AllPermissions
-                : ApplyEveryoneOverwrite(everyone, guild, OverwrittenChannelUnderLock(channel));
-        return bits & ResponsePermissions;
+        return (everyone & AdministratorPermission) != 0
+            ? AllPermissions
+            : ApplyEveryoneOverwrite(everyone, guild, OverwrittenChannelUnderLock(channel));
     }
 
     // The channel whose overwrites apply: a thread has none of its own, those of its parent apply to it (ADR 0020, § 4).
@@ -280,19 +300,19 @@ internal sealed partial class FakeDiscordState
         channel.GuildId is { } guildId ? CheckPermissionsUnderLock(caller, _guilds[guildId], channel, required) : null;
 
     /// <summary>
-    /// Whether what <paramref name="caller"/> writes in a channel keeps <c>@everyone</c>, <c>@here</c> and the roles that are not mentionable
-    /// (ADR 0019, § 2): the bot needs <c>MENTION_EVERYONE</c> in its computed value of the channel. <see cref="StateCaller.Fixture"/> and a
-    /// private channel are exempt. A filter, never a refusal. Call only under the lock.
+    /// What the text <paramref name="caller"/> writes in a channel through a channel route may hold (ADR 0019, § 2 and amendment 19B): the
+    /// bot needs <c>MENTION_EVERYONE</c> and <c>USE_EXTERNAL_EMOJIS</c> in its computed value of the channel.
+    /// <see cref="StateCaller.Fixture"/> and a private channel are exempt. A filter, never a refusal. Call only under the lock.
     /// </summary>
-    private bool MayMentionEveryoneUnderLock(StateCaller caller, ChannelEntity channel)
+    private MessageWritePermissions ChannelWritePermissionsUnderLock(StateCaller caller, ChannelEntity channel)
     {
         if (caller == StateCaller.Fixture || channel.GuildId is not { } guildId)
         {
-            return true;
+            return MessageWritePermissions.All;
         }
 
         var guild = _guilds[guildId];
-        return (ChannelPermissionsUnderLock(guild, channel, BotMemberUnderLock(guild)) & (ulong)Permissions.MentionEveryone) != 0;
+        return MessageWritePermissions.From(ChannelPermissionsUnderLock(guild, channel, BotMemberUnderLock(guild)));
     }
 
     /// <summary>

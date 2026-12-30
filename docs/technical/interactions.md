@@ -379,15 +379,16 @@ l'héritage) ; l'adhésion du bot ne la départage qu'avec la clé `"0"` d'une g
 | Clés | Invocateur (`member.permissions`, `permissions` des salons) | `app_permissions` à la racine |
 | --- | --- | --- |
 | `"0"` présente, en guilde, bot membre | `ChannelPermissionsUnderLock(guild, channel, member)` | `BotChannelPermissionsUnderLock(guild, channel)` |
-| `"0"` présente, en guilde, bot absent, avec ou sans `"1"` | idem | `InstalledApplicationPermissionsUnderLock(guild, channel)` |
+| `"0"` présente, en guilde, bot absent, avec ou sans `"1"` | idem | `InstalledApplicationPermissionsUnderLock(guild, channel) & ResponsePermissions` |
 | `"1"` seule, en guilde (application non installée, ou commande `integration_types: [1]`) | idem | celles de l'invocateur `& ResponsePermissions` (UR-125) |
 | DM du bot, quelles que soient les clés | `BotDmPermissions` | `BotDmPermissions` |
 | group DM, DM entre deux utilisateurs | `PrivateChannelPermissions` | `PrivateChannelPermissions` |
 
 `InstalledApplicationPermissionsUnderLock(guild, channel)` lit le rôle `@everyone` (`_roles[guild.Id]`), vaut
-`AllPermissions` s'il porte `ADMINISTRATOR`, sinon ce rôle puis son overwrite dans le salon (hypothèse, UR-212, étape 4), et
-applique `& ResponsePermissions`. Le propriétaire n'y joue aucun rôle. Avec les permissions par défaut d'une guilde (`DefaultEveryonePermissions`, qui a les quatre bits), la valeur
-est `"442368"`.
+`AllPermissions` s'il porte `ADMINISTRATOR`, sinon ce rôle puis son overwrite dans le salon (hypothèse, UR-212, étape 4).
+Elle rend la valeur entière : `InvocationPermissionsUnderLock` la réduit à `ResponsePermissions`, `MaySendTtsUnderLock` y
+lit `SEND_TTS_MESSAGES` (« Permissions d'écriture »). Le propriétaire n'y joue aucun rôle. Avec les permissions par défaut
+d'une guilde (`DefaultEveryonePermissions`, qui a les quatre bits), la valeur envoyée est `"442368"`.
 
 `ChannelApp` ne dépend jamais des clés : ce sont les permissions de l'utilisateur bot dans la guilde, `null` s'il n'en
 est pas membre et hors d'une guilde (« Salons partiels »).
@@ -795,8 +796,9 @@ Effets d'une acceptation, en un commit :
   allouées avant les embeds, dont les URL `attachment://nom` sont réécrites par `AttachmentLinks.Rewrite`
   (voir « Réécriture `attachment://` »).
 - **6 et 7** : agissent sur `SourceMessageId` (éphémère ou non), qui devient la réponse originale
-  (`ResponseMessageId`, inscrit dans `_interactionMessageIds`) ; les pièces nouvelles sont allouées
-  **avant** toute écriture (l'acquittement compris) ; un 7 applique contenu, pièces conservées
+  (`ResponseMessageId`, inscrit dans `_interactionMessageIds`) ; les ID des pièces nouvelles et des médias de composants
+  sont alloués **avant** toute écriture (l'acquittement compris), par `PrepareEditedMediaUnderLock`
+  ([`state.md`](state.md), « ID d'une édition ») ; un 7 applique contenu, pièces conservées
   (toutes connues du message : `UnknownAttachment` sinon) et ajoutées,
   **puis** les embeds envoyés, réécrits contre les pièces que le message a après la mise à jour,
   composants envoyés, `SUPPRESS_EMBEDS`, mentions (si le texte est réécrit : « Mentions »), `edited_timestamp`
@@ -829,31 +831,36 @@ message créé par une interaction, tout pour un message ordinaire. La règle es
 
 ### Permissions d'écriture
 
-Décision : [ADR 0019](../adr/0019-permissions.md), § 2. Deux faits d'`InteractionSnapshot`, fixés à la création et jamais
-recalculés, filtrent ce qu'une interaction écrit, sans erreur ni changement du contenu ou des utilisateurs mentionnés :
+Décision : [ADR 0019](../adr/0019-permissions.md), § 2 et amendement 19B. Deux faits d'`InteractionSnapshot`, fixés à la
+création et jamais recalculés, filtrent ce qu'une interaction écrit, sans erreur ni changement des utilisateurs mentionnés :
 
 - **`AppPermissions`**, l'`app_permissions` **envoyée** (le payload lit la même valeur) : son `MENTION_EVERYONE` juge les
-  mentions, par `MayMentionEveryone(interaction)` (`State/FakeDiscordState.Interactions.cs`) ;
-- **`MaySendTts`**, que calcule `MaySendTtsUnderLock` (même fichier) : le `SEND_TTS_MESSAGES`, dans le salon, de celui dont
+  mentions et son `USE_EXTERNAL_EMOJIS` l'emoji d'une autre guilde écrit dans le texte, par
+  `InteractionWritePermissions(interaction)` (`State/FakeDiscordState.Interactions.cs`), un `MessageWritePermissions` que
+  reçoit chaque écriture de texte ;
+- **`MaySendTts`**, que calcule `MaySendTtsUnderLock` (`State/FakeDiscordState.Permissions.cs`) : le `SEND_TTS_MESSAGES`, dans le salon, de celui dont
   vient l'`app_permissions`, lu **avant** la réduction à `ResponsePermissions`. La valeur envoyée ne peut pas le dire : sans
   utilisateur bot ou en salon privé, elle n'a jamais ce bit.
 
 | Permission absente | Effet | Écritures |
 | --- | --- | --- |
 | `MENTION_EVERYONE` | `mention_everyone` faux ; un rôle non `mentionable` absent de `mention_roles`, quel que soit l'`allowed_mentions` | callback 4, callback 7, followup, édition par le jeton (`@original` après un 5, un 6 ou un 7 compris) |
+| `USE_EXTERNAL_EMOJIS` | `<:nom:id>` et `<a:nom:id>` d'une autre guilde gardés `:nom:`, dans `content` ou, pour un message V2, dans ses Text Display ([`state.md`](state.md), « Emojis externes dans le texte d'un message ») | les mêmes, éphémères compris, pour le texte que l'écriture envoie |
 | `SEND_TTS_MESSAGES` | `tts: false` | callback 4, followup (une édition ne change pas `tts`) |
 
 L'interaction **qui écrit** décide, pas celle qui a créé le message : un clic juge le panneau qu'il met à jour, même
 message ordinaire du bot. Une route de salon sur le même message juge le bot ([`state.md`](state.md), « Permissions de
 mention »).
 
-| Lieu et clés | `app_permissions` (« Permissions ») | `@everyone`, rôle non `mentionable` | `tts` |
-| --- | --- | --- | --- |
-| guilde, clé `"0"`, bot membre | celles du bot dans le salon ; toutes pour un administrateur (défaut du seed) | selon le bot | selon le bot |
-| guilde, clé `"0"`, sans utilisateur bot | `@everyone & ResponsePermissions` | selon `@everyone` | selon `@everyone` dans le salon |
-| guilde, clé `"1"` seule, bot membre ou non | invocateur `& ResponsePermissions` | selon l'invocateur | selon l'invocateur dans le salon |
-| DM du bot | `BotDmPermissions` | gardé (pas de rôle en DM) | gardé |
-| group DM, DM entre deux utilisateurs | `PrivateChannelPermissions` | gardé | gardé |
+| Lieu et clés | `app_permissions` (« Permissions ») | `@everyone`, rôle non `mentionable` | emoji d'une autre guilde | `tts` |
+| --- | --- | --- | --- | --- |
+| guilde, clé `"0"`, bot membre | celles du bot dans le salon ; toutes pour un administrateur (défaut du seed) | selon le bot | selon le bot | selon le bot |
+| guilde, clé `"0"`, sans utilisateur bot | `@everyone & ResponsePermissions` | selon `@everyone` | selon `@everyone` | selon `@everyone` dans le salon |
+| guilde, clé `"1"` seule, bot membre ou non | invocateur `& ResponsePermissions` | selon l'invocateur | selon l'invocateur | selon l'invocateur dans le salon |
+| DM du bot | `BotDmPermissions` | gardé (pas de rôle en DM) | gardé | gardé |
+| group DM, DM entre deux utilisateurs | `PrivateChannelPermissions` | gardé | réduit, quelle que soit la guilde de l'emoji | gardé |
+
+Dans un fil, « le salon » est son parent. Un emoji de l'application n'est jamais réduit.
 
 | Règle | Statut |
 | --- | --- |
@@ -864,10 +871,13 @@ mention »).
 | un clic juge un message que l'interaction n'a pas créé | hypothèse (HM4), à confirmer (UR-210, 3.b) |
 | valeurs de la création, valables toute la vie du jeton | hypothèse (HM4), à confirmer (UR-210, 3.c) |
 | salon privé : `@everyone` et `tts` gardés | `MENTION_EVERYONE` documenté dans la valeur envoyée ; `tts` : hypothèse (`permissions.mdx` ne donne `SEND_TTS_MESSAGES` qu'aux salons de guilde, et l'ADR 0019, § 2, exempte les salons privés, comme pour une route de salon), à confirmer (UR-210, 3.d) |
-| clé `"1"` seule : l'invocateur décide des mentions et du `tts` | hypothèse (`application.mdx`, « User Context » : « forced to respect the user's permissions »), à confirmer (UR-210, 3.e) |
+| clé `"1"` seule : l'invocateur décide des mentions, des emojis externes et du `tts` | hypothèse (`application.mdx`, « User Context » : « forced to respect the user's permissions »), à confirmer (UR-210, 3.e, pour les mentions et le `tts` ; UR-230 pour les emojis externes) |
+| `USE_EXTERNAL_EMOJIS` compte pour une réponse, un followup et leurs éditions | documenté (`change-log.mdx`, 2022-06-29 et 2023-11-01) ; l'absence du bit dans un group DM et un DM entre utilisateurs aussi (`receiving-and-responding.mdx`) |
+| sans ce bit, l'emoji devient `:nom:` au lieu d'un refus | hypothèse (HE1 à HE6 de [`state.md`](state.md)), à confirmer (UR-230, étape 3) |
 
 Tests : `Interactions/InteractionWritePermissionTests` (route, entrée inline, dispatch, chaque écriture, éphémères,
 permissions changées ou bot retiré après la création, salons privés, guilde sans le bot, installation utilisateur) ;
+`Interactions/ExternalEmojiWriteTests` (les mêmes cas pour l'emoji d'une autre guilde, plus les Text Display et un fil) ;
 `Services/ApplicationCommandHarnessTests` (réponse d'un module).
 
 ### Réécriture `attachment://`
@@ -949,8 +959,8 @@ Lecture et refus (`WebhookValidators`, `WebhookRoutes`) :
   corps `username`, `avatar_url`, `thread_name` et `applied_tags` sont lus **par leur type, sans
   leurs bornes**, puis ignorés : un champ que Discord ignore pour un followup ne doit pas faire
   refuser la requête (ADR 0007, § 5). Le reste du corps passe par `MessageFormReaders`.
-- Édition : `SUPPRESS_EMBEDS` est le seul drapeau modifiable ; les pièces jointes sont allouées
-  **avant** toute écriture.
+- Édition : `SUPPRESS_EMBEDS` est le seul drapeau modifiable, `IS_COMPONENTS_V2` peut être posé ; les ID des pièces et des
+  médias de composants sont alloués **avant** toute écriture.
 - Les refus de l'état sont des `InteractionWebhookRefusal`, traduits par `WebhookRoutes.ToError` ;
   ils n'utilisent pas `StateFailureKind`.
 
@@ -1612,7 +1622,8 @@ quand seul un autre shard est prêt — IDs comptés par un `ISnowflakeGenerator
 conséquences listées dans « Voie Gateway » et la relance d'« Exceptions des handlers » ; le dispatch lui-même est testé par
 `Gateway/InteractionDispatchTests`, l'attribution d'une exception par `Gateway/InteractionHandlerFaultTests`),
 `ThreadInteractionTests` (fil archivé : chaque famille refusée, désarchivage par les trois voies, éphémères, `50083`,
-générateur qui échoue), `ThreadChannelPayloadTests` et `ThreadCommandVisibilityTests` (« Dans un fil »), et `Http/`
+générateur qui échoue), `EditAllocationTests` (générateur qui échoue à chaque ID d'une édition, sur les six chemins qui
+éditent un message : rien d'écrit, rien de publié), `ThreadChannelPayloadTests` et `ThreadCommandVisibilityTests` (« Dans un fil »), et `Http/`
 (voie HTTP, retenue : [`hosting.md`](hosting.md), « Voie HTTP »). Gardes :
 `Architecture/AsynchronousContinuationsTests` (tout `TaskCompletionSource` de `src/` est créé avec
 `RunContinuationsAsynchronously` ; voir « Attentes »),

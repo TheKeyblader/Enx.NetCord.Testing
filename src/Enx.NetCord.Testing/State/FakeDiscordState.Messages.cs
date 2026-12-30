@@ -280,8 +280,8 @@ internal sealed partial class FakeDiscordState
     );
 
     // Builds a new message of a channel once nothing can refuse it any more: it allocates the IDs of the attachments, of the media of the
-    // components and of the poll, and writes nothing else. `permissionChannel` is where the permissions of the bot for tts and mentions are
-    // read: the channel itself, or the forum of a post that is not stored yet. Call only under the lock.
+    // components and of the poll, and writes nothing else. `permissionChannel` is where the permissions of the bot for tts, mentions and
+    // external emojis are read: the channel itself, or the forum of a post that is not stored yet. Call only under the lock.
     private MessageEntity BuildMessageUnderLock(
         StateCaller caller,
         ulong id,
@@ -329,7 +329,7 @@ internal sealed partial class FakeDiscordState
             channel.GuildId,
             input.AllowedMentions,
             referenced?.Webhook is null ? referenced?.AuthorId : null,
-            MayMentionEveryoneUnderLock(caller, permissionChannel)
+            ChannelWritePermissionsUnderLock(caller, permissionChannel)
         );
         return message;
     }
@@ -742,35 +742,18 @@ internal sealed partial class FakeDiscordState
             }
 
             var now = instant ?? ReadClock();
+            var media = PrepareEditedMediaUnderLock(message, input.RetainedAttachments, input.NewAttachments, input.Components, now);
             if (input.ChangeContent)
             {
                 message.Content = input.Content ?? string.Empty;
             }
 
-            RetainAttachments(message, input.RetainedAttachments);
             if (removesStickers)
             {
                 message.Stickers = [];
             }
 
-            if (input.NewAttachments is { Count: > 0 } added)
-            {
-                message.Attachments.AddRange(AllocateAttachments(added, now));
-            }
-
-            if (input.Embeds is not null)
-            {
-                // The attachments are settled first: an embed refers to a file the message has once the edit is applied.
-                message.Embeds.Clear();
-                message.Embeds.AddRange(AttachmentLinks.Rewrite(input.Embeds, channel.Id, message.Attachments));
-            }
-
-            if (input.Components is { } newComponents)
-            {
-                // The attachments are settled first: a file component names one the message has once the edit is applied.
-                message.Components = CompleteComponents(newComponents, channel.Id, message.Attachments, now);
-            }
-
+            ApplyEditedMedia(message, media, input.Embeds);
             message.Flags = EditedFlags(message, input.Flags);
 
             // Once the content, the components and the flags are settled: the mentions are read from the message as it now is.
@@ -780,7 +763,7 @@ internal sealed partial class FakeDiscordState
                 input.AllowedMentions,
                 input.ChangeContent,
                 input.Components is not null,
-                MayMentionEveryoneUnderLock(caller, channel)
+                ChannelWritePermissionsUnderLock(caller, channel)
             );
             message.EditedTimestamp = now;
             var snapshot = Snapshot(message, channel.GuildId);
@@ -809,12 +792,50 @@ internal sealed partial class FakeDiscordState
             ? message.Attachments.Count
             : message.Attachments.Count(attachment => retained.Any(kept => kept.Id == attachment.Id));
 
-    // Null keeps every attachment.
-    private static void RetainAttachments(MessageEntity message, IReadOnlyList<RetainedAttachment>? retained)
+    /// <summary>
+    /// The attachments a message has after an edit, those it keeps (all of them when <paramref name="retained"/> is <see langword="null"/>)
+    /// then its new files, and the components to store, <see langword="null"/> when the edit sends none. A file component names an attachment
+    /// the message has once the edit is applied. Every ID the edit needs is allocated here, those of the files before those of the media of the
+    /// components, and the message is not touched: when the generator fails, it is as it was. Call only under the lock, after every check and
+    /// before anything is written.
+    /// </summary>
+    private (List<AttachmentValue> Attachments, JsonElement? Components) PrepareEditedMediaUnderLock(
+        MessageEntity message,
+        IReadOnlyList<RetainedAttachment>? retained,
+        IReadOnlyList<NewAttachment>? files,
+        JsonElement? components,
+        DateTimeOffset now
+    )
     {
-        if (retained is not null)
+        List<AttachmentValue> attachments =
+        [
+            .. message.Attachments.Where(attachment => retained is null || retained.Any(kept => kept.Id == attachment.Id)),
+            .. AllocateAttachments(files, now),
+        ];
+        return (attachments, CompleteComponents(components, message.ChannelId, attachments, now));
+    }
+
+    /// <summary>
+    /// Writes what <see cref="PrepareEditedMediaUnderLock"/> prepared, and the embeds of the edit when it sends some: an <c>attachment://</c>
+    /// URL names a file the message has once the edit is applied (UR-107). Allocates nothing.
+    /// </summary>
+    private static void ApplyEditedMedia(
+        MessageEntity message,
+        (List<AttachmentValue> Attachments, JsonElement? Components) media,
+        IReadOnlyList<EmbedValue>? embeds
+    )
+    {
+        message.Attachments.Clear();
+        message.Attachments.AddRange(media.Attachments);
+        if (embeds is not null)
         {
-            message.Attachments.RemoveAll(attachment => !retained.Any(kept => kept.Id == attachment.Id));
+            message.Embeds.Clear();
+            message.Embeds.AddRange(AttachmentLinks.Rewrite(embeds, message.ChannelId, message.Attachments));
+        }
+
+        if (media.Components is { } components)
+        {
+            message.Components = components;
         }
     }
 
@@ -1037,19 +1058,17 @@ internal sealed partial class FakeDiscordState
     // Components V2 get their IDs and resolved attachments (MessageComponents.ResolveMedia). Components that need neither, or none, are stored as
     // given and consume no ID. Call only under the lock.
     private JsonElement? CompleteComponents(
-        JsonElement? components,
-        ulong channelId,
-        IReadOnlyList<AttachmentValue> attachments,
-        DateTimeOffset now
-    ) => components is { } value ? CompleteComponents(value, channelId, attachments, now) : null;
-
-    private JsonElement CompleteComponents(
-        JsonElement components,
+        JsonElement? sent,
         ulong channelId,
         IReadOnlyList<AttachmentValue> attachments,
         DateTimeOffset now
     )
     {
+        if (sent is not { } components)
+        {
+            return null;
+        }
+
         if (MessageComponents.HasCustomEmoji(components))
         {
             components = MessageComponents.CompleteEmojis(components, id =>
@@ -1115,20 +1134,27 @@ internal sealed partial class FakeDiscordState
         );
 
     /// <summary>
-    /// Rebuilds the mentions of a message from its text (<see cref="MentionTextsOf"/>): users that exist, roles of the channel's guild, and
-    /// <c>@everyone</c>/<c>@here</c>, each only if <paramref name="requested"/> lets it through, or the default of the message when it is null
-    /// (<see cref="DefaultAllowedMentions"/>). A reply also mentions the replied-to author unless <c>replied_user</c> is false. Without
-    /// <paramref name="mayMentionEveryone"/> (<see cref="MayMentionEveryoneUnderLock"/>), <c>@everyone</c>, <c>@here</c> and the roles that are
-    /// not mentionable mention nobody, whatever <paramref name="requested"/> says.
+    /// The one step every write of the text of a message goes through, once its content, components and flags are set and before anything
+    /// reads them. First, without <see cref="MessageWritePermissions.ExternalEmojis"/>, the custom emojis of another guild are reduced to
+    /// their name (<see cref="ReduceExternalEmojis"/>). Then the mentions are rebuilt from that text (<see cref="MentionTextsOf"/>): users
+    /// that exist, roles of the channel's guild, and <c>@everyone</c>/<c>@here</c>, each only if <paramref name="requested"/> lets it
+    /// through, or the default of the message when it is null (<see cref="DefaultAllowedMentions"/>). A reply also mentions the replied-to
+    /// author unless <c>replied_user</c> is false. Without <see cref="MessageWritePermissions.MentionEveryone"/>, <c>@everyone</c>,
+    /// <c>@here</c> and the roles that are not mentionable mention nobody, whatever <paramref name="requested"/> says.
     /// </summary>
     private void ApplyMentions(
         MessageEntity message,
         ulong? guildId,
         AllowedMentionsValue? requested,
         ulong? repliedAuthorId,
-        bool mayMentionEveryone
+        MessageWritePermissions permissions
     )
     {
+        if (!permissions.ExternalEmojis)
+        {
+            ReduceExternalEmojis(message, guildId);
+        }
+
         var allowed = requested ?? DefaultAllowedMentions(message);
         message.MentionUserIds.Clear();
         message.MentionRoleIds.Clear();
@@ -1154,7 +1180,7 @@ internal sealed partial class FakeDiscordState
                     ulong.TryParse(match.Groups["role"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var roleId)
                     && _roles.TryGetValue(roleId, out var role)
                     && role.GuildId == guildId
-                    && (mayMentionEveryone || role.Mentionable)
+                    && (permissions.MentionEveryone || role.Mentionable)
                     && (allowed.ParseRoles || allowed.Roles.Contains(roleId))
                     && !message.MentionRoleIds.Contains(roleId)
                 )
@@ -1162,7 +1188,7 @@ internal sealed partial class FakeDiscordState
                     message.MentionRoleIds.Add(roleId);
                 }
             }
-            else if (mayMentionEveryone && allowed.ParseEveryone)
+            else if (permissions.MentionEveryone && allowed.ParseEveryone)
             {
                 message.MentionEveryone = true;
             }
@@ -1174,15 +1200,44 @@ internal sealed partial class FakeDiscordState
         }
     }
 
+    // Writes `:name:` in place of `<:name:id>` and `<a:name:id>` for an emoji the fake has that belongs to another guild than the channel's,
+    // any guild in a private channel (amendment 19B of ADR 0019). The name kept is the one written. An emoji of the application and an ID
+    // the fake does not have stay as they are. It reads the texts of MentionTextsOf, code blocks included (hypothesis). Call only under the
+    // lock.
+    private void ReduceExternalEmojis(MessageEntity message, ulong? guildId)
+    {
+        if (IsComponentsV2(message))
+        {
+            message.Components = MessageComponents.RewriteTextDisplays(message.Components, Reduce);
+        }
+        else
+        {
+            message.Content = Reduce(message.Content);
+        }
+
+        string Reduce(string text) =>
+            EmojiRules
+                .TextPattern()
+                .Replace(text, match =>
+                    ulong.TryParse(match.Groups["id"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                    && _emojis.TryGetValue(id, out var emoji)
+                    && emoji.GuildId is { } owner
+                    && owner != guildId
+                        ? $":{match.Groups["name"].Value}:"
+                        : match.Value
+                );
+    }
+
     /// <summary>
     /// Rebuilds the mentions of an edited message from the text it now has (<see cref="MentionTextsOf"/>), when the edit rewrites it: it sends the
     /// content, or it sends the components of a message that is Components V2 once edited. Any other edit leaves the mentions as they are, whatever
-    /// its <c>allowed_mentions</c>. Without <paramref name="allowed"/>, the default of that message applies, whatever its creation allowed and
+    /// its <c>allowed_mentions</c>. The external emojis are only reduced in a text the edit sends: a stored one is not judged again, even when
+    /// its mentions are (the <c>content</c> sent alone to a Components V2 message). Without <paramref name="allowed"/>, the default of that message applies, whatever its creation allowed and
     /// whichever route edits it (<see cref="DefaultAllowedMentions"/>). A reply also concerns the author it cited when it was created, even once the
     /// replied-to message is deleted: with <paramref name="allowed"/>, <c>replied_user</c> decides whether they are mentioned; without it, they are
     /// mentioned if the reply asked to ping them when it was created (hypothesis, UR-161). Every edit that may rewrite the text goes through here,
     /// after its content, components and flags are written, except <see cref="EditMessageContent"/>, which leaves the mentions as they are.
-    /// <paramref name="mayMentionEveryone"/> is that of the operation that edits, not of the one that created the message.
+    /// <paramref name="permissions"/> are those of the operation that edits, not of the one that created the message.
     /// </summary>
     private void RebuildEditedMentions(
         MessageEntity message,
@@ -1190,7 +1245,7 @@ internal sealed partial class FakeDiscordState
         AllowedMentionsValue? allowed,
         bool sendsContent,
         bool sendsComponents,
-        bool mayMentionEveryone
+        MessageWritePermissions permissions
     )
     {
         if (!sendsContent && !(sendsComponents && IsComponentsV2(message)))
@@ -1199,7 +1254,8 @@ internal sealed partial class FakeDiscordState
         }
 
         var replied = allowed is null && !message.PingsRepliedAuthor ? null : message.RepliedAuthorId;
-        ApplyMentions(message, guildId, allowed, replied, mayMentionEveryone);
+        var sendsText = IsComponentsV2(message) ? sendsComponents : sendsContent;
+        ApplyMentions(message, guildId, allowed, replied, sendsText ? permissions : permissions with { ExternalEmojis = true });
     }
 
     /// <summary>
