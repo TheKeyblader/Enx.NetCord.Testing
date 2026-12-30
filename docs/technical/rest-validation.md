@@ -1780,8 +1780,9 @@ Décision : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md) (
 (M4-REST-07A) : `Rest/Routes/ScheduledEvents/` (`ScheduledEventRoutes`, `ScheduledEventValidators`,
 `ScheduledEventWire`) et `Serialization/ScheduledEventResponses.cs`. Les **quatre routes de scène** le sont aussi
 (M4-REST-07B) : `Rest/Routes/StageInstances/` (`StageInstanceRoutes`, `StageInstanceValidators`, `StageInstanceWire`) et
-`Serialization/StageInstanceResponses.cs`. Code attendu : `Rest/Routes/AutoModeration/` (07C), avec ses routes, ses
-validateurs et son rendu.
+`Serialization/StageInstanceResponses.cs`. Les **cinq routes de règles** le sont aussi (M4-REST-07C) :
+`Rest/Routes/AutoModeration/` (`AutoModerationRoutes`, `AutoModerationValidators`, `AutoModerationWire`) et
+`Serialization/AutoModerationResponses.cs`.
 
 ### Portée et ordre
 
@@ -1795,10 +1796,11 @@ validateurs et son rendu.
   du type, du salon et du créateur, et l'opération le juge. La query suit la règle commune : une erreur de conversion
   (`before`, `after`, `with_member`, `with_user_count`) écarte les bornes de `limit` du même `50035` (UR-074), comme
   dans un corps.
-- **Rang 7**, pour les événements et les règles : accès à la guilde ; existence de la cible (`10070`, règle inconnue) ;
-  événement non vu (`50001`) ; permissions (`50013`) ; règles métier (SE3). Pour un événement, le salon d'arrivée est
-  résolu avant les permissions qui s'y lisent (ci-dessous). **Les stages ont leur ordre** (SI3) : accès au salon,
-  modérateur (`50013`), puis seulement `150006` ou `10067`.
+- **Rang 7**, pour les événements : accès à la guilde ; existence de la cible (`10070`) ; événement non vu (`50001`) ;
+  permissions (`50013`) ; règles métier (SE3). Le salon d'arrivée est résolu avant les permissions qui s'y lisent
+  (ci-dessous). **Les règles** déclarent `MANAGE_GUILD`, jugée avec la portée : `50013` précède donc la règle inconnue ;
+  `MODERATE_MEMBERS` la suit. **Les stages ont leur ordre** (SI3) : accès au salon, modérateur (`50013`), puis
+  seulement `150006` ou `10067`.
 
 ### Routes
 
@@ -1814,11 +1816,11 @@ validateurs et son rendu.
 | `GET /stage-instances/{channel_id}` | — | `GetStageInstance` : `10003` ; `50001` ; `10067` | 200 |
 | `PATCH /stage-instances/{channel_id}` | `topic` 1 à 120 ; `privacy_level` 1 ou 2 | `UpdateStageInstance` : `10003` ; `50001` ; `50013` ; `10067` | 200 |
 | `DELETE /stage-instances/{channel_id}` | — | `DeleteStageInstance` : les mêmes | 204 |
-| `GET /guilds/{guild_id}/auto-moderation/rules` | — | `ListAutoModerationRules` | 200, tableau par ID |
-| `POST /guilds/{guild_id}/auto-moderation/rules` | corps ci-dessous | `CreateAutoModerationRule` : `50013` (`TIMEOUT`) ; `50035` de l'état | 200 |
-| `GET …/auto-moderation/rules/{rule_id}` | — | règle inconnue (AM1) | 200 |
-| `PATCH …/auto-moderation/rules/{rule_id}` | corps ci-dessous, tout facultatif ; `trigger_type` ignoré | règle inconnue ; `50013` ; `50035` de l'état | 200 |
-| `DELETE …/auto-moderation/rules/{rule_id}` | — | règle inconnue | 204 |
+| `GET /guilds/{guild_id}/auto-moderation/rules` | — | `ListAutoModerationRules` : `50013` | 200, tableau par ID |
+| `POST /guilds/{guild_id}/auto-moderation/rules` | corps ci-dessous | `CreateAutoModerationRule` : `50013` (`MANAGE_GUILD`, puis `TIMEOUT`) ; `50035` de l'état | 200 |
+| `GET …/auto-moderation/rules/{rule_id}` | — | `GetAutoModerationRule` : `50013` ; règle inconnue (AM1) | 200 |
+| `PATCH …/auto-moderation/rules/{rule_id}` | corps ci-dessous, tout facultatif ; `trigger_type` ignoré | `UpdateAutoModerationRule` : `50013` ; règle inconnue ; `50013` (`TIMEOUT`) ; `50035` de l'état | 200 |
+| `DELETE …/auto-moderation/rules/{rule_id}` | — | `DeleteAutoModerationRule` : `50013` ; règle inconnue | 204 |
 
 NetCord : `GetGuildScheduledEventsAsync` envoie toujours `with_user_count=` ; `GetGuildScheduledEventUsersAsync` pagine
 par `after`, par lots de 100, avec `with_member=`, et s'arrête à une page incomplète. `X-Audit-Log-Reason` est accepté
@@ -1857,7 +1859,7 @@ les autres cas les suivent :
 | `ScheduledEventFieldFrozen` | `entity_type`, `channel_id` ou `scheduled_start_time` changé sur un événement `ACTIVE` | le champ | inventé (SE9) |
 | `InvalidStageScheduledEvent` | `guild_scheduled_event_id` d'une scène qui ne nomme pas l'événement de stage `SCHEDULED` du salon | `guild_scheduled_event_id` | inventé (SI4) |
 
-Un code « inventé » s'écrit `GUILD_SCHEDULED_EVENT_INVALID` (ou `AUTO_MODERATION_INVALID` pour les règles, 07C), avec
+Un code « inventé » s'écrit `GUILD_SCHEDULED_EVENT_INVALID` (ou `AUTO_MODERATION_INVALID` pour les règles), avec
 un message qui dit le cas : la sonde donnera le vrai. L'état ne rend qu'**un** refus à la fois, dans l'ordre du rang 6
 de `state.md` : un seul champ figure donc dans ces `50035`.
 
@@ -1900,9 +1902,18 @@ casserait tout appel de NetCord. Conflits spec ↔ docs (AM3) : la spec rend `ac
 création et `duration_seconds` nullable, les docs exigent `actions` et donnent une durée à `TIMEOUT` ; le fake suit
 les docs sur ces deux points.
 
+**Ce qui dépend du type de déclencheur** (type d'event, `allow_list`, action `TIMEOUT`) est jugé par le validateur à la
+création, où le corps porte `trigger_type`. Un `PATCH` ne le porte pas : le validateur juge alors chaque clé de
+`trigger_metadata` avec la borne la plus large (`allow_list` ≤ 1000), et l'état juge contre le type de la règle puis
+écarte les clés d'un autre type. Écart à la règle « clé étrangère ignorée » : dans un `PATCH` écrit à la main, une clé
+étrangère de valeur **invalide** est refusée ; NetCord les envoie à `null`, donc n'y est pas exposé. Un
+`trigger_metadata` envoyé remplace toutes les métadonnées : une clé absente redevient vide ou nulle (AM7).
+
 `50035` de l'état : `InvalidAutoModerationAlertChannel`, salon d'alerte qui n'est pas un salon à messages de la guilde
 (`actions.N.metadata.channel_id`, inventé, AM6) ; `TooManyAutoModerationRules`, limite de règles du type
-(`trigger_type`, inventé, AM2).
+(`trigger_type`, inventé, AM2) ; au `PATCH`, `InvalidAutoModerationEventType` (`event_type`, inventé, AM4),
+`InvalidAutoModerationTimeout` (`actions.N.type`, inventé, AM4) et `TooManyAutoModerationAllowListEntries`
+(`trigger_metadata.allow_list`, `BASE_TYPE_MAX_LENGTH`). L'état n'en rend qu'un à la fois.
 
 ### Rendu
 
@@ -1940,12 +1951,8 @@ Textes : table de `opcodes-and-status-codes.mdx` ; statuts : hypothèses (SE1, S
 
 ### Permissions
 
-Les lignes des événements (07A) et des scènes (07B) sont dans « Permission par route ». Celles-ci y seront versées par le
-lot qui les livre. Appelant `Bot` ; tout refus est un 403 `50013`.
-
-| Lot | Route | Déclarée | Dans l'opération |
-| --- | --- | --- | --- |
-| 07C | les cinq routes de règles | `MANAGE_GUILD` | action `TIMEOUT` envoyée : `MODERATE_MEMBERS` dans la guilde |
+Les lignes des événements, des scènes et des règles sont dans « Permission par route ». Appelant `Bot` ; tout refus est
+un 403 `50013`.
 
 Permissions du type (docs, « Permissions Requirements ») : stage, celles du modérateur de scène dans le salon ; vocal,
 `VIEW_CHANNEL` et `CONNECT` dans le salon ; externe, aucune de plus. Pour un événement de stage ou vocal,
@@ -1991,7 +1998,7 @@ dépôt. Les lignes de parité restent 🟡 « à confirmer » tant que le point
 | AM4 | `TIMEOUT` hors des déclencheurs 1 et 5, `trigger_type` 6 sans `event_type` 2 (et l'inverse) ⇒ 400 `50035`, codes inventés ; aucune autre combinaison n'est refusée | compatibilités documentées ; forme : hypothèse |
 | AM5 | action `TIMEOUT` sans `MODERATE_MEMBERS` ⇒ 403 `50013`, à la création et à tout `PATCH` qui envoie `actions` | permission documentée ; statut et portée : hypothèse |
 | AM6 | salon d'alerte hors de la guilde ou sans messages ⇒ 400 `50035` inventé ; rôles et salons exemptés non cherchés ; rien n'est nettoyé à la suppression d'un rôle ou d'un salon | hypothèse |
-| AM7 | `trigger_type` d'un `PATCH` ignoré ; clé de `trigger_metadata` d'un autre type ignorée ; une regex invalide est **acceptée** (Discord la refuse sans doute : écart assumé, ADR 0022, § 5) | docs (`trigger_type` absent du `PATCH`) ; le reste : hypothèse |
+| AM7 | `trigger_type` d'un `PATCH` ignoré ; clé de `trigger_metadata` d'un autre type ignorée ; `trigger_metadata` d'un `PATCH` remplace l'ensemble ; une regex invalide est **acceptée** (Discord la refuse sans doute : écart assumé, ADR 0022, § 5) | docs (`trigger_type` absent du `PATCH`) ; le reste : hypothèse |
 | AM8 | rendu : les clés de `trigger_metadata` du type toujours présentes ; `metadata` d'une action sans valeur = `{}` | spec (champs requis des réponses) ; détail : hypothèse |
 | AM9 | les quatre events exigent `MANAGE_GUILD`, jugée au moment du fait | documenté (`auto-moderation.mdx`, `gateway-events.mdx`) |
 | AM10 | un `AUTO_MODERATION_ACTION_EXECUTION` par action exécutée, par type d'action croissant ; `message_id` absent d'un message bloqué ; `alert_system_message_id` pour l'action 2 seule ; sans `MESSAGE_CONTENT`, `content` et `matched_content` sont des chaînes vides | champs documentés ; ordre et chaîne vide : hypothèse |
@@ -2089,6 +2096,7 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | M4-REST-07A | `PATCH`, `DELETE …/scheduled-events/{guild_scheduled_event_id}` | — | événement non vu ⇒ 403 `50001`, puis `MANAGE_EVENTS`, ou `CREATE_EVENTS` si le bot est le créateur, plus les permissions du type ; avant et après quand le type ou le salon change |
 | M4-REST-07B | `GET /stage-instances/{channel_id}` | sans portée | salon accessible ⇒ sinon 403 `50001` ; aucune permission de plus |
 | M4-REST-07B | `POST`, `PATCH`, `DELETE /stage-instances…` | sans portée | salon accessible, puis `MANAGE_CHANNELS`, `MUTE_MEMBERS` et `MOVE_MEMBERS` dans le salon ⇒ 403 `50013` ; aucune permission sur l'événement lié, qu'il démarre ou se termine |
+| M4-REST-07C | les cinq routes `…/auto-moderation/rules…` | `MANAGE_GUILD` | action `TIMEOUT` envoyée : `MODERATE_MEMBERS` dans la guilde |
 | 05D | `GET /webhooks/{webhook_id}` | sans portée | rien : dispensé quand l'application possède le webhook (`webhook.mdx`, « Get Webhook »), ce qui est toujours le cas dans le fake. `change-log.mdx` (2022-07-13) exige `VIEW_CHANNEL` sur `GET`, `PATCH`, `DELETE /webhooks/{webhook_id}`, au titre des routes « qui exigent `MANAGE_WEBHOOKS` » : le 200 du propriétaire dans un salon qu'il ne voit pas est une hypothèse (UR-200) |
 | — | `/webhooks/{webhook_id}/{webhook_token}…` | sans portée | rien : le jeton fait foi |
 
@@ -2402,7 +2410,6 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
-| M4-REST-07C | ADR 0022 : cinq routes de règles, leurs corps, une erreur et leurs lignes de « Permission par route » (« Événements planifiés, stages et auto-modération ») |
 | M4-REST-08A | ADR 0023 : `GET /guilds/{guild_id}/audit-logs`, son rendu, la borne de 512 de `X-Audit-Log-Reason` et sa ligne de « Permission par route » (« Journal d'audit ») ; 08B à 08F n'y changent que le statut des hypothèses |
 | M4-REST-03B | `guild_scheduled_event` de `GET /invites/{code}` : rendu quand `guild_scheduled_event_id` nomme un événement `SCHEDULED` ou `ACTIVE` de la guilde de l'invitation, omis sans erreur sinon (ADR 0022, § 7) |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |

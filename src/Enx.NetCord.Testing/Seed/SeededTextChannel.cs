@@ -290,4 +290,35 @@ public sealed class SeededTextChannel
     /// </exception>
     public void RemoveReaction(ulong messageId, string emoji, ulong userId, bool burst = false) =>
         SeedGuard.RemoveReaction(_fake, Id, messageId, emoji, userId, burst);
+
+    /// <summary>Makes a member write a message that triggers an auto moderation rule of the guild, and runs the actions of the rule.</summary>
+    /// <remarks>
+    /// <para>
+    /// The fake matches nothing by itself: this gesture is the only way a rule triggers, and it does not check that
+    /// <paramref name="content"/> matches the rule. The message is created, unless an action blocks it; then, by action type, the alert is
+    /// posted and the member is timed out, the guild owner and administrators excepted. One <c>AUTO_MODERATION_ACTION_EXECUTION</c> per
+    /// action that runs.
+    /// </para>
+    /// <para>No REST request is recorded.</para>
+    /// </remarks>
+    /// <param name="ruleId">The ID of an enabled rule of the guild about sent messages.</param>
+    /// <param name="content">The content the member writes.</param>
+    /// <param name="authorId">The ID of a member of the guild who is not a bot.</param>
+    /// <param name="matchedKeyword">The word or phrase of the rule that matched, reported as it is; never checked against the rule.</param>
+    /// <param name="matchedContent">The part of the content that matched, reported as it is.</param>
+    /// <returns>The ID of the message, or <see langword="null"/> when the rule blocks it: a blocked message does not exist.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="content"/> is empty.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel, the rule or the user does not exist, the rule is disabled or about member profiles, the user is not a member or is a
+    /// bot, or the rule exempts the user or the channel. Nothing is written.
+    /// </exception>
+    public ulong? TriggerAutoModeration(
+        ulong ruleId,
+        string content,
+        ulong authorId,
+        string? matchedKeyword = null,
+        string? matchedContent = null
+    ) => SeedAutoModeration.Trigger(_fake, Id, ruleId, content, authorId, matchedKeyword, matchedContent);
 }

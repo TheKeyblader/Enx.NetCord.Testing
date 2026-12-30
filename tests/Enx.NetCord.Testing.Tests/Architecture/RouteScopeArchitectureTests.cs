@@ -161,6 +161,12 @@ public sealed class RouteScopeArchitectureTests
         ["PATCH /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}"] = RoutePermissions.None,
         ["DELETE /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}"] = RoutePermissions.None,
         ["GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users"] = RoutePermissions.None,
+        // MODERATE_MEMBERS for a timeout action is judged by the operation (auto-moderation.mdx).
+        ["GET /guilds/{guild_id}/auto-moderation/rules"] = RequiredPermissions.All(global::NetCord.Permissions.ManageGuild),
+        ["POST /guilds/{guild_id}/auto-moderation/rules"] = RequiredPermissions.All(global::NetCord.Permissions.ManageGuild),
+        ["GET /guilds/{guild_id}/auto-moderation/rules/{rule_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageGuild),
+        ["PATCH /guilds/{guild_id}/auto-moderation/rules/{rule_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageGuild),
+        ["DELETE /guilds/{guild_id}/auto-moderation/rules/{rule_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageGuild),
         // MANAGE_ROLES and the hierarchy for `role_ids` are judged by the operation (channel.mdx).
         ["GET /channels/{channel_id}/invites"] = RequiredPermissions.All(global::NetCord.Permissions.ManageChannels),
         ["POST /channels/{channel_id}/invites"] = RequiredPermissions.All(global::NetCord.Permissions.CreateInstantInvite),

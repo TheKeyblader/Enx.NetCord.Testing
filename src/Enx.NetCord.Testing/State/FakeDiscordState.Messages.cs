@@ -245,30 +245,37 @@ internal sealed partial class FakeDiscordState
                 new MessageLinks(referenced, reference, forwarded, stickers),
                 now
             );
-            UnarchiveForNewMessageUnderLock(channel, now);
-            if (message.PinnedAt is { } pinnedAt)
-            {
-                channel.LastPinTimestamp = pinnedAt;
-            }
-
-            JoinAsAuthorUnderLock(channel, author.Id, now);
-            StoreMessageUnderLock(channel, message, now);
             if (input is { EnforceNonce: true, Nonce: { } enforcedNonce })
             {
                 _nonces[(author.Id, enforcedNonce)] = (id, now);
             }
 
-            var snapshot = Snapshot(message, channel.GuildId);
-            Publish(new MessageCreated(NextChangeNumber(), snapshot, author.ToSnapshot(), AuthorMemberOf(channel, author.Id)));
-            if (message.PinnedAt is { } createdPinnedAt)
-            {
-                // A message created pinned changes last_pin_timestamp: the cached channel of a client would be stale without this
-                // (M1-REST-05C). No MessageEdited: the message never existed unpinned.
-                Publish(new ChannelPinsUpdated(NextChangeNumber(), channel.GuildId, channel.Id, createdPinnedAt));
-            }
-
-            return snapshot;
+            return SendMessageUnderLock(channel, message, author, now);
         }
+    }
+
+    // Stores a message a user sends, with what sending it does to its channel (an archived thread reopens, its author joins it), and
+    // announces it. Call only under the lock, once nothing can refuse it any more.
+    private MessageSnapshot SendMessageUnderLock(ChannelEntity channel, MessageEntity message, UserEntity author, DateTimeOffset now)
+    {
+        UnarchiveForNewMessageUnderLock(channel, now);
+        if (message.PinnedAt is { } pinnedAt)
+        {
+            channel.LastPinTimestamp = pinnedAt;
+        }
+
+        JoinAsAuthorUnderLock(channel, author.Id, now);
+        StoreMessageUnderLock(channel, message, now);
+        var snapshot = Snapshot(message, channel.GuildId);
+        Publish(new MessageCreated(NextChangeNumber(), snapshot, author.ToSnapshot(), AuthorMemberOf(channel, author.Id)));
+        if (message.PinnedAt is { } createdPinnedAt)
+        {
+            // A message created pinned changes last_pin_timestamp: the cached channel of a client would be stale without this
+            // (M1-REST-05C). No MessageEdited: the message never existed unpinned.
+            Publish(new ChannelPinsUpdated(NextChangeNumber(), channel.GuildId, channel.Id, createdPinnedAt));
+        }
+
+        return snapshot;
     }
 
     // What a new message points to, resolved and judged by the operation that creates it.

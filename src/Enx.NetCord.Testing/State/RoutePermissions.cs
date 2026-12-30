@@ -77,6 +77,9 @@ internal static class RoutePermissions
     /// <summary><c>PATCH /guilds/{guild_id}</c>.</summary>
     public static readonly RequiredPermissions ModifyGuild = RequiredPermissions.All(Permissions.ManageGuild);
 
+    /// <summary>The auto moderation rule routes; an action that times members out also takes <c>MODERATE_MEMBERS</c>, judged by the operation.</summary>
+    public static readonly RequiredPermissions ManageAutoModeration = RequiredPermissions.All(Permissions.ManageGuild);
+
     /// <summary><c>POST /guilds/{guild_id}/emojis</c> and <c>/stickers</c>.</summary>
     public static readonly RequiredPermissions CreateExpression = RequiredPermissions.All(Permissions.CreateGuildExpressions);
 

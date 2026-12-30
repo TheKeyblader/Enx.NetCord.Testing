@@ -4,7 +4,7 @@
 
 Opérations de la spec : **250** · exposées par `RestClient` NetCord : **189** · routes NetCord hors spec : **8**
 
-Progression `Fake` (hors ➖) : ✅ **3** · 🟡 **134** · ⬜ **59** · ⛔ **0** — ➖ **62**
+Progression `Fake` (hors ➖) : ✅ **4** · 🟡 **138** · ⬜ **54** · ⛔ **0** — ➖ **62**
 
 Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ ➖ sauf besoin justifié). `Fake` : ⬜ à faire · 🟡 partiel · ✅ fait · ➖ hors périmètre · ⛔ bloqué. `Tests` : ⬜ / ✅ (test `[Parity("METHOD /path")]`). `Notes` : ce qui manque, liens ADR/tâches.
 
@@ -200,11 +200,11 @@ Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ �
 
 | Method | Path | operationId | NetCord | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| GET | `/guilds/{guild_id}/auto-moderation/rules` | list_auto_moderation_rules | `GetAutoModerationRulesAsync` | ⬜ | ⬜ | |
-| POST | `/guilds/{guild_id}/auto-moderation/rules` | create_auto_moderation_rule | `CreateAutoModerationRuleAsync` | ⬜ | ⬜ | |
-| DELETE | `/guilds/{guild_id}/auto-moderation/rules/{rule_id}` | delete_auto_moderation_rule | `DeleteAutoModerationRuleAsync` | ⬜ | ⬜ | |
-| GET | `/guilds/{guild_id}/auto-moderation/rules/{rule_id}` | get_auto_moderation_rule | `GetAutoModerationRuleAsync` | ⬜ | ⬜ | |
-| PATCH | `/guilds/{guild_id}/auto-moderation/rules/{rule_id}` | update_auto_moderation_rule | `ModifyAutoModerationRuleAsync` | ⬜ | ⬜ | |
+| GET | `/guilds/{guild_id}/auto-moderation/rules` | list_auto_moderation_rules | `GetAutoModerationRulesAsync` | 🟡 | ✅ | M4-REST-07C : toutes les règles de la guilde par ID croissant ; `MANAGE_GUILD`, sinon `50013` ; `50001` sans le bot, `10004`, `50035`. Les clés de `trigger_metadata` du type sont toujours rendues (AM8). **À confirmer (UR-241)**. **Manque** : dispatch des events (07E) |
+| POST | `/guilds/{guild_id}/auto-moderation/rules` | create_auto_moderation_rule | `CreateAutoModerationRuleAsync` | 🟡 | ✅ | M4-REST-07C : **200** ; les 5 déclencheurs, les 4 actions, bornes de chaque clé, clés `null` de NetCord et clés d'un autre type ignorées ; 6 règles `KEYWORD`, 1 par autre type (`50035` sur `trigger_type`) ; `MANAGE_GUILD`, plus `MODERATE_MEMBERS` pour un timeout (`50013`). Aucune regex n'est compilée ni aucun contenu jugé (ADR 0022, § 5) : une règle ne se déclenche que par le seed (`TriggerAutoModeration`). **À confirmer (UR-241)** : AM2 à AM7 ; codes `AUTO_MODERATION_INVALID` inventés. **Manque** : dispatch (07E) |
+| DELETE | `/guilds/{guild_id}/auto-moderation/rules/{rule_id}` | delete_auto_moderation_rule | `DeleteAutoModerationRuleAsync` | 🟡 | ✅ | M4-REST-07C : 204 ; règle inconnue ou d'une autre guilde ⇒ 404, code `0` (AM1) ; `MANAGE_GUILD`. **À confirmer (UR-241)**. **Manque** : dispatch (07E) |
+| GET | `/guilds/{guild_id}/auto-moderation/rules/{rule_id}` | get_auto_moderation_rule | `GetAutoModerationRuleAsync` | 🟡 | ✅ | M4-REST-07C : règle inconnue ou d'une autre guilde ⇒ 404, code `0` (AM1) ; `MANAGE_GUILD`. **À confirmer (UR-241)** : AM1, AM8 |
+| PATCH | `/guilds/{guild_id}/auto-moderation/rules/{rule_id}` | update_auto_moderation_rule | `ModifyAutoModerationRuleAsync` | 🟡 | ✅ | M4-REST-07C : tout champ facultatif, `trigger_type` ignoré ; `trigger_metadata` et `actions` envoyés remplacent l'ensemble (AM7) ; mêmes bornes, jugées contre le type de la règle ; `MODERATE_MEMBERS` si les actions envoyées comptent un timeout (AM5). Une clé étrangère de valeur invalide est refusée (NetCord l'envoie à `null`). **À confirmer (UR-241)**. **Manque** : dispatch (07E) |
 
 ## /guilds/{id}/bans
 
