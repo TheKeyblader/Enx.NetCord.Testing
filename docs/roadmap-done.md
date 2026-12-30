@@ -364,6 +364,7 @@ Implémentation :
 - [x] M4-REST-08G — Fait (merge M4-REST-08B, commit `5bbcfbbe` ; APPROVE) — `PermissionNote` : `GUILD_AUDIT_LOG_ENTRY_CREATE` (`VIEW_AUDIT_LOG`, et un geste du seed n'écrit une entrée que s'il nomme son auteur), test, `assertions.md` ; `state.md` : « aucune traduction avant 08C » ; `AuditLogEntryResponse` en `sealed` et `rest-validation.md` : le dispatch recopie l'entrée, il n'en hérite pas — rest-implementer — M4-REST-08C
 - [x] DOC-AUDIT-01 — Fait (merge DOC-AUDIT-01, commits `2bd6975b`, `3324e73`, `50298dbc`, `a7f377ab`, `7604ea32` ; APPROVE, MINOR traité ; UR-243 à UR-245) — Recette : bot de modération et journal d'audit ; dire qu'un ban seedé sans modérateur n'écrit rien ; guides 01 (vers la ligne 491) et 03 (vers la ligne 580) : l'event du journal est envoyé — docs-writer, test-engineer — M4-REST-08C
 - [x] M4-REST-08D — Fait (merge M4-REST-08D, commits `192ba9e0`, `14cdbb83`, `4970fb96`, `24d6af68` ; APPROVE, MINOR traités ; UR-244, UR-245) — ADR 0023 : guilde, salons, overwrites, rôles, positions — rest-implementer — M4-REST-08B
+- [x] M4-REST-08E — Fait (merge M4-REST-08E, commits `5d877c12`, `f3df150e`, `45189334`, `57ae603a`, `d7d4b54e` ; APPROVE, MINOR traités ; UR-243 à UR-245) — ADR 0023 : invitations (`DeleteInvite`), webhooks, emojis, stickers, fils — rest-implementer — M4-REST-08D
 
 ## M5 — Hosting
 
