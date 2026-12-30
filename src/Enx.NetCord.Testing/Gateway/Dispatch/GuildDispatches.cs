@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Enx.NetCord.Testing.Rest.Routes.Guilds;
 using Enx.NetCord.Testing.Rest.Routes.Members;
+using Enx.NetCord.Testing.Rest.Routes.StageInstances;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 using NetCord.Gateway;
@@ -82,8 +83,9 @@ internal static class GuildDispatches
     /// (more members than the session's <c>large_threshold</c>), <c>unavailable: false</c>, <c>member_count</c> (every member),
     /// <c>voice_states</c> (whatever the intents: hypothesis, UR-144), <c>members</c> (<see cref="MembersFor"/>), <c>channels</c>, <c>threads</c>
     /// (the active ones the bot sees, already chosen by the projection), <c>presences</c>
-    /// (those of the listed members who are not offline, even in a small guild: hypothesis, UR-150), and empty
-    /// <c>stage_instances</c>, <c>guild_scheduled_events</c> and <c>soundboard_sounds</c> (not modeled).
+    /// (those of the listed members who are not offline, even in a small guild: hypothesis, UR-150), <c>stage_instances</c> (every open stage),
+    /// <c>guild_scheduled_events</c> (the scheduled and active ones the bot sees, already chosen by the projection), and an empty
+    /// <c>soundboard_sounds</c> (not modeled).
     /// Called for the initial <c>GUILD_CREATE</c> of a session (<see cref="FakeGatewayServer"/>), for a guild created with the bot
     /// or the bot joining a guild (<see cref="GuildCreateOf"/>), and outside any session by <see cref="Interactions.InteractionGuildCache"/>, which writes it for
     /// NetCord's default intents and reads it back through NetCord's cache to build <c>Interaction.Guild</c> on the direct path: the
@@ -157,9 +159,32 @@ internal static class GuildDispatches
 
             writer.WriteEndArray();
 
-            WriteEmptyArray(writer, "stage_instances");
-            WriteEmptyArray(writer, "guild_scheduled_events");
-            WriteEmptyArray(writer, "soundboard_sounds");
+            writer.WriteStartArray("stage_instances");
+            foreach (var stage in guild.StageInstances)
+            {
+                JsonSerializer.Serialize(
+                    writer,
+                    StageInstanceWire.ToStageInstance(stage),
+                    FakeDiscordJsonContext.Default.StageInstanceResponse
+                );
+            }
+
+            writer.WriteEndArray();
+
+            writer.WriteStartArray("guild_scheduled_events");
+            foreach (var scheduledEvent in guild.ScheduledEvents)
+            {
+                JsonSerializer.Serialize(
+                    writer,
+                    ScheduledEventDispatches.ObjectOf(scheduledEvent),
+                    FakeDiscordJsonContext.Default.ScheduledEventResponse
+                );
+            }
+
+            writer.WriteEndArray();
+
+            writer.WriteStartArray("soundboard_sounds");
+            writer.WriteEndArray();
             writer.WriteEndObject();
         }
 
@@ -207,11 +232,5 @@ internal static class GuildDispatches
         DispatchJson.CopyProperties(writer, JsonSerializer.SerializeToUtf8Bytes(union, FakeDiscordJsonContext.Default.GuildChannelUnion));
         writer.WriteNull("last_pin_timestamp");
         writer.WriteEndObject();
-    }
-
-    private static void WriteEmptyArray(Utf8JsonWriter writer, string name)
-    {
-        writer.WriteStartArray(name);
-        writer.WriteEndArray();
     }
 }
