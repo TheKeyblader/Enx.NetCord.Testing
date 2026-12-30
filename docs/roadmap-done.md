@@ -325,6 +325,8 @@ Implémentation :
 - [x] M4-REST-06D — Fait (merge M5-ERGO-01A, commit `d636fd1b` ; APPROVE) — `PermissionNote` et `assertions.md` : `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` (salon non vu) — rest-implementer — M4-REST-06B, M5-ERGO-01B
 - [x] M4-REST-06C — Fait (merge M4-REST-06C, commits `1a2b6455`, `3e058280`, `9f55e997` ; APPROVE en deux passes, MINOR traités ; UR-233) — ADR 0021 : `poll` du callback 4, d'un followup et de `@original` différé, refus d'un éphémère, `520003` du callback 7 et des éditions par jeton — interactions-implementer — M4-REST-06A
 - [x] DOC-POLL-02 — Fait (merge M4-REST-06C, commits `3414c2f6`, `cd256ddc`, `9f55e997` ; APPROVE) — Retouches hors du périmètre de 06C : `rest-validation.md` (« Sondages », « Champs hérités », « Champs d'une exécution », tableau `IS_COMPONENTS_V2`, « À implémenter »), doc de `CheckLegacyFields`, commentaire de `PollStateTests.cs` — rest-implementer — M4-REST-06C
+- [x] MP-POLL-01 — Fait (merge MP-POLL-01, commits `080c2a19`, `57b370d8`, `ab29c786`, `77201384`, `2ef1a5fe`, `1536d749` ; CHANGES_REQUESTED, cinq MAJOR, puis APPROVE ; lancement en MP-RUN-22 ; UR-236) — Scénarios de sonde d'UR-233 (P1 à P23) et d'UR-104 — discord-prober — M4-ADR-21
+- [x] MP-UR230 — Fait (merge MP-POLL-01, commits `080c2a19`, `57b370d8`, `ab29c786`, `77201384`, `2ef1a5fe`, `1536d749` ; CHANGES_REQUESTED, cinq MAJOR, puis APPROVE ; lancement en MP-RUN-22 ; UR-236) — Scénario de sonde d'UR-230 (DM refusés, invitation épuisée, emoji externe) — discord-prober — M4-ADR-04H
 
 ## M5 — Hosting
 

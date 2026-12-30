@@ -1323,7 +1323,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-104 — Sondages d'un message : bornes, codes de champ, `poll` à l'édition (`test-manuel`)
 
-- **Statut** : Ouvert
+- **Statut** : Ouvert (sonde prête : `run UR-104`, MP-RUN-22)
 - **Origine** : M1-REST-03D (branche `feat/M1-REST-03D`)
 - **Concerne** : `POST /channels/{channel_id}/messages`, `PATCH /channels/{channel_id}/messages/{message_id}`, `50035` ; tests `PollMessageTests`
 - **Hypothèse / décision** :
@@ -2693,7 +2693,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-233 — Sondages : édition, fin, votants, votes (`test-manuel`, complète UR-104)
 
-- **Statut** : Ouvert (scénario de sonde prévu : MP-POLL-01)
+- **Statut** : Ouvert (sonde prête : `run UR-233`, MP-RUN-22)
 - **Origine** : M4-ADR-21 ; hypothèses P1 à P23 de [`rest-validation.md`](technical/rest-validation.md), « Sondages »
 - **Concerne** : `520001`, `520003`, `520006`, `50005` ; `expire`, votants ; `MESSAGE_POLL_VOTE_ADD`, `MESSAGE_POLL_VOTE_REMOVE`
 - **Procédure** (bot seul, sauf 8 et 9) :
@@ -2739,7 +2739,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-230 — DM refusés, invitation épuisée, emoji externe (`test-manuel`)
 
-- **Statut** : Ouvert
+- **Statut** : Ouvert (sonde prête : `run UR-230`, MP-RUN-22)
 - **Origine** : lot ADR-SEED ; complète UR-088
 - **Concerne** : `50007`, `50278` ; `INVITE_DELETE`, `GUILD_MEMBER_ADD` ; `USE_EXTERNAL_EMOJIS`
 - **Procédure** :
