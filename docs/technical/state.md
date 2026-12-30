@@ -2674,18 +2674,19 @@ projection. Trois points d'entrée, pour qu'aucune opération n'ait à y penser 
 
 1. **`RunDeadlinesUnderLock(GuildEntity? guild, ref DateTimeOffset? now)`** (`State/FakeDiscordState.Deadlines.cs`) :
    `EndDuePollsUnderLock`, `StartAndEndDueScheduledEventsUnderLock` (« Événements : la passe »), puis
-   `ArchiveDueThreadsUnderLock(guild, ref now)` si la guilde est donnée ; c'est le seul appelant des deux dernières. `RunDeadlinesOfChannelUnderLock(channelId, ref now)` l'appelle pour la guilde d'un salon,
-   **même privé ou inconnu**, avec une guilde nulle. Une opération qui a lu l'horloge avant lui passe cet instant, car le
-   message de résultat alloue un ID. Parmi ses appelants, **`TrackBotViewUnderLock`**
-   (`FakeDiscordState.BotView.cs`), qui ouvre le commit de toute opération pouvant changer ce que le bot voit : la passe
-   y court **avant `new BotViewCommit`**, comme l'archivage aujourd'hui. Les faits de la fin sont ainsi publiés tout de
-   suite et jugés sur ce que le bot voyait jusque-là ; publiés dans le commit, ils attendraient sa fin et seraient jugés
-   sur la vue d'après. Pour la même raison, la passe des sondages **ne court pas tant qu'un `BotViewCommit` est
-   ouvert** (`_botViewCommit` non nul) : elle a couru à son ouverture, et les résolveurs que l'opération appelle ensuite
-   ne doivent rien publier dans le commit.
+   `ArchiveDueThreadsUnderLock(guild, ref now)` si la guilde est donnée ; c'est le seul appelant des deux dernières.
+   `RunDeadlinesOfChannelUnderLock(channelId, ref now)` l'appelle pour la guilde d'un salon, **même privé ou inconnu**,
+   avec une guilde nulle. Une opération qui a lu l'horloge avant lui passe cet instant, car le message de résultat
+   alloue un ID. Parmi ses appelants, **`TrackBotViewUnderLock`** (`FakeDiscordState.BotView.cs`), qui ouvre le commit
+   de toute opération pouvant changer ce que le bot voit : la passe y court **avant `new BotViewCommit`**, comme
+   l'archivage aujourd'hui. Les faits des échéances sont ainsi publiés tout de suite et jugés sur ce que le bot voyait
+   jusque-là ; publiés dans le commit, ils attendraient sa fin. Pour la même raison, les passes des sondages et des
+   événements **ne courent pas tant qu'un `BotViewCommit` est ouvert** (`_botViewCommit` non nul) : elles ont couru à
+   son ouverture, et les résolveurs que l'opération appelle ensuite ne doivent rien publier dans le commit.
 2. **`ResolveOperationGuildUnderLock(caller, guildId, profile)`**, pendant de `ResolveOperationChannelUnderLock` :
-   `RunDeadlinesUnderLock(null, …)` puis `_access.ResolveGuild`. Elle ne lance **que** la passe des sondages : la règle
-   des fils (ADR 0020, § 5) ne change pas. Toute opération de guilde y passe, résolveurs privés compris
+   `RunDeadlinesUnderLock(null, …)` puis `_access.ResolveGuild`. Elle lance les passes des sondages et des événements,
+   **pas** l'archivage : la règle des fils (ADR 0020, § 5) ne change pas. Toute opération de guilde y passe, résolveurs
+   privés compris
    (`ResolveMember`, ceux des rôles, des emojis, des stickers, des webhooks, `CheckCommandScope`). `_access.ResolveGuild`
    ne reste appelé directement que par la portée d'une route (`RouteScopes.cs`, qui n'écrit rien) et par le filtre de
    `ListCurrentUserGuilds`.
@@ -2899,7 +2900,8 @@ Toutes commencent par `ResolveOperationGuildUnderLock` (donc la passe), puis che
   (`ScheduledEventSubscriberIsBot`) ; déjà inscrit ⇒ `false`, rien d'écrit ; sinon `ScheduledEventUserAdded`.
   `RemoveScheduledEventUser` : `UnknownUser`
   seulement (l'inscrit peut avoir quitté la guilde) ; absent ⇒ `false` ; sinon `ScheduledEventUserRemoved`. Le départ,
-  l'expulsion ou le ban d'un membre ne touche à aucune inscription (ADR 0022, § 3).
+  l'expulsion ou le ban d'un membre ne touche à aucune inscription (ADR 0022, § 3), ni aux événements qu'il a créés,
+  qui gardent leur `creator` (hypothèse).
   `ListScheduledEventUsers` : ID d'utilisateur croissant ; `before` l'emporte sur `after` et rend les `limit` plus
   grands ID inférieurs, en ordre croissant ; `ScheduledEventSubscriber(User, Member?)`, `Member` nul pour qui n'est
   plus membre.

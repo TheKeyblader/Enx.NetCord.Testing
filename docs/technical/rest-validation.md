@@ -1921,9 +1921,12 @@ les docs sur ces deux points.
 | `StageCreationFailed` (07B) | `FailedToCreateStageForEvent()` | 400 `180002` « Failed to create stage needed for stage event » |
 | `UnknownAutoModerationRule` | `UnknownAutoModerationRule()` | 404, code `0`, « 404: Not Found » (AM1 : aucun code documenté) |
 
-Textes : table de `opcodes-and-status-codes.mdx` ; statuts : hypothèses (SE1, SI1). **Non produits**, à noter ➖ dans
-`errors.md` avec cette raison : `10071` (aucune route n'adresse un inscrit), `20031`, `200000`, `200001`, `240000` (le
-fake ne juge aucun contenu ; un test injecte `200000` par `discord.Rest.Intercept`).
+Textes : table de `opcodes-and-status-codes.mdx` ; statuts : hypothèses (SE1, SI1). **Non produits**, notés ➖ dans
+`errors.md` : `10071` (aucune route n'adresse un inscrit), `20031` et `240000` (le fake ne juge aucun contenu).
+
+**Injectables seulement** : `200000` (`MessageBlockedByAutoModeration()`) et `200001`
+(`TitleBlockedByAutoModeration()`), 400 (statut supposé). Le fake ne juge aucun contenu : un test obtient ces refus par
+`discord.Rest.Intercept` (ADR 0022, § 6).
 
 ### Permissions
 

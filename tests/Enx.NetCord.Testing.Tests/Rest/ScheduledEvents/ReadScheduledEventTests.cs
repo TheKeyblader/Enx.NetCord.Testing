@@ -171,6 +171,48 @@ public sealed class ReadScheduledEventTests
         Assert.False(page[1].TryGetProperty("member", out _));
     }
 
+    [Theory]
+    [Parity(Get)]
+    [Parity(List)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetGuildScheduledEventAsync_CreatorGoneFromTheGuild_KeepsTheEventAndItsCreator(bool banned)
+    {
+        await using var f = ScheduledEventTestContext.Create();
+        var id = External(f);
+        if (banned)
+        {
+            await f.Rest.BanGuildUserAsync(f.Guild.Id, f.Alice, cancellationToken: Ct);
+        }
+        else
+        {
+            f.Guild.RemoveMember(f.Alice);
+        }
+
+        var read = await f.GetAsync(id);
+        var listed = Assert.Single(await f.ListAsync());
+
+        // Hypothesis: the departure of its creator changes nothing of an event.
+        Assert.Equal((f.Alice, f.Alice), (read.CreatorId!.Value, read.Creator!.Id));
+        Assert.Equal((id, GuildScheduledEventStatus.Scheduled), (listed.Id, listed.Status));
+    }
+
+    [Fact]
+    [Parity(Users)]
+    public async Task GetGuildScheduledEventUsersAsync_BannedSubscriber_IsStillListedWithoutMember()
+    {
+        await using var f = ScheduledEventTestContext.Create();
+        var id = External(f);
+        f.Guild.SubscribeToScheduledEvent(id, f.Bob);
+        await f.Rest.BanGuildUserAsync(f.Guild.Id, f.Bob, cancellationToken: Ct);
+
+        var users = await f.Rest.GetGuildScheduledEventUsersAsync(f.Guild.Id, id, new() { WithGuildUsers = true }).ToListAsync(Ct);
+
+        // SE13: a ban removes the member, not the subscription.
+        Assert.Equal(f.Bob, Assert.Single(users).User.Id);
+        Assert.False(f.LastResponse[0].TryGetProperty("member", out _));
+    }
+
     [Fact]
     [Parity(List)]
     [Parity(Get)]

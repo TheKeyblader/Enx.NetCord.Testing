@@ -163,6 +163,65 @@ public sealed class ScheduledEventStateTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Writes_EventOfAChannelTheBotDoesNotSee_PublishNoEventFact(bool hidden)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var voice = guild.VoiceChannel("lounge");
+        var alice = guild.Member("alice");
+        if (hidden)
+        {
+            voice.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+        }
+
+        var start = DateTimeOffset.UnixEpoch.AddYears(100);
+        using var subscription = discord.State.SubscribeGateway();
+
+        // The counterpart, an external event, is seen by every member and told of.
+        ulong Schedule() =>
+            hidden ? voice.ScheduledEvent("Talk", alice, start) : guild.ScheduledEvent("Meetup", alice, "Paris", start, start.AddHours(1));
+
+        var id = Schedule();
+        discord.State.UpdateScheduledEvent(StateCaller.Fixture, guild.Id, id, new ScheduledEventUpdate { Name = "Renamed" }).ValueOrThrow();
+        guild.SubscribeToScheduledEvent(id, alice);
+        guild.UnsubscribeFromScheduledEvent(id, alice);
+        guild.DeleteScheduledEvent(id);
+        // A second one goes with its channel, in the commit that judges what the bot sees.
+        var left = Schedule();
+        discord.State.DeleteChannel(StateCaller.Fixture, voice.Id).ValueOrThrow();
+
+        var changes = Drain(subscription);
+        var facts = changes
+            .Select(change => change.GetType())
+            .Where(type => type.Name.StartsWith("ScheduledEvent", StringComparison.Ordinal))
+            .ToList();
+        Assert.Single(changes.OfType<ChannelDeleted>());
+        if (hidden)
+        {
+            Assert.Empty(facts);
+            Assert.Empty(discord.State.ListScheduledEvents(StateCaller.Fixture, guild.Id).ValueOrThrow());
+        }
+        else
+        {
+            Assert.Equal(
+                [
+                    typeof(ScheduledEventCreated),
+                    typeof(ScheduledEventUpdated),
+                    typeof(ScheduledEventUserAdded),
+                    typeof(ScheduledEventUserRemoved),
+                    typeof(ScheduledEventDeleted),
+                    typeof(ScheduledEventCreated),
+                ],
+                facts
+            );
+            // An external event outlives the channel.
+            Assert.Equal(left, Assert.Single(discord.State.ListScheduledEvents(StateCaller.Fixture, guild.Id).ValueOrThrow()).Id);
+        }
+    }
+
     [Fact]
     public async Task DeleteChannel_PublishesTheDeletionOfItsEventsBeforeThatOfTheChannel()
     {

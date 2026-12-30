@@ -117,6 +117,8 @@ public sealed class DiscordErrorTests
     [InlineData(HttpStatusCode.NotFound, 10070)]
     [InlineData(HttpStatusCode.BadRequest, 30038)]
     [InlineData(HttpStatusCode.BadRequest, 180000)]
+    [InlineData(HttpStatusCode.BadRequest, 200000)]
+    [InlineData(HttpStatusCode.BadRequest, 200001)]
     public void TryCreateSimple_CatalogPair_ReturnsMatchingError(HttpStatusCode status, int code)
     {
         Assert.True(DiscordError.TryCreateSimple(status, code, out var error));
@@ -151,7 +153,7 @@ public sealed class DiscordErrorTests
         Assert.DoesNotContain(nameof(DiscordError.CommandTooLarge), names);
 
         // Exact on purpose: a factory made internal (or a new one) changes the count and forces this number to be revisited.
-        Assert.Equal(89, names.Length);
+        Assert.Equal(91, names.Length);
     }
 
     [Fact]

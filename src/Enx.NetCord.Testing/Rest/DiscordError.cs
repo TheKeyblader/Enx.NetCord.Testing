@@ -438,6 +438,22 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError CannotUpdateFinishedEvent() => new(HttpStatusCode.BadRequest, 180000, "Cannot update a finished event");
 
+    /// <summary>
+    /// 400 with code 200000: an auto moderation rule blocked the message. The code and message are documented; the status is a hypothesis.
+    /// The fake judges no content: a test injects this error (ADR 0022, § 6).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError MessageBlockedByAutoModeration() =>
+        new(HttpStatusCode.BadRequest, 200000, "Message was blocked by automatic moderation");
+
+    /// <summary>
+    /// 400 with code 200001: an auto moderation rule blocked the title of a post. The code and message are documented; the status is a
+    /// hypothesis. The fake judges no content: a test injects this error (ADR 0022, § 6).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError TitleBlockedByAutoModeration() =>
+        new(HttpStatusCode.BadRequest, 200001, "Title was blocked by automatic moderation");
+
     private static DiscordError ScheduledEventFieldRequired(string field)
     {
         var errors = new FormErrors();
@@ -1175,6 +1191,8 @@ internal sealed class DiscordError
             (HttpStatusCode.NotFound, 10070) => UnknownGuildScheduledEvent(),
             (HttpStatusCode.BadRequest, 30038) => MaximumGuildScheduledEvents(),
             (HttpStatusCode.BadRequest, 180000) => CannotUpdateFinishedEvent(),
+            (HttpStatusCode.BadRequest, 200000) => MessageBlockedByAutoModeration(),
+            (HttpStatusCode.BadRequest, 200001) => TitleBlockedByAutoModeration(),
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),
             (HttpStatusCode.Forbidden, 50021) => CannotDeleteSystemMessage(),
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),
