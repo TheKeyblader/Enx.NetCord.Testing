@@ -439,6 +439,27 @@ internal sealed class DiscordError
     public static DiscordError CannotUpdateFinishedEvent() => new(HttpStatusCode.BadRequest, 180000, "Cannot update a finished event");
 
     /// <summary>
+    /// 404 with code 10067: the channel has no open stage. The code and message are documented; the status is a hypothesis (UR-240).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownStageInstance() => new(HttpStatusCode.NotFound, 10067, "Unknown Stage Instance");
+
+    /// <summary>
+    /// 400 with code 150006: the channel already has an open stage. The code and message are documented; the status is a hypothesis
+    /// (UR-240).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError StageAlreadyOpen() => new(HttpStatusCode.BadRequest, 150006, "The Stage is already open");
+
+    /// <summary>
+    /// 400 with code 180002: a stage event could not open its stage. The code and message are documented; the status and the case, an open
+    /// stage in the channel, are hypotheses (UR-240).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError FailedToCreateStageForEvent() =>
+        new(HttpStatusCode.BadRequest, 180002, "Failed to create stage needed for stage event");
+
+    /// <summary>
     /// 400 with code 200000: an auto moderation rule blocked the message. The code and message are documented; the status is a hypothesis
     /// (UR-241). The fake judges no content: a test injects this error (ADR 0022, § 6).
     /// </summary>
@@ -1065,6 +1086,13 @@ internal sealed class DiscordError
             StateFailureKind.UnknownScheduledEvent => UnknownGuildScheduledEvent(),
             StateFailureKind.TooManyScheduledEvents => MaximumGuildScheduledEvents(),
             StateFailureKind.ScheduledEventFinished => CannotUpdateFinishedEvent(),
+            StateFailureKind.UnknownStageInstance => UnknownStageInstance(),
+            StateFailureKind.StageAlreadyOpen => StageAlreadyOpen(),
+            StateFailureKind.StageCreationFailed => FailedToCreateStageForEvent(),
+            StateFailureKind.InvalidStageScheduledEvent => InvalidScheduledEventField(
+                "guild_scheduled_event_id",
+                "This is not the scheduled stage event of this channel."
+            ),
             StateFailureKind.ScheduledEventFieldRequired => ScheduledEventFieldRequired(
                 failure.Field ?? throw new InvalidOperationException("A ScheduledEventFieldRequired failure carries its field.")
             ),
@@ -1188,7 +1216,10 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 520001) => PollExpired(),
             (HttpStatusCode.BadRequest, 520003) => CannotEditPollMessage(),
             (HttpStatusCode.BadRequest, 520006) => CannotExpireNonPollMessage(),
+            (HttpStatusCode.NotFound, 10067) => UnknownStageInstance(),
             (HttpStatusCode.NotFound, 10070) => UnknownGuildScheduledEvent(),
+            (HttpStatusCode.BadRequest, 150006) => StageAlreadyOpen(),
+            (HttpStatusCode.BadRequest, 180002) => FailedToCreateStageForEvent(),
             (HttpStatusCode.BadRequest, 30038) => MaximumGuildScheduledEvents(),
             (HttpStatusCode.BadRequest, 180000) => CannotUpdateFinishedEvent(),
             (HttpStatusCode.BadRequest, 200000) => MessageBlockedByAutoModeration(),

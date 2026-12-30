@@ -57,7 +57,7 @@ internal sealed class ScheduledEventResponse
     [JsonPropertyName("entity_type")]
     public required int EntityType { get; init; }
 
-    /// <summary>Gets the entity ID, always <see langword="null"/>.</summary>
+    /// <summary>Gets the stage instance ID of an active stage event, a snowflake string, or <see langword="null"/>.</summary>
     [JsonPropertyName("entity_id")]
     public string? EntityId { get; init; }
 

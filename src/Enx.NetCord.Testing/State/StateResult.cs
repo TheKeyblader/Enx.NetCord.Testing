@@ -418,6 +418,23 @@ internal enum StateFailureKind
 
     /// <summary>A bot subscribes to a scheduled event. Only the seed subscribes users.</summary>
     ScheduledEventSubscriberIsBot,
+
+    /// <summary>The channel has no open stage (ADR 0022): 404 <c>10067</c> (the status is a hypothesis).</summary>
+    UnknownStageInstance,
+
+    /// <summary>The channel already has an open stage: 400 <c>150006</c> (the status is a hypothesis).</summary>
+    StageAlreadyOpen,
+
+    /// <summary>
+    /// A stage event starts while the stage of its channel is already open: 400 <c>180002</c> (the status and the case are hypotheses).
+    /// </summary>
+    StageCreationFailed,
+
+    /// <summary>
+    /// The scheduled event a new stage names is not the scheduled stage event of its channel: 400 <c>50035</c> on
+    /// <c>guild_scheduled_event_id</c> (code and message are hypotheses).
+    /// </summary>
+    InvalidStageScheduledEvent,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

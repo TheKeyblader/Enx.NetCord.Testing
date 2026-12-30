@@ -473,17 +473,25 @@ public sealed class SeededGuild
     /// </exception>
     public void UnsubscribeFromScheduledEvent(ulong eventId, ulong userId) => SeedScheduledEvents.Unsubscribe(_fake, Id, eventId, userId);
 
-    /// <summary>Starts a scheduled event now, as its host would.</summary>
-    /// <remarks>The fake never starts a stage or voice event by itself; an external event also starts when the clock passes its start.</remarks>
+    /// <summary>Starts a scheduled event now, as its host would. Starting a stage event opens the stage of its channel.</summary>
+    /// <remarks>
+    /// <para>The fake never starts a stage or voice event by itself; an external event also starts when the clock passes its start.</para>
+    /// <para>
+    /// The stage of a stage event takes the name of the event as its topic. The two then end together: completing or deleting the event
+    /// closes the stage, and closing the stage completes the event. A voice event opens nothing.
+    /// </para>
+    /// </remarks>
     /// <param name="eventId">The ID of an event of this guild that has not started.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The guild or the event does not exist, or the event is not scheduled: it is active, completed or canceled. Nothing is written.
+    /// The guild or the event does not exist, the event is not scheduled (it is active, completed or canceled), or it is a stage event
+    /// whose channel already has an open stage. Nothing is written.
     /// </exception>
     public void StartScheduledEvent(ulong eventId) =>
         SeedScheduledEvents.ChangeStatus(_fake, Id, eventId, GuildScheduledEventStatus.Active);
 
     /// <summary>Completes an active scheduled event, as its host would or as Discord does once its channel has emptied.</summary>
+    /// <remarks>Completing a stage event closes its stage.</remarks>
     /// <param name="eventId">The ID of an active event of this guild.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild or the event does not exist, or the event is not active. Nothing is written.</exception>
@@ -498,6 +506,7 @@ public sealed class SeededGuild
         SeedScheduledEvents.ChangeStatus(_fake, Id, eventId, GuildScheduledEventStatus.Canceled);
 
     /// <summary>Deletes a scheduled event, whatever its status, as a moderator would.</summary>
+    /// <remarks>Deleting an active stage event closes its stage.</remarks>
     /// <param name="eventId">The ID of an event of this guild.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild or the event does not exist. Nothing is written.</exception>
