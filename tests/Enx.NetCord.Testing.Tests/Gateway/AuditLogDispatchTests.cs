@@ -267,6 +267,111 @@ public sealed class AuditLogDispatchTests
         );
     }
 
+    // ----- Invites, webhooks and threads ------------------------------------------------------
+
+    [Fact, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE")]
+    public async Task InviteWebhookAndThread_ByTheBot_TellTheEntryLast()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var client = await StartAsync(discord, Intents | GatewayIntents.GuildInvites | GatewayIntents.GuildWebhooks);
+        var rest = client.Rest;
+        string code = null!;
+        ulong webhook = 0;
+        ulong thread = 0;
+        (Func<Task> Gesture, string[] Events)[] gestures =
+        [
+            (async () => code = (await rest.CreateGuildChannelInviteAsync(general.Id, cancellationToken: Ct)).Code, ["INVITE_CREATE"]),
+            (() => rest.DeleteInviteAsync(code, cancellationToken: Ct), ["INVITE_DELETE"]),
+            (async () => webhook = (await rest.CreateWebhookAsync(general.Id, new("hook"), cancellationToken: Ct)).Id, ["WEBHOOKS_UPDATE"]),
+            (() => rest.DeleteWebhookAsync(webhook, cancellationToken: Ct), ["WEBHOOKS_UPDATE"]),
+            (
+                async () =>
+                    thread = (
+                        await rest.CreateGuildThreadAsync(
+                            general.Id,
+                            new GuildThreadProperties("topic") { ChannelType = ChannelType.PublicGuildThread },
+                            cancellationToken: Ct
+                        )
+                    ).Id,
+                ["THREAD_CREATE", "THREAD_MEMBERS_UPDATE", "MESSAGE_CREATE"]
+            ),
+            (
+                () => rest.ModifyGuildChannelAsync(thread, o => o.Name = "renamed", cancellationToken: Ct),
+                ["THREAD_UPDATE", "MESSAGE_CREATE"]
+            ),
+            (() => rest.DeleteChannelAsync(thread, cancellationToken: Ct), ["THREAD_DELETE"]),
+        ];
+
+        foreach (var (gesture, events) in gestures)
+        {
+            var frames = await FramesOfAsync(discord, gesture);
+            Assert.Equal([.. events, EntryCreate], Events(frames));
+        }
+    }
+
+    [Fact, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE"), Parity("INVITE_CREATE"), Parity("INVITE_DELETE")]
+    public async Task SeedInvites_TellTheEntryOfTheInviterAndOfTheModeratorOnly()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var (alice, moderator) = (guild.Member("alice"), guild.Member("moderator"));
+        using var client = await StartAsync(discord, GatewayIntents.GuildModeration | GatewayIntents.GuildInvites);
+        var entries = RecordEntries(client);
+        var (first, second) = ("", "");
+
+        // An invite always names its inviter; its deletion names someone only when asked to.
+        Assert.Equal(["INVITE_CREATE", EntryCreate], Events(await FramesOfAsync(discord, () =>
+                {
+                    first = general.Invite(alice);
+                })));
+        Assert.Equal(["INVITE_DELETE"], Events(await FramesOfAsync(discord, () => guild.DeleteInvite(first))));
+        Assert.Equal(["INVITE_CREATE", EntryCreate], Events(await FramesOfAsync(discord, () =>
+                {
+                    second = general.Invite(alice);
+                })));
+        Assert.Equal(
+            ["INVITE_DELETE", EntryCreate],
+            Events(await FramesOfAsync(discord, () => guild.DeleteInvite(second, moderator, "stale")))
+        );
+        Assert.Equal(
+            [
+                (AuditLogEvent.InviteCreate, alice, null),
+                (AuditLogEvent.InviteCreate, alice, null),
+                (AuditLogEvent.InviteDelete, moderator, "stale"),
+            ],
+            entries.Select(entry => (entry.ActionType, entry.UserId!.Value, entry.Reason))
+        );
+    }
+
+    [Fact, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE")]
+    public async Task WebhookEntries_NeverCarryItsToken()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var client = await StartAsync(discord, GatewayIntents.GuildModeration | GatewayIntents.GuildWebhooks);
+        var entries = RecordEntries(client);
+
+        var webhook = await client.Rest.CreateWebhookAsync(general.Id, new("hook"), cancellationToken: Ct);
+        await client.Rest.ModifyWebhookAsync(webhook.Id, o => o.Name = "renamed", cancellationToken: Ct);
+        await client.Rest.DeleteWebhookAsync(webhook.Id, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        // The frames as sent, which nothing masks, then the public journal.
+        Assert.Equal(
+            [AuditLogEvent.WebhookCreate, AuditLogEvent.WebhookUpdate, AuditLogEvent.WebhookDelete],
+            entries.Select(entry => entry.ActionType)
+        );
+        Assert.NotEmpty(webhook.Token);
+        Assert.All(entries, entry => Assert.DoesNotContain("token", entry.Changes.Keys));
+        Assert.All(discord.GatewayServer.Frames.Snapshot(), frame => AssertWithoutToken(frame.ReadPayload()));
+        Assert.All(discord.Recorded.GatewayFrames, frame => AssertWithoutToken(frame.Data));
+
+        void AssertWithoutToken(JsonElement? json) =>
+            Assert.DoesNotContain(webhook.Token, json?.GetRawText() ?? "", StringComparison.Ordinal);
+    }
+
     // ----- The shape --------------------------------------------------------------------------
 
     [Theory, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE")]

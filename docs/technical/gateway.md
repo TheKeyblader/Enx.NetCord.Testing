@@ -1101,7 +1101,11 @@ Décision : [ADR 0023](../adr/0023-audit-log.md), § 7 (proposée). L'entrée, s
   la purge) et avant les `CHANNEL_UPDATE` et le `THREAD_LIST_SYNC` que le suivi de la vue ajoute en fin de commit. Pour un
   overwrite : le `CHANNEL_UPDATE` du salon modifié, l'entrée, puis ceux de la vue. Un `bulk-ban` envoie toutes ses
   entrées après tous ses bans (AL11, AL14). Un `PATCH` de membre donne `GUILD_MEMBER_UPDATE`, `VOICE_STATE_UPDATE`, puis
-  une entrée par action concernée : 24, 25, puis 26 ou 27 (AL9, AL20).
+  une entrée par action concernée : 24, 25, puis 26 ou 27 (AL9, AL20). La création d'un fil public donne `THREAD_CREATE`,
+  `THREAD_MEMBERS_UPDATE`, le `MESSAGE_CREATE` du salon parent, puis l'entrée ; son renommage, `THREAD_UPDATE`, le
+  `MESSAGE_CREATE` du message système, puis l'entrée.
+- **Jeton d'un webhook** : jamais dans l'event, l'état n'en fait pas un changement. Le masquage de
+  `Recorded.GatewayFrames` ne le cacherait pas : il porte sur les propriétés nommées `token`, pas sur une `key` de `changes`.
 - **Lecture par REST** : l'entrée est déjà dans `GET /guilds/{guild_id}/audit-logs` quand le premier event du geste
   arrive ; Discord peut tarder.
 - **Départ du bot** : l'expulsion du bot lui-même par un modérateur donne `GUILD_DELETE` et `GUILD_MEMBER_REMOVE`, sans
@@ -1114,9 +1118,10 @@ Hypothèses AL7, AL9, AL11, AL14 et AL20 : [`rest-validation.md`](rest-validatio
 
 Tests : `AuditLogDispatchTests` ; `ChannelVisibilityTests` (avec et sans `VIEW_AUDIT_LOG`, bot en timeout, permission
 retirée ou donnée par le geste lui-même, rang devant les events de la vue) ; `ShardedGatewayClientTests` (trois shards) ;
-`AuditLogEventConformanceTests` (entrées jugées contre la spec : 1, 10 à 16, 20, 22 à 25, 30 à 33, 72).
+`AuditLogEventConformanceTests` (entrées jugées contre la spec : 1, 10 à 16, 20, 22 à 25, 30 à 33, 40, 42, 50 à 52, 60 à
+62, 72, 90 à 92, 110 à 112).
 
-**À compléter avec les lots de l'état** (M4-REST-08E et 08F), sans code dans la Gateway : conformité des nouvelles actions.
+**À compléter avec le dernier lot de l'état** (M4-REST-08F), sans code dans la Gateway : conformité des nouvelles actions.
 
 ## Sondages
 
@@ -1635,7 +1640,7 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 
 ## À implémenter
 
-- **M4-REST-08E et 08F** : tests de `GUILD_AUDIT_LOG_ENTRY_CREATE` à compléter avec les lots de l'état, sans code dans la
+- **M4-REST-08F** : tests de `GUILD_AUDIT_LOG_ENTRY_CREATE` à compléter avec le dernier lot de l'état, sans code dans la
   Gateway (dernier paragraphe de « Journal d'audit »).
 
 Les events non produits sont marqués † dans la table des intents.
@@ -1702,7 +1707,7 @@ positions, rôle créé sans mise à jour des voisins, rôle porté supprimé : 
 `GUILD_MEMBERS` ; intent), `BanDispatchTests` (ban d'un membre avec purge, re-ban,
 levée, forme brute, intent), `AuditLogDispatchTests` (ban, `bulk-ban`, expulsion et levée par le bot, `PATCH` de membre à trois
 entrées, fusion de deux suppressions, gestes du seed avec et sans
-modérateur, ordre, entrée lisible par REST depuis un handler, forme brute comparée à la route, `changes` et `options` compris, intents, dont ceux par défaut
+modérateur, dont les invitations, ordre, dont celui d'une invitation, d'un webhook et d'un fil, jeton de webhook absent, entrée lisible par REST depuis un handler, forme brute comparée à la route, `changes` et `options` compris, intents, dont ceux par défaut
 de NetCord, guilde sans le bot, expulsion du bot, rejeu), `InviteDispatchTests` (création, suppression, formes brutes, cible, rôles, réutilisation, intent,
 salon et catégorie supprimés, expiration, guilde quittée par le bot), `WebhookDispatchTests` (création, modification,
 suppression, par le bot et par le jeton du webhook, déplacement, modification sans effet, exécution, forme brute, intent, guilde quittée par le bot, salon

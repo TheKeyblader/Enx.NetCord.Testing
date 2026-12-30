@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
@@ -125,14 +126,22 @@ public sealed class WebhookDispatchTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var client = await StartAsync(discord, GatewayIntents.All & ~GatewayIntents.GuildWebhooks);
         var events = Observe(client);
+        var entries = new ConcurrentQueue<AuditLogEvent>();
+        client.GuildAuditLogEntryCreate += entry =>
+        {
+            entries.Enqueue(entry.ActionType);
+            return default;
+        };
         var before = client.SequenceNumber;
 
         var webhook = await client.Rest.CreateWebhookAsync(general.Id, new WebhookProperties("hook"), cancellationToken: Ct);
         await client.Rest.DeleteWebhookAsync(webhook.Id, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
 
+        // The audit log entries, under GUILD_MODERATION, and nothing else.
         Assert.Empty(events);
-        Assert.Equal(before, client.SequenceNumber);
+        Assert.Equal([AuditLogEvent.WebhookCreate, AuditLogEvent.WebhookDelete], entries);
+        Assert.Equal(before + 2, client.SequenceNumber);
     }
 
     [Fact, Parity("WEBHOOKS_UPDATE"), Parity("membership-filter")]

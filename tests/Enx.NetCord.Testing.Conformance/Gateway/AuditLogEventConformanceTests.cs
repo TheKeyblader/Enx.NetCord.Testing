@@ -106,6 +106,54 @@ public sealed class AuditLogEventConformanceTests
         Assert.Equal([33, 16], received.Where(static action => !Enum.IsDefined(action)).Select(static action => (int)action));
     }
 
+    /// <summary>M4-REST-08E: the invites, the webhooks, the emojis, the stickers and the threads.</summary>
+    [Theory, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE")]
+    [InlineData("tidy")]
+    [InlineData(null)]
+    public async Task Entries_OfTheResourcesOfAGuild_HaveTheShapeOfTheResourceAndTheirGuild(string? reason)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var forum = guild.ForumChannel("help");
+        var tag = forum.Tag("bug");
+        var role = guild.Role("VIPs");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.GuildModeration });
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct).WaitAsync(Guard, Ct);
+        var rest = client.Rest;
+        var properties = new RestRequestProperties { AuditLogReason = reason };
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        var image = new ImageProperties(ImageFormat.Png, png);
+
+        var invite = await rest.CreateGuildChannelInviteAsync(general.Id, new() { MaxAge = 3600, MaxUses = 5 }, properties, Ct);
+        await rest.DeleteInviteAsync(invite.Code, properties, Ct);
+
+        var webhook = await rest.CreateWebhookAsync(general.Id, new("hook") { Avatar = image }, properties, Ct);
+        await rest.ModifyWebhookAsync(webhook.Id, o => o.Avatar = ImageProperties.Empty, properties, Ct);
+        await rest.DeleteWebhookAsync(webhook.Id, properties, Ct);
+
+        var emoji = await rest.CreateGuildEmojiAsync(guild.Id, new("wave", image), properties, Ct);
+        await rest.ModifyGuildEmojiAsync(guild.Id, emoji.Id, o => o.AllowedRoles = [role], properties, Ct);
+        await rest.DeleteGuildEmojiAsync(guild.Id, emoji.Id, properties, Ct);
+
+        var file = new AttachmentProperties("wave", new MemoryStream(png));
+        var sticker = await rest.CreateGuildStickerAsync(guild.Id, new(file, StickerFormat.Png, ["hello"]), properties, Ct);
+        await rest.ModifyGuildStickerAsync(guild.Id, sticker.Id, o => o.Name = "party", properties, Ct);
+        await rest.DeleteGuildStickerAsync(guild.Id, sticker.Id, properties, Ct);
+
+        // A private thread has `invitable`, a post has `applied_tags`.
+        var secret = new GuildThreadProperties("secret") { ChannelType = ChannelType.PrivateGuildThread };
+        var thread = await rest.CreateGuildThreadAsync(general.Id, secret, properties, Ct);
+        var content = new ForumGuildThreadProperties("broken", new() { Content = "it broke" }) { AppliedTags = [tag] };
+        await rest.CreateForumGuildThreadAsync(forum.Id, content, properties, Ct);
+        await rest.ModifyGuildChannelAsync(thread.Id, o => o.Archived = true, properties, Ct);
+        await rest.DeleteChannelAsync(thread.Id, properties, Ct);
+        await discord.Gateway.FlushAsync(Ct).WaitAsync(Guard, Ct);
+
+        AssertEntries(discord, guild.Id, [40, 42, 50, 51, 52, 60, 61, 62, 90, 91, 92, 110, 110, 111, 112]);
+    }
+
     private static void AssertEntries(FakeDiscord discord, ulong guildId, int[] actions)
     {
         var entries = discord

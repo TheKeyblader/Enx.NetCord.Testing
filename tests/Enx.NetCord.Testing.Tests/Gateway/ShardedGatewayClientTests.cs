@@ -113,7 +113,7 @@ public sealed class ShardedGatewayClientTests
         var mark = discord.GatewayServer.Frames.Snapshot().Count;
 
         // One gesture per domain on each guild: channel, message, reaction, poll vote, role, emoji, sticker, scheduled event, stage, auto
-        // moderation, member, ban and its audit log entry, invite, webhook.
+        // moderation, member, ban, invite, webhook; the last three with their audit log entries.
         foreach (var guild in guilds)
         {
             var channel = guild.TextChannel("general");
@@ -196,8 +196,11 @@ public sealed class ShardedGatewayClientTests
             "GUILD_BAN_ADD",
             "GUILD_AUDIT_LOG_ENTRY_CREATE",
             "INVITE_CREATE",
+            "GUILD_AUDIT_LOG_ENTRY_CREATE",
             "INVITE_DELETE",
+            "GUILD_AUDIT_LOG_ENTRY_CREATE",
             "WEBHOOKS_UPDATE",
+            "GUILD_AUDIT_LOG_ENTRY_CREATE",
         ];
         for (var shard = 0; shard < guilds.Count; shard++)
         {
