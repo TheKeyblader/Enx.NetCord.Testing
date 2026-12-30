@@ -174,16 +174,15 @@ result = await discord.Interactions.WaitForAsync(result.InteractionId, r => r.Re
 ```
 
 Un message ordinaire (commande texte) n'est pas une interaction : créez-le, puis attendez
-`FlushAsync` avant de lire le journal.
+`FlushAsync` avant de lire le salon avec
+[`discord.Messages`](01-getting-started.md#lire-ce-que-le-bot-a-écrit-dans-un-salon).
 
 ```csharp
 // A text command is a message: send it, then wait until the bot has received it and done its requests.
 bot.General.Message("!roll", bot.Alice);
 await bot.Discord.Gateway.FlushAsync(ct);
 
-bot.Discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{bot.General.Id}/messages", request =>
-    request.RequestBody?.GetProperty("content").GetString() == "You rolled 4 (d6)."
-);
+bot.Discord.Messages.In(bot.General.Id).ShouldHaveSentOnce(m => m.Content == "You rolled 4 (d6).");
 ```
 
 (`bot` est le [`RunningSampleBot`](../../samples/SampleBot.Tests/RunningSampleBot.cs) du sample, qui

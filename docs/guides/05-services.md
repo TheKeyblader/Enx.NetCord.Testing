@@ -90,11 +90,11 @@ var message = general.Message("!add 40 2", alice);
 var result = await bot.WaitForCommandAsync(message, Ct);
 
 result.ShouldHaveSucceeded();
-var request = discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{general.Id}/messages");
-Assert.Equal("42", request.RequestBody!.Value.GetProperty("content").GetString());
+discord.Messages.In(general.Id).ShouldHaveSentOnce(m => m.Content == "42");
 ```
 
-- La réponse du bot se lit dans `discord.Recorded`, pas dans le résultat.
+- La réponse du bot se lit dans le salon, avec
+  [`discord.Messages`](01-getting-started.md#lire-ce-que-le-bot-a-écrit-dans-un-salon), pas dans le résultat.
 - Le message doit être créé **après** `BuildAsync`.
 - Un préfixe chaîne ignore les messages des bots. Une autre surcharge prend la fonction de préfixe du
   bot, et d'autres une fabrique de contexte.
@@ -135,6 +135,10 @@ var error = await Assert.ThrowsAsync<InvalidOperationException>(() => bot.WaitFo
 
 Assert.Contains("MessageContent", error.Message, StringComparison.Ordinal);
 ```
+
+Pour un utilisateur qui refuse les DM du bot, appelez `discord.Seed.SetAcceptsDirectMessages(userId, false)` :
+le DM s'ouvre toujours, mais chaque message que le bot y envoie par la route de salon est refusé (403,
+`50007` ; à confirmer, UR-230) ; une réponse d'interaction passe.
 
 ## Assertions sur les résultats
 
