@@ -73,6 +73,7 @@ public sealed class RouteScopeArchitectureTests
         ["POST /guilds/{guild_id}/bulk-ban"] = RequiredPermissions.All(
             global::NetCord.Permissions.BanUsers | global::NetCord.Permissions.ManageGuild
         ),
+        ["GET /guilds/{guild_id}/audit-logs"] = RequiredPermissions.All(global::NetCord.Permissions.ViewAuditLog),
         ["GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}"] = RoutePermissions.None,
         ["DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me"] = RoutePermissions.None,
         // ADD_REACTIONS and USE_EXTERNAL_EMOJIS, for a first reaction only, are judged by the operation (message.mdx).

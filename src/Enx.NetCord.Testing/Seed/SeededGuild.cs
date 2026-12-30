@@ -366,41 +366,71 @@ public sealed class SeededGuild
 
     /// <summary>Bans a user from the guild, as a moderator other than the bot would, and returns the same user ID.</summary>
     /// <remarks>
+    /// <para>
     /// The user need not be a member; a member is removed from the guild in the same commit. No message is deleted.
     /// Banning a banned user replaces the reason, as the route does. The state publishes the same changes as
     /// <c>PUT /guilds/{guild_id}/bans/{user_id}</c>, with no REST request. A banned user cannot be added with
     /// <see cref="Member(ulong, SeededMemberOptions?)"/> until the ban is lifted through REST.
+    /// </para>
+    /// <para>
+    /// Without a moderator no audit log entry is written, although Discord always writes one for a ban: name one to test code that reads
+    /// the audit log. With one, a new ban writes a <c>MEMBER_BAN_ADD</c> entry, which takes an ID; banning a banned user writes none. No
+    /// permission nor role hierarchy of the moderator is checked.
+    /// </para>
     /// </remarks>
     /// <param name="userId">The ID of a user of this fake, other than the bot and the guild owner.</param>
-    /// <param name="reason">The reason of the ban, or <see langword="null"/> for none.</param>
+    /// <param name="reason">
+    /// The reason of the ban, at most 512 characters, or <see langword="null"/> for none, as is a blank one; also the reason of the audit log
+    /// entry.
+    /// </param>
+    /// <param name="moderatorId">The member who bans, the bot included, or <see langword="null"/> to write no audit log entry.</param>
     /// <returns><paramref name="userId"/>.</returns>
-    /// <exception cref="ArgumentException"><paramref name="userId"/> is the bot.</exception>
+    /// <exception cref="ArgumentException"><paramref name="userId"/> is the bot, or <paramref name="reason"/> is longer than 512 characters.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild or the user does not exist in this fake, or the user owns the guild.</exception>
-    public ulong Ban(ulong userId, string? reason = null)
+    /// <exception cref="InvalidOperationException">
+    /// The guild or the user does not exist in this fake, the user owns the guild, or the moderator is not a member of the guild. Nothing is
+    /// written.
+    /// </exception>
+    public ulong Ban(ulong userId, string? reason = null, ulong? moderatorId = null)
     {
-        SeedGuard.BanUser(_fake, Id, OwnerId, userId, reason);
+        SeedGuard.BanUser(_fake, Id, OwnerId, userId, reason, moderatorId);
         return userId;
     }
 
-    /// <summary>Removes a member from the guild, as a departure or a kick by a moderator other than the bot, and returns the same user ID.</summary>
+    /// <summary>Removes a member from the guild and returns the same user ID: a kick when a moderator is named, a departure otherwise.</summary>
     /// <remarks>
+    /// <para>
+    /// Without a moderator the member leaves by themself and no audit log entry is written, as on Discord: a kick needs a moderator. With
+    /// one other than the member, a <c>MEMBER_KICK</c> entry names them, which takes an ID; no permission nor role hierarchy of the
+    /// moderator is checked.
+    /// </para>
+    /// <para>
     /// The membership goes with its roles, nickname and timeout; the user, their messages and reactions stay, and no ban is
     /// created. A member in voice leaves the channel first. The state publishes the same change as
     /// <c>DELETE /guilds/{guild_id}/members/{user_id}</c>, with no REST request. The fake's bot can be removed too:
     /// <c>guild.RemoveMember(discord.ApplicationId)</c> makes the guild invisible to it until
     /// <see cref="Member(ulong, SeededMemberOptions?)"/> adds it back, and ends the installation of the application in the
     /// guild (see <see cref="InstallApplication"/>). The guild owner cannot be removed.
+    /// </para>
     /// </remarks>
     /// <param name="userId">The ID of a member of the guild, other than its owner.</param>
+    /// <param name="moderatorId">The member who kicks, the bot included, or <see langword="null"/> when the member leaves.</param>
+    /// <param name="reason">
+    /// The reason of the audit log entry, at most 512 characters, or <see langword="null"/> for none, as is a blank one; needs
+    /// <paramref name="moderatorId"/>.
+    /// </param>
     /// <returns><paramref name="userId"/>.</returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="reason"/> is longer than 512 characters, or is given without <paramref name="moderatorId"/>.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The guild or the user does not exist in this fake, the user is not a member of the guild, or the user owns the guild. Nothing is removed.
+    /// The guild or the user does not exist in this fake, the user is not a member of the guild, the user owns the guild, or the moderator is
+    /// not a member of the guild. Nothing is removed.
     /// </exception>
-    public ulong RemoveMember(ulong userId)
+    public ulong RemoveMember(ulong userId, ulong? moderatorId = null, string? reason = null)
     {
-        SeedGuard.RemoveMember(_fake, Id, OwnerId, userId);
+        SeedGuard.RemoveMember(_fake, Id, OwnerId, userId, moderatorId, reason);
         return userId;
     }
 

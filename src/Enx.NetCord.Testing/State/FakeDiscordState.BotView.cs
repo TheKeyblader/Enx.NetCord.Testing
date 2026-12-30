@@ -96,6 +96,12 @@ internal sealed partial class FakeDiscordState
             ),
             BanAdded added => LacksEventPermissionUnderLock(added.Ban.GuildId, channelId: null, BanEventPermissions),
             BanRemoved removed => LacksEventPermissionUnderLock(removed.Ban.GuildId, channelId: null, BanEventPermissions),
+            // GUILD_AUDIT_LOG_ENTRY_CREATE is reserved to VIEW_AUDIT_LOG (documented, gateway-events.mdx).
+            AuditLogEntryCreated created => LacksEventPermissionUnderLock(
+                created.Entry.GuildId,
+                channelId: null,
+                RoutePermissions.ViewAuditLog
+            ),
             InviteCreated created => LacksEventPermissionUnderLock(
                 created.Invite.GuildId,
                 created.Invite.ChannelId,

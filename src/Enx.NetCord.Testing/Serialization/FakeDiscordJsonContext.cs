@@ -41,6 +41,7 @@ namespace Enx.NetCord.Testing.Serialization;
 [JsonSerializable(typeof(GuildBanResponse))]
 [JsonSerializable(typeof(List<GuildBanResponse>))]
 [JsonSerializable(typeof(BulkBanUsersResponse))]
+[JsonSerializable(typeof(GuildAuditLogResponse))]
 [JsonSerializable(typeof(GuildInviteResponse))]
 [JsonSerializable(typeof(List<GuildInviteResponse>))]
 [JsonSerializable(typeof(IncomingWebhookResponse))]

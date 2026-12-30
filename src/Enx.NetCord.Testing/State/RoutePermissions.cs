@@ -68,6 +68,9 @@ internal static class RoutePermissions
     /// <summary><c>POST /guilds/{guild_id}/bulk-ban</c>.</summary>
     public static readonly RequiredPermissions BulkBan = RequiredPermissions.All(Permissions.BanUsers | Permissions.ManageGuild);
 
+    /// <summary><c>GET /guilds/{guild_id}/audit-logs</c>; its Gateway event takes the same permission.</summary>
+    public static readonly RequiredPermissions ViewAuditLog = RequiredPermissions.All(Permissions.ViewAuditLog);
+
     /// <summary><c>PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me</c>.</summary>
     public static readonly RequiredPermissions AddReaction = RequiredPermissions.All(Permissions.ReadMessageHistory);
 

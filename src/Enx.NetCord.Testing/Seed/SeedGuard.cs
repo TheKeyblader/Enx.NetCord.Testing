@@ -591,17 +591,20 @@ internal static class SeedGuard
     /// <param name="ownerId">The stored owner of the guild.</param>
     /// <param name="userId">The user to ban.</param>
     /// <param name="reason">The reason, or <see langword="null"/> for none.</param>
-    /// <exception cref="ArgumentException"><paramref name="userId"/> is the bot.</exception>
+    /// <param name="moderatorId">The member who signs the audit log entry, or <see langword="null"/> to write none.</param>
+    /// <exception cref="ArgumentException"><paramref name="userId"/> is the bot, or <paramref name="reason"/> is too long.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild or the user does not exist in this fake, or the user owns the guild.</exception>
-    public static void BanUser(FakeDiscord fake, ulong guildId, ulong ownerId, ulong userId, string? reason)
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist in this fake, the user owns the guild, or the moderator is not a member.</exception>
+    public static void BanUser(FakeDiscord fake, ulong guildId, ulong ownerId, ulong userId, string? reason, ulong? moderatorId)
     {
+        reason = ReadAuditLogReason(reason);
         fake.ThrowIfDisposed();
         if (userId == fake.ApplicationId)
         {
             throw new ArgumentException("The bot cannot be banned by the seed, which lifts no ban.", nameof(userId));
         }
 
+        using var origin = ActAsModerator(fake, guildId, moderatorId, reason);
         var result = fake.State.BanGuildUser(StateCaller.Fixture, new BanUserInput(guildId, userId, reason));
 
         // The fixture caller is never judged: only the bot (refused above) and the stored owner yield MissingPermissions here.
@@ -619,11 +622,21 @@ internal static class SeedGuard
     /// <param name="guildId">The guild ID.</param>
     /// <param name="ownerId">The stored owner of the guild.</param>
     /// <param name="userId">The member to remove.</param>
+    /// <param name="moderatorId">The member who kicks, or <see langword="null"/> when the member leaves.</param>
+    /// <param name="reason">The reason of the audit log entry, or <see langword="null"/> for none.</param>
+    /// <exception cref="ArgumentException"><paramref name="reason"/> is too long, or given without a moderator.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild or the user does not exist in this fake, the user is not a member, or the user owns the guild.</exception>
-    public static void RemoveMember(FakeDiscord fake, ulong guildId, ulong ownerId, ulong userId)
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist in this fake, the user or the moderator is not a member, or the user owns the guild.</exception>
+    public static void RemoveMember(FakeDiscord fake, ulong guildId, ulong ownerId, ulong userId, ulong? moderatorId, string? reason)
     {
+        reason = ReadAuditLogReason(reason);
+        if (reason is not null && moderatorId is null)
+        {
+            throw new ArgumentException("An audit log reason needs a moderator: pass moderatorId.", nameof(reason));
+        }
+
         fake.ThrowIfDisposed();
+        using var origin = ActAsModerator(fake, guildId, moderatorId, reason);
         var result = fake.State.RemoveGuildMember(StateCaller.Fixture, guildId, userId);
 
         // Only the owner protection yields MissingPermissions for the fixture caller, which no permission nor hierarchy judges.
@@ -634,6 +647,33 @@ internal static class SeedGuard
         }
 
         Unwrap(result);
+    }
+
+    // The reason of a gesture, checked before anything: the same bound and count as the X-Audit-Log-Reason header of a route.
+    private static string? ReadAuditLogReason(string? reason)
+    {
+        var normalized = FakeDiscordState.NormalizeAuditLogReason(reason);
+        var length = normalized?.EnumerateRunes().Count() ?? 0;
+        return length <= FakeDiscordState.MaxAuditLogReasonLength
+            ? normalized
+            : throw new ArgumentException(
+                $"The audit log reason is {length} characters long: the maximum is {FakeDiscordState.MaxAuditLogReasonLength}.",
+                nameof(reason)
+            );
+    }
+
+    // The origin of a gesture: the moderator it names, who must be a member (neither their permissions nor the hierarchy are judged), or
+    // nobody, so that the gesture writes no entry.
+    private static FakeDiscordState.AuditOriginScope ActAsModerator(FakeDiscord fake, ulong guildId, ulong? moderatorId, string? reason)
+    {
+        if (moderatorId is not { } moderator)
+        {
+            return fake.State.ActAs(null);
+        }
+
+        return fake.State.FindMember(guildId, moderator) is not null
+            ? fake.State.ActAs(new AuditOrigin(moderator, reason))
+            : throw new InvalidOperationException($"User {moderator} is not a member of guild {guildId} and cannot act as a moderator.");
     }
 
     /// <summary>Validates the arguments of a seeded member, then creates the user and the membership through the state, as the fixture caller.</summary>

@@ -100,7 +100,7 @@ internal sealed class FakeRestRequest
     /// </summary>
     public string? Locale { get; }
 
-    /// <summary>Gets the reason of the <c>X-Audit-Log-Reason</c> header, URL-decoded as Discord does, or <see langword="null"/> when the request had none.</summary>
+    /// <summary>Gets the reason of the <c>X-Audit-Log-Reason</c> header, URL-decoded as Discord does, or <see langword="null"/> when the request had none or a blank one.</summary>
     public string? AuditLogReason { get; }
 
     /// <summary>Gets the matched operation.</summary>

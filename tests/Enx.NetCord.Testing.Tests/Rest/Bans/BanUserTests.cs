@@ -41,7 +41,8 @@ public sealed class BanUserTests
         var facts = Drain(subscription);
         var removed = Assert.IsType<MemberRemoved>(facts[0]);
         var added = Assert.IsType<BanAdded>(facts[1]);
-        Assert.Equal(2, facts.Count);
+        Assert.IsType<AuditLogEntryCreated>(facts[2]);
+        Assert.Equal(3, facts.Count);
         Assert.Equal((alice, guild.Id), (removed.Member.UserId, removed.Member.GuildId));
         Assert.Equal(
             (guild.Id, alice, "spam & ads é", "alice"),
@@ -65,7 +66,7 @@ public sealed class BanUserTests
 
         var ban = await rest.GetGuildBanAsync(guild.Id, stranger, cancellationToken: Ct);
         Assert.Null(ban.Reason);
-        Assert.IsType<BanAdded>(Assert.Single(Drain(subscription)));
+        Assert.Equal([typeof(BanAdded), typeof(AuditLogEntryCreated)], Drain(subscription).Select(fact => fact.GetType()));
     }
 
     [Fact]
@@ -97,7 +98,8 @@ public sealed class BanUserTests
         var facts = Drain(subscription);
         Assert.IsType<MemberRemoved>(facts[0]);
         Assert.IsType<BanAdded>(facts[1]);
-        Assert.Equal(4, facts.Count);
+        Assert.IsType<AuditLogEntryCreated>(facts[4]); // the entry of the ban, after the purge; the purge has none
+        Assert.Equal(5, facts.Count);
         var bulk = Assert.IsType<MessagesBulkDeleted>(facts[2]); // two messages in #general: MESSAGE_DELETE_BULK (UR-027)
         Assert.Equal((guild.Id, general.Id), (bulk.GuildId, bulk.ChannelId));
         Assert.Equal([edge, recent], bulk.MessageIds.AsEnumerable());
