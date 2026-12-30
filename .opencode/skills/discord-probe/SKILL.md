@@ -589,7 +589,7 @@ scénario suit** : la nouvelle réponse devient l'attendu principal, l'ancienne 
 qui dément le point devient de même l'attendu principal, et ce que le point supposait une
 alternative `ScenarioLabels.FormerHypothesis(libellé, date du run)`. Quand l'attendu est une observation ou la cible d'une
 correction pas encore faite, l'alternative est `ScenarioLabels.CurrentFakeUntil(libellé, tâche)`
-(`… (current fake, before PAR-REST-07B)`) : tableau et lecture dans
+(`… (current fake, before PAR-…)`) : tableau et lecture dans
 [`probe.md`](../../../docs/technical/probe.md), « Résultat attendu d'un run complet ». **La tâche livrée, le
 libellé passe à `FormerFake`** : le vérifier dans le code du fake, pas dans la roadmap. Une observation que le
 fake ne suit pas est donc **toujours** l'attendu principal, même sans tâche de correction : l'alternative dit
