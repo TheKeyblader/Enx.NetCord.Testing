@@ -577,7 +577,7 @@ Plusieurs de ces règles restent à confirmer sur Discord (UR-210, UR-214). Dét
 
 - La mise à jour de présence du bot est acceptée mais ne produit aucun event.
 - Des events ne sont pas encore envoyés : intégrations, droits et abonnements (`ENTITLEMENT_*`,
-  `SUBSCRIPTION_*`), journal d'audit, effets de salon vocal et `RATE_LIMITED`. Ceux du soundboard,
+  `SUBSCRIPTION_*`), effets de salon vocal et `RATE_LIMITED`. Ceux du soundboard,
   `CHANNEL_INFO` et le statut ou l'heure de début d'un salon vocal sont hors périmètre. Voir la
   [matrice de parité](../parity/gateway.md). Un test peut écrire un event avec
   [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).
@@ -588,6 +588,8 @@ Plusieurs de ces règles restent à confirmer sur Discord (UR-210, UR-214). Dét
 - Auto-modération : `AUTO_MODERATION_RULE_*` (intent `AutoModerationConfiguration`) et
   `AUTO_MODERATION_ACTION_EXECUTION` (intent `AutoModerationExecution`), pour un bot qui a `MANAGE_GUILD` ;
   les exécutions viennent du seul [`TriggerAutoModeration`](07-recipes.md#tester-un-bot-de-modération-automatique).
+- Journal d'audit : `GUILD_AUDIT_LOG_ENTRY_CREATE` (intent `GuildModeration`), pour un bot qui a
+  `VIEW_AUDIT_LOG` ; voir la [recette](07-recipes.md#tester-un-bot-de-modération-avec-le-journal-daudit).
 - Emojis et stickers : `GUILD_EMOJIS_UPDATE` et `GUILD_STICKERS_UPDATE` (intent
   `GuildEmojisAndStickers`) suivent leur création, leur modification et leur suppression par REST, ainsi
   que `guild.Emoji` et `guild.Sticker`. Ils portent la liste complète de la guilde. Un emoji

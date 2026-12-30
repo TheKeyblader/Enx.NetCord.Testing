@@ -34,6 +34,10 @@ using Xunit;
 - [Ouvrir et fermer une scène](#ouvrir-et-fermer-une-scène) : lien avec l'événement, permissions
 - [Tester un bot de modération automatique](#tester-un-bot-de-modération-automatique) : déclenchement,
   [piège de la modification](#le-piège-de-la-modification-dune-règle)
+- [Tester un bot de modération avec le journal d'audit](#tester-un-bot-de-modération-avec-le-journal-daudit) :
+  [raison d'un ban](#la-raison-que-le-bot-donne-à-un-ban),
+  [qui a supprimé](#qui-a-supprimé-ce-message-),
+  [gestes sans modérateur](#un-geste-du-seed-sans-modérateur-nécrit-rien)
 
 ## Tester une guilde Community
 
@@ -1188,3 +1192,130 @@ Assert.False(modified.TriggerMetadata.MentionRaidProtectionEnabled);
 
 Détail : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md),
 [`rest-validation.md`](../technical/rest-validation.md) (« Événements planifiés, stages et auto-modération »).
+
+## Tester un bot de modération avec le journal d'audit
+
+Le journal d'audit enregistre qui a fait quoi. Le bot le lit avec `GetGuildAuditLogAsync`, ou reçoit chaque
+nouvelle entrée par `GuildAuditLogEntryCreate` (intent `GuildModeration`, non privilégié). Dans les deux cas
+il lui faut la permission `VIEW_AUDIT_LOG` : sans elle, la lecture répond `50013` et aucun event n'arrive.
+
+**Ce qui est journalisé** pour l'instant : expulsion, ban et levée de ban ; pseudo, rôles, timeout, sourdine
+(micro et casque), déplacement et déconnexion vocale d'un membre ; suppression (simple ou en masse), épinglage et désépinglage de messages.
+La guilde, les salons, les rôles eux-mêmes, les invitations, webhooks, emojis, stickers, fils, événements,
+scènes et règles d'auto-modération ne le sont pas encore.
+
+### La raison que le bot donne à un ban
+
+La raison passe par `AuditLogReason`, dans les propriétés de la requête :
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test", botPermissions: Permissions.BanUsers | Permissions.ViewAuditLog);
+var alice = guild.Member("alice");
+using var rest = discord.CreateRestClient();
+
+await rest.BanGuildUserAsync(guild.Id, alice, properties: new() { AuditLogReason = "raid" }, cancellationToken: Ct);
+
+var entry = await rest.GetGuildAuditLogAsync(guild.Id).SingleAsync(Ct);
+Assert.Equal(AuditLogEvent.GuildUserBanAdd, entry.ActionType);
+Assert.Equal(discord.ApplicationId, entry.UserId); // who did it
+Assert.Equal(alice, entry.TargetId); // to whom
+Assert.Equal("raid", entry.Reason);
+```
+
+Une raison de plus de 512 caractères est refusée (`50035`) sur les écritures du bot, hors routes à jeton
+(webhooks et interactions).
+
+### Qui a supprimé ce message ?
+
+`MESSAGE_DELETE` ne dit pas qui a supprimé : l'entrée du journal le dit. Côté test, le seed joue le
+modérateur avec `moderatorId` (un membre de la guilde) et, au besoin, `reason`.
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild(
+    "Test",
+    botPermissions: Permissions.ViewChannel | Permissions.SendMessages | Permissions.ViewAuditLog
+);
+var (moderator, alice) = (guild.Member("moderator"), guild.Member("alice"));
+var general = guild.TextChannel("general");
+var log = guild.TextChannel("mod-log");
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildModeration });
+
+// The bot under test: it reports who deleted a message.
+client.GuildAuditLogEntryCreate += async entry =>
+{
+    if (entry.ActionType != AuditLogEvent.MessageDelete)
+    {
+        return;
+    }
+
+    await client.Rest.SendMessageAsync(
+        log.Id,
+        new() { Content = $"<@{entry.UserId}> deleted a message of <@{entry.TargetId}>: {entry.Reason}" },
+        cancellationToken: Ct
+    );
+};
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+// Deleted by its author: no entry.
+general.DeleteMessage(general.Message("typo", alice), alice);
+
+// Two deletions by a moderator, close together: a single entry, and a single event.
+general.DeleteMessage(general.Message("buy now", alice), moderator, "spam");
+general.DeleteMessage(general.Message("buy now!", alice), moderator, "spam");
+await discord.Gateway.FlushAsync(Ct);
+
+var report = Assert.Single(discord.Messages.In(log.Id).Sent);
+Assert.Equal($"<@{moderator}> deleted a message of <@{alice}>: spam", report.Content);
+
+var entry = await client.Rest.GetGuildAuditLogAsync(guild.Id).SingleAsync(Ct);
+Assert.Equal(2, entry.Options!.Count);
+```
+
+Les suppressions du même auteur par le même modérateur, dans le même salon et à moins de cinq minutes de la
+création de l'entrée, sont réunies : aucun nouvel event, seul `count` augmente, à relire par REST, et l'entrée
+garde la raison de la première suppression. Un bot qui compte les suppressions ne doit donc pas compter les
+events.
+
+Un geste sans effet (ban répété, pseudo identique) n'écrit rien non plus.
+
+Un message supprimé par son auteur n'écrit rien : l'absence d'entrée ne désigne donc pas l'auteur à coup sûr
+sur Discord, où l'entrée peut aussi arriver en retard. Dans le fake, elle est lisible dès le premier event
+du geste.
+
+### Un geste du seed sans modérateur n'écrit rien
+
+**Différence avec Discord** : Discord écrit une entrée pour tout ban ou toute expulsion. Le fake n'en écrit
+une que si le geste nomme son auteur, **ban compris**. Pour tester la réaction du bot, passez `moderatorId`.
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test");
+var (moderator, alice, bob) = (guild.Member("moderator"), guild.Member("alice"), guild.Member("bob"));
+using var rest = discord.CreateRestClient();
+
+guild.Ban(alice, "spam"); // banned, but nothing in the audit log
+guild.Ban(bob, "raid", moderator);
+
+Assert.Equal("spam", (await rest.GetGuildBanAsync(guild.Id, alice, cancellationToken: Ct)).Reason);
+var entry = await rest.GetGuildAuditLogAsync(guild.Id).SingleAsync(Ct);
+Assert.Equal(moderator, entry.UserId);
+Assert.Equal(bob, entry.TargetId);
+Assert.Equal("raid", entry.Reason);
+```
+
+La règle vaut pour `RemoveMember` (qui, sans modérateur, est un départ), `SetMemberRoles`,
+`SetMemberNickname`, `SetMemberTimeout`, `SetMemberMute`, `SetMemberDeaf` et `DeleteMessage`, ainsi que pour
+les builders du seed. `Pin` écrit son entrée, car il nomme déjà son auteur. Un DM n'a pas de journal.
+
+Les gestes qui prennent `moderatorId` lèvent une exception pour un modérateur qui n'est pas membre de la guilde, pour une `reason` de
+plus de 512 caractères et pour une `reason` sans `moderatorId` (sauf `Ban`, qui la garde sur le ban).
+
+La lecture et la raison (UR-243), les cibles, les silences et la fusion (UR-244) et l'ordre des events
+(UR-245) restent à confirmer sur Discord.
+
+Détail : [ADR 0023](../adr/0023-audit-log.md), [`state.md`](../technical/state.md),
+[`rest-validation.md`](../technical/rest-validation.md) et [`gateway.md`](../technical/gateway.md)
+(« Journal d'audit »).
