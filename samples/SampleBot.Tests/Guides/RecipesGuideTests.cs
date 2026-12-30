@@ -698,4 +698,88 @@ public sealed class RecipesGuideTests
 
         Assert.False(modified.TriggerMetadata.MentionRaidProtectionEnabled);
     }
+
+    // "La raison que le bot donne à un ban".
+    [Fact]
+    public async Task BanGuildUserAsync_WithAuditLogReason_IsInTheAuditLog()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: Permissions.BanUsers | Permissions.ViewAuditLog);
+        var alice = guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+
+        await rest.BanGuildUserAsync(guild.Id, alice, properties: new() { AuditLogReason = "raid" }, cancellationToken: Ct);
+
+        var entry = await rest.GetGuildAuditLogAsync(guild.Id).SingleAsync(Ct);
+        Assert.Equal(AuditLogEvent.GuildUserBanAdd, entry.ActionType);
+        Assert.Equal(discord.ApplicationId, entry.UserId); // who did it
+        Assert.Equal(alice, entry.TargetId); // to whom
+        Assert.Equal("raid", entry.Reason);
+    }
+
+    // "Qui a supprimé ce message ?".
+    [Fact]
+    public async Task GuildAuditLogEntryCreate_TwoDeletionsByAModerator_ReportsThemOnce()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild(
+            "Test",
+            botPermissions: Permissions.ViewChannel | Permissions.SendMessages | Permissions.ViewAuditLog
+        );
+        var (moderator, alice) = (guild.Member("moderator"), guild.Member("alice"));
+        var general = guild.TextChannel("general");
+        var log = guild.TextChannel("mod-log");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildModeration });
+
+        // The bot under test: it reports who deleted a message.
+        client.GuildAuditLogEntryCreate += async entry =>
+        {
+            if (entry.ActionType != AuditLogEvent.MessageDelete)
+            {
+                return;
+            }
+
+            await client.Rest.SendMessageAsync(
+                log.Id,
+                new() { Content = $"<@{entry.UserId}> deleted a message of <@{entry.TargetId}>: {entry.Reason}" },
+                cancellationToken: Ct
+            );
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        // Deleted by its author: no entry.
+        general.DeleteMessage(general.Message("typo", alice), alice);
+
+        // Two deletions by a moderator, close together: a single entry, and a single event.
+        general.DeleteMessage(general.Message("buy now", alice), moderator, "spam");
+        general.DeleteMessage(general.Message("buy now!", alice), moderator, "spam");
+        await discord.Gateway.FlushAsync(Ct);
+
+        var report = Assert.Single(discord.Messages.In(log.Id).Sent);
+        Assert.Equal($"<@{moderator}> deleted a message of <@{alice}>: spam", report.Content);
+
+        var entry = await client.Rest.GetGuildAuditLogAsync(guild.Id).SingleAsync(Ct);
+        Assert.Equal(2, entry.Options!.Count);
+    }
+
+    // "Un geste du seed sans modérateur n'écrit rien".
+    [Fact]
+    public async Task Ban_WithoutModerator_WritesNoAuditLogEntry()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var (moderator, alice, bob) = (guild.Member("moderator"), guild.Member("alice"), guild.Member("bob"));
+        using var rest = discord.CreateRestClient();
+
+        guild.Ban(alice, "spam"); // banned, but nothing in the audit log
+        guild.Ban(bob, "raid", moderator);
+
+        // Not in the guide: without it, nothing shows that the first gesture banned anyone.
+        Assert.Equal("spam", (await rest.GetGuildBanAsync(guild.Id, alice, cancellationToken: Ct)).Reason);
+        var entry = await rest.GetGuildAuditLogAsync(guild.Id).SingleAsync(Ct);
+        Assert.Equal(moderator, entry.UserId);
+        Assert.Equal(bob, entry.TargetId);
+        Assert.Equal("raid", entry.Reason);
+    }
 }
