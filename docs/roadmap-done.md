@@ -355,6 +355,8 @@ Implémentation :
 - [x] M4-REST-07D — Fait (merge M4-REST-07D, commits `516117dc`, `bc9cb6c0`, `eb6521a0` ; APPROVE, MINOR traités ; UR-239, UR-240) — ADR 0022 : huit dispatchs d'événements et de scènes, deux tableaux de `GUILD_CREATE` — gateway-implementer — M4-REST-07B
 - [x] M4-REST-07C — Fait (merge M4-REST-07C, commits `135db574`, `06868756` ; APPROVE en seconde revue ; UR-238, UR-241) — ADR 0022 : règles d'auto-modération, `TriggerAutoModeration`, cinq routes, seed — rest-implementer — M4-REST-07B
 - [x] M4-REST-07E — Fait (merge M4-REST-07E, commits `a2ed24d7`, `6d8300a8`, `f57d783a`, `1bd0bf7b` ; APPROVE en seconde revue ; UR-241) — ADR 0022 : quatre dispatchs d'auto-modération, forme sans `MESSAGE_CONTENT` — gateway-implementer — M4-REST-07C, M4-REST-07D
+- [x] M4-REST-08A — Fait (merge M4-REST-08A, commits `694fcb54`, `b344589a`, `5594ed3d` ; APPROVE, MINOR traités ; UR-242 à UR-245) — ADR 0023 : journal d'audit, socle (origine, raison, enregistreur, route de lecture) ; expulsion, ban, levée de ban ; `Ban` et `RemoveMember` du seed — rest-implementer — M4-ADR-23, M4-REST-07C
+- [x] M4-REST-07F — Fait (merge M4-REST-08A, commit `71df4f7b` ; APPROVE) — `PermissionNote` des assertions Gateway : les cinq `GUILD_SCHEDULED_EVENT_*` (et `AUTO_MODERATION_*` après 07E), `assertions.md` ; textes de `state.md`, `State/{ScheduledEvents,StageInstances,AutoModeration}.cs` qui disent encore la Gateway à venir ; AM10 de `rest-validation.md` : chaîne vide documentée (`change-log.mdx`), restent supposés l'ordre, le `""` d'un `matched_content` `null` et l'exception de mention — rest-implementer — M4-REST-07E, M4-REST-08A
 
 ## M5 — Hosting
 
