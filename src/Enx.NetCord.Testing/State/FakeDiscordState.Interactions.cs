@@ -445,12 +445,16 @@ internal sealed partial class FakeDiscordState
         ((requested ?? 0) & CallbackMessageFlags) | (interaction.ForcesEphemeral ? EphemeralFlag : 0);
 
     /// <summary>
-    /// Whether the <c>app_permissions</c> an interaction carries hold <c>MENTION_EVERYONE</c>: what filters the mentions of every message it writes
-    /// (ADR 0019, § 2; <c>change-log.mdx</c>, 2022-06-29 and 2023-11-01), whoever created the message. The value sent is read as it is, in a
-    /// private channel and for a user installation too. A filter, never a refusal.
+    /// What the text an interaction writes may hold (ADR 0019, § 2), whoever created the message: <c>MENTION_EVERYONE</c> is read from the
+    /// <c>app_permissions</c> the interaction carries (<c>change-log.mdx</c>, 2022-06-29 and 2023-11-01), as sent, in a private channel and
+    /// for a user installation too. The external emojis are kept whatever they hold: <c>USE_EXTERNAL_EMOJIS</c> is not judged here yet
+    /// (amendment 19B). A filter, never a refusal.
     /// </summary>
-    private static bool MayMentionEveryone(InteractionSnapshot interaction) =>
-        (interaction.AppPermissions & (ulong)Permissions.MentionEveryone) != 0;
+    private static MessageWritePermissions InteractionWritePermissions(InteractionSnapshot interaction) =>
+        MessageWritePermissions.From(interaction.AppPermissions) with
+        {
+            ExternalEmojis = true,
+        };
 
     /// <summary>
     /// Whether the messages an interaction creates keep their <c>tts</c> (<see cref="InteractionSnapshot.MaySendTts"/>): the
@@ -957,7 +961,13 @@ internal sealed partial class FakeDiscordState
         }
 
         message.Attachments.AddRange(attachments);
-        ApplyMentions(message, channel.GuildId, data?.AllowedMentions, repliedAuthorId: null, MayMentionEveryone(interaction.Snapshot));
+        ApplyMentions(
+            message,
+            channel.GuildId,
+            data?.AllowedMentions,
+            repliedAuthorId: null,
+            InteractionWritePermissions(interaction.Snapshot)
+        );
 
         if (ephemeral)
         {
@@ -1094,7 +1104,7 @@ internal sealed partial class FakeDiscordState
             data.AllowedMentions,
             data.ChangeContent,
             data.Components is not null,
-            MayMentionEveryone(interaction.Snapshot)
+            InteractionWritePermissions(interaction.Snapshot)
         );
         message.EditedTimestamp = now;
         var snapshot = Snapshot(message, channel.GuildId);

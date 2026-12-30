@@ -239,7 +239,7 @@ internal sealed partial class FakeDiscordState
     /// Sends a message as a webhook (<c>Execute Webhook</c>). Its author is synthetic (the webhook's ID, the name and avatar given or the
     /// webhook's ones), it has no member and every mention it writes counts unless <c>allowed_mentions</c> says otherwise
     /// (<c>message.mdx</c>, « Default Settings for Allowed Mentions »). The bot that created the webhook limits what it writes, without
-    /// refusing (<see cref="WebhookPermissionsUnderLock"/>): its mentions and its <c>tts</c>. Refusals, in order: the webhook and token,
+    /// refusing (<see cref="WebhookPermissionsUnderLock"/>): its mentions, its external emojis and its <c>tts</c>. Refusals, in order: the webhook and token,
     /// both <c>thread_id</c> and <c>thread_name</c>, a <c>thread_id</c> that is not a thread of the webhook's channel
     /// (<see cref="StateFailureKind.UnknownChannel"/>), then the forum or media channel without a thread
     /// (<see cref="StateFailureKind.WebhookThreadRequired"/>) or a <c>thread_name</c> elsewhere
@@ -377,8 +377,8 @@ internal sealed partial class FakeDiscordState
         }
 
         message.Attachments.AddRange(attachments);
-        var mayMentionEveryone = (permissions & (ulong)Permissions.MentionEveryone) != 0;
-        ApplyMentions(message, channel.GuildId, sent.AllowedMentions, repliedAuthorId: null, mayMentionEveryone);
+        var writes = MessageWritePermissions.From(permissions);
+        ApplyMentions(message, channel.GuildId, sent.AllowedMentions, repliedAuthorId: null, writes);
         return message;
     }
 
@@ -401,8 +401,8 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Edits a message the webhook sent: the absent fields stay unchanged, the author too. The mentions it rewrites are limited by the bot
-    /// that created the webhook, as it is now, in the channel of the message (<see cref="WebhookPermissionsUnderLock"/>). Refusals as
+    /// Edits a message the webhook sent: the absent fields stay unchanged, the author too. The text it rewrites (mentions and external
+    /// emojis) is limited by the bot that created the webhook, as it is now, in the channel of the message (<see cref="WebhookPermissionsUnderLock"/>). Refusals as
     /// <see cref="GetWebhookMessage"/>, then a message with a poll (<see cref="StateFailureKind.CannotEditPollMessage"/>), an archived thread
     /// (<see cref="StateFailureKind.ThreadArchived"/>; a locked one is not refused: the token judges no permission, hypothesis), an unknown
     /// retained attachment, the components the flags do not allow and a message left empty. Publishes <see cref="MessageEdited"/>.
@@ -462,8 +462,7 @@ internal sealed partial class FakeDiscordState
             }
 
             var permissions = WebhookPermissionsUnderLock(_webhooks[webhookId], _channels[message.ChannelId]);
-            var mayMentionEveryone = (permissions & (ulong)Permissions.MentionEveryone) != 0;
-            return ApplyInteractionEditUnderLock(message, input, now ?? ReadClock(), mayMentionEveryone);
+            return ApplyInteractionEditUnderLock(message, input, now ?? ReadClock(), MessageWritePermissions.From(permissions));
         }
     }
 

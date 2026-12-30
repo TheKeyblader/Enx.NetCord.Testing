@@ -1886,10 +1886,11 @@ nonce imposé et la référence. L'ouverture du DM et les autres routes ne sont 
 hypothèses (UR-230) ; opération et tableau : [`state.md`](state.md), « DM refusés par un utilisateur ». `50278` n'est pas
 produit.
 
-`USE_EXTERNAL_EMOJIS` n'est jugé que pour une réaction. **À implémenter (PAR-PERM-06A, 06B)**, amendement 19B de l'ADR
-0019 : sans cette permission, l'emoji d'une autre guilde écrit dans `content` ou un Text Display est réduit à `:nom:`, sans
-erreur, à la création comme à l'édition ; porteur, textes lus et hypothèses HE1 à HE6 : [`state.md`](state.md), « Emojis
-externes dans le texte d'un message ».
+`USE_EXTERNAL_EMOJIS` (amendement 19B de l'ADR 0019) : sans cette permission, l'emoji d'une autre guilde écrit dans
+`content` ou un Text Display est réduit à `:nom:`, sans erreur, à la création comme à l'édition par les routes de salon
+(premier message d'un post de forum compris) et par le jeton d'un webhook entrant. Les écritures d'une interaction gardent
+le texte envoyé (**à implémenter, PAR-PERM-06B**). Porteur, textes lus et hypothèses HE1 à HE6 : [`state.md`](state.md),
+« Emojis externes dans le texte d'un message ». Pour une réaction, c'est un refus (tableau des routes ci-dessus).
 
 ### Overwrites de salon
 

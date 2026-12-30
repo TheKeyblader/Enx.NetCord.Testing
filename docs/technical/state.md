@@ -2262,26 +2262,27 @@ comportement des messages de webhook (UR-187).
 - **Permissions de mention.** Décision : ADR 0019, § 2 ; sources : `message.mdx`, « Allowed Mentions Object », et
   `change-log.mdx`, 2022-06-29 ; hypothèses HM1 à HM4 de [`rest-validation.md`](rest-validation.md). `ApplyMentions`
   reste la seule écriture. Après le tri par `allowed_mentions` (envoyé ou par défaut), un message écrit sans
-  `mayMentionEveryone` n'a ni `mention_everyone`, ni, dans `mention_roles`, un rôle dont `Mentionable` est faux. Rien
-  d'autre ne change : ni le contenu, ni `mentions`, ni le statut de la réponse ; **aucune erreur**.
+  `MentionEveryone` n'a ni `mention_everyone`, ni, dans `mention_roles`, un rôle dont `Mentionable` est faux. Cette
+  permission ne change rien d'autre : ni le contenu, ni `mentions`, ni le statut de la réponse ; **aucune erreur**.
 
-  `mayMentionEveryone` est un paramètre d'`ApplyMentions`, de `RebuildEditedMentions` et
-  d'`ApplyInteractionEditUnderLock`, fourni par l'**opération qui écrit**, jamais déduit de `MessageEntity.Interaction`
-  ni de `MessageEntity.Webhook` : un même message peut être écrit par plusieurs voies. `true` veut dire « porteur
-  exempté ou qui a la permission ».
+  Ce que l'écrivain d'un texte peut y mettre est un `MessageWritePermissions(MentionEveryone, ExternalEmojis)`
+  (`State/MessageValues.cs` ; `All`, ou `From(bits)` d'une valeur de permissions). C'est un paramètre
+  d'`ApplyMentions`, de `RebuildEditedMentions` et d'`ApplyInteractionEditUnderLock`, fourni par l'**opération qui
+  écrit**, jamais déduit de `MessageEntity.Interaction` ni de `MessageEntity.Webhook` : un même message peut être écrit
+  par plusieurs voies. `true` veut dire « porteur exempté ou qui a la permission ».
 
   | Opération qui écrit | Porteur | État |
   | --- | --- | --- |
-  | route de salon : `CreateMessage` (envoi, réponse, forward), `EditMessage`, message d'interaction du bot compris | `MayMentionEveryoneUnderLock(caller, channel)` : le bot, valeur **calculée** du salon (overwrites compris), relue à chaque appel ; `Fixture` et salon privé exemptés | livré (M1-REST-03C) |
+  | route de salon : `CreateMessage` (envoi, réponse, forward), `EditMessage`, message d'interaction du bot compris | `ChannelWritePermissionsUnderLock(caller, channel)` : le bot, valeur **calculée** du salon (overwrites compris), relue à chaque appel ; `Fixture` et salon privé exemptés | livré (M1-REST-03C) |
   | jeton d'un webhook entrant : `ExecuteWebhook`, édition par ce jeton (`EditWebhookMessage`) | l'utilisateur `WebhookEntity.CreatorId` **s'il est un bot** : `WebhookPermissionsUnderLock(webhook, channel)`, valeur **calculée** du salon du message (overwrites et timeout compris, sans permission implicite), relue à chaque appel ; s'il n'est plus membre de la guilde, aucune permission (HM3) ; créateur non bot : exempté | livré (PAR-PERM-02) |
-  | interaction : callback 4, callback 7 (`UpdateSourceMessageUnderLock`, message ordinaire du bot compris), followup, édition par le jeton de l'interaction (`@original` après un callback 6 ou 7 compris) | l'`app_permissions` de l'interaction **qui écrit**, gardée à sa création (HM4), salon privé compris : `MayMentionEveryone(interaction)` | livré (PAR-PERM-04) |
+  | interaction : callback 4, callback 7 (`UpdateSourceMessageUnderLock`, message ordinaire du bot compris), followup, édition par le jeton de l'interaction (`@original` après un callback 6 ou 7 compris) | l'`app_permissions` de l'interaction **qui écrit**, gardée à sa création (HM4), salon privé compris : `InteractionWritePermissions(interaction)` | livré (PAR-PERM-04) |
 
   - **Partage d'`ApplyInteractionEditUnderLock`.** Ses appelants choisissent le porteur, pas elle : l'édition par le
     jeton d'un webhook entrant (`FakeDiscordState.Webhooks.cs`) passe par `WebhookPermissionsUnderLock`, celles de
-    `.Interactions.cs` et de `.InteractionWebhooks.cs` par `MayMentionEveryone`.
+    `.Interactions.cs` et de `.InteractionWebhooks.cs` par `InteractionWritePermissions`.
   - **`app_permissions` gardée.** `InteractionSnapshot.AppPermissions` (`required`, la valeur `App`
     d'`InvocationPermissionsUnderLock` à la création) est la seule copie : `InteractionWire` l'écrit dans le payload,
-    `MayMentionEveryone` la lit telle quelle. Ne pas la recalculer : un invocateur parti ou une installation retirée rendraient
+    `InteractionWritePermissions` la lit telle quelle. Ne pas la recalculer : un invocateur parti ou une installation retirée rendraient
     les bits d'un autre contexte, et Discord juge la réponse sur ce qu'il a envoyé (hypothèse, HM4). Valeur par lieu et
     par clé : [`interactions.md`](interactions.md), « Permissions d'écriture ».
   - **Créateur du webhook.** Les routes ne créent que des webhooks du bot, et le seed n'en crée pas.
@@ -2295,9 +2296,8 @@ comportement des messages de webhook (UR-187).
     bot, l'invocateur pour la seule installation utilisateur, gardé en salon privé) et pour un webhook entrant
     (PAR-PERM-02 : à l'exécution, sur les mêmes permissions que ses mentions ; `change-log.mdx`, 2022-06-29, cite
     `SEND_TTS_MESSAGES` pour « executing a webhook that the bot created » ; une édition ne change pas `tts`).
-    `USE_EXTERNAL_EMOJIS` : M4-REST-05D le juge déjà pour une
-    réaction (« Réactions avec un emoji personnalisé ») ; reste l'emoji d'une autre guilde dans le **contenu** d'un
-    message, dont le fake ne juge pas l'origine : tâche à créer (PAR-PERM-06), limitée à ce cas.
+    `USE_EXTERNAL_EMOJIS` : jugé pour une réaction (« Réactions avec un emoji personnalisé ») et pour l'emoji d'une
+    autre guilde écrit dans le texte d'un message (« Emojis externes dans le texte d'un message »).
 - **Mentions d'une édition** (`RebuildEditedMentions`, même fichier). Une réponse garde à sa
   création `MessageEntity.RepliedAuthorId` (l'auteur du message cité) et `PingsRepliedAuthor` (la création n'avait pas
   d'`allowed_mentions`, ou `replied_user` vrai), tous deux `init` : la cible peut être supprimée ensuite. Les deux
@@ -2911,36 +2911,43 @@ handler lève).
   `_REMOVE`, ce qu'admet `emoji.mdx` (hypothèse, UR-077). `ReactionEmojiCleared` ne le porte pas : son event garde le nom.
 - `ReactionEmoji.TryParse` ne juge que la forme.
 
-### Emojis externes dans le texte d'un message — à implémenter (PAR-PERM-06A, 06B)
+### Emojis externes dans le texte d'un message
 
 Décision : [amendement 19B de l'ADR 0019](../adr/0019-permissions.md#amendement-19b--use_external_emojis-dans-le-texte-dun-message)
-(statut « Proposé »). Rien n'est livré : tout texte est aujourd'hui gardé tel qu'il est envoyé. La règle suit celle des mentions
-(« Permissions de mention », dans « Messages, pins et réactions ») : même porteur, mêmes opérations, aucun refus.
+(statut « Proposé »). La règle suit celle des mentions (« Permissions de mention », dans « Messages, pins et réactions ») :
+même porteur, mêmes opérations, aucun refus. Livré pour les routes de salon, le premier message d'un post de forum et le
+webhook entrant (PAR-PERM-06A) ; les écritures d'une interaction gardent le texte envoyé (**à implémenter, PAR-PERM-06B**,
+ci-dessous).
 
-**Règle** (sous le verrou, `FakeDiscordState.Messages.cs` ; le motif à côté d'`EmojiRules`, en `[GeneratedRegex]`) :
+**Règle** (`ReduceExternalEmojis`, `FakeDiscordState.Messages.cs`, sous le verrou ; motif `EmojiRules.TextPattern()`,
+`[GeneratedRegex]`, `State/Expressions.cs`) :
 
-- Motif : `<`, `a` facultatif, `:`, un nom (jeu de caractères et longueur d'`EmojiRules`), `:`, un ID décimal, `>`. Une
+- Motif : `<`, `a` facultatif, `:`, un nom (2 à 32 lettres ASCII, chiffres ou `_`), `:`, un ID décimal, `>`. Une
   occurrence dont l'ID ne se lit pas en `ulong` ou n'est pas dans `_emojis` reste telle quelle.
 - **Externe** : `EmojiEntity.GuildId` non nul et différent de la guilde du salon ; dans un salon privé (pas de guilde), tout
   emoji de guilde. Un emoji d'application (`ApplicationId`) ne l'est jamais.
 - **Remplacement** : `:nom:`, avec le nom **écrit dans le texte** (pas `EmojiEntity.Name`), pour la forme animée aussi. Tout le
   texte est balayé, blocs de code compris.
 - **Textes** : ceux de `MentionTextsOf`. Message ordinaire : `content`. Message `IS_COMPONENTS_V2` : le `content` de chaque
-  Text Display, à toute profondeur, ce qui demande de réécrire le tableau de composants gardé (une aide de
-  `MessageComponents`, par `Utf8JsonWriter`, sans réflexion). Rien d'autre du message n'est lu.
-- **Où** : à la création, dans `BuildMessageUnderLock`, que `CreateMessage` et `CreatePost` partagent ; la permission s'y lit
-  dans `permissionChannel`, comme `tts` et les mentions (le salon, ou le forum pour le premier message d'un post).
-- **Quand** : avant que l'entité ne garde le texte, donc avant `ApplyMentions` (les deux balisages ne se recouvrent pas). Les
-  bornes de longueur et le contrôle de vide sont jugés sur le texte **envoyé** ; la réduction raccourcit toujours et ne vide
-  jamais. À l'édition, la condition est celle des mentions : le texte n'est rejugé que si l'édition l'envoie (`content`, ou
-  `components` d'un message V2 après elle). Un texte gardé n'est jamais relu quand une permission change.
-- **Paramètre** : la permission est fournie par l'opération qui écrit, comme `mayMentionEveryone` ; un petit type commun aux
-  deux (par exemple `MessageWritePermissions(MentionEveryone, ExternalEmojis)`) évite un second booléen positionnel sur
-  `ApplyMentions`, `RebuildEditedMentions`, `ApplyInteractionEditUnderLock`, `CreateResponseUnderLock` et
-  `UpdateSourceMessageUnderLock`.
-- **Découpage** : 06B dépend de 06A, qui change la signature d'`ApplyInteractionEditUnderLock`, partagée par l'édition d'un
-  webhook entrant et par les interactions. 06A laisse les appelants d'interaction **exemptés** (ils passent « permis ») ; 06B
-  y met le bit d'`app_permissions`.
+  Text Display, à toute profondeur (`MessageComponents.RewriteTextDisplays` rend une copie du tableau de composants,
+  écrite par `Utf8JsonWriter`, ou le tableau reçu si rien ne change). Rien d'autre du message n'est lu.
+- **Point d'entrée** : première étape d'`ApplyMentions`, quand `MessageWritePermissions.ExternalEmojis` est faux, donc
+  avant que les mentions ne soient lues et avant tout fait publié (les deux balisages ne se recouvrent pas). Toute écriture
+  du texte passe par là, directement à la création (`BuildMessageUnderLock`, que `CreateMessage` et `CreatePost` partagent,
+  la permission lue dans `permissionChannel` : le salon, ou le forum pour le premier message d'un post ;
+  `BuildWebhookMessageUnderLock` ; les messages d'interaction) ou par `RebuildEditedMentions` à l'édition. Les bornes de
+  longueur et le contrôle de vide sont jugés sur le texte **envoyé** ; la réduction raccourcit toujours et ne vide jamais.
+- **Édition** : la condition est celle des mentions, avec une différence : le texte n'est rejugé que si l'édition l'envoie
+  (`content`, ou `components` d'un message V2 après elle). Le `content` vide envoyé seul à un message V2 relit les mentions
+  des composants gardés sans les réduire (`RebuildEditedMentions` passe alors `ExternalEmojis: true`). Un texte gardé n'est
+  jamais relu quand une permission change.
+- **Seed** : `Fixture` est exempté par les routes de salon. `EditMessageContent` (tests de l'état seulement) ne passe pas
+  par `ApplyMentions` et ne réduit rien.
+
+**À implémenter (PAR-PERM-06B).** `InteractionWritePermissions(interaction)` (`FakeDiscordState.Interactions.cs`) rend
+aujourd'hui `ExternalEmojis: true` quelle que soit `app_permissions` ; il suffit d'y retirer le
+`with { ExternalEmojis = true }` pour que le callback 4, le callback 7, les followups et les éditions par jeton, qui
+l'appellent tous, lisent le bit `USE_EXTERNAL_EMOJIS`. Rien d'autre à changer dans l'écriture.
 
 | Opération qui écrit | Porteur | Tâche |
 | --- | --- | --- |
@@ -2958,14 +2965,11 @@ Décision : [amendement 19B de l'ADR 0019](../adr/0019-permissions.md#amendement
   (guilde sans lui, `Available` faux, `RoleIds`), au contraire d'une réaction ; embeds ; `emoji` d'un bouton, d'une option de
   menu, d'un sondage. Écarts connus, à noter dans les lignes de parité.
 
-**Tests attendus.** 06A, `Rest/Messages/ExternalEmojiPermissionTests` : envoi et édition par un vrai `RestClient`, permission
-retirée par `botPermissions` et par un overwrite ; forme animée ; emoji de la guilde du salon, d'application, ID inconnu gardés ;
-Text Display d'un message V2 ; salon privé exempté ; permission rendue ensuite, texte toujours réduit ; édition sans `content`,
-texte intact ; `MESSAGE_CREATE` reçu réduit par un vrai `GatewayClient` ; webhook créé par le bot et webhook `Fixture` ; seed
-exempté ; premier message d'un post de forum, permission retirée par un overwrite du forum ; réponse d'interaction encore
-intacte après 06A. 06B, `Interactions/ExternalEmojiWriteTests` : callback 4, callback 7, followup, édition d'`@original` ; DM du bot,
-group DM ; application sans utilisateur bot (`@everyone`). À reprendre : la fin de « Autres bits du même porteur »
-(« Permissions de mention ») et la phrase de [`rest-validation.md`](rest-validation.md), « Permissions des messages ».
+**Tests.** `Rest/Messages/ExternalEmojiPermissionTests` couvre les routes, le post de forum, le webhook entrant, le seed
+et le DM ; son test `InteractionResponse_WithoutThePermission_IsNotJudgedYet` fige l'état d'avant 06B, qui le remplace.
+**Attendus de 06B**, `Interactions/ExternalEmojiWriteTests` : callback 4, callback 7, followup, édition d'`@original` ; DM
+du bot, group DM ; application sans utilisateur bot (`@everyone`). 06B reprend aussi la phrase de
+[`rest-validation.md`](rest-validation.md), « Permissions des messages ».
 
 | | Règle retenue | Statut |
 | --- | --- | --- |
@@ -4162,8 +4166,9 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
   laisse listé.
 - **Lectures sans refus** : sans `READ_MESSAGE_HISTORY`, la liste des pins rend une page vide (`message.mdx`) ; c'est
   une règle de l'opération, pas une permission de route. `ListMessages` rend de même une liste vide.
-- **Mentions** : `MayMentionEveryoneUnderLock(caller, channel)` (`FakeDiscordState.Permissions.cs`) dit si ce que
-  l'appelant écrit garde `@everyone`, `@here` et les rôles non `mentionable` ; un filtre, jamais un refus.
+- **Texte d'un message** : `ChannelWritePermissionsUnderLock(caller, channel)` (`FakeDiscordState.Permissions.cs`) dit
+  si ce que l'appelant écrit garde `@everyone`, `@here`, les rôles non `mentionable` et les emojis d'une autre guilde ;
+  un filtre, jamais un refus.
 - **Règles de tout appelant**, en `MissingPermissions`, à côté de la hiérarchie : le propriétaire ne sort pas (kick,
   ban), le bot n'est pas banni (`CannotBeBanned` : le ban laisserait derrière lui son rôle géré et l'installation), ni le
   propriétaire ni un administrateur ne sont mis en timeout. `SeedGuard` traduit les refus du propriétaire ; l'appelant
