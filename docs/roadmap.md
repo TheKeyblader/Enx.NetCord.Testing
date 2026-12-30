@@ -53,7 +53,6 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [~] (architect) DOC-ARCH-05 — `architecture.md` : lots 07C, 07D, 07E, 08A livrés ; `interactions.md` (« `stage_instances`… vides ») — architect — M4-REST-07E, M4-REST-08A
 - [ ] PAR-ERR-EVENT — `errors.md` : `10067`, `10070`, `30038`, `150006`, `180000`, `180002` ; justification de `10071`, `20031`, `200000`, `200001`, `240000` — parity-auditor — M4-REST-07C
 - [ ] M4-T-07 — Conformité des événements planifiés, scènes et règles d'auto-modération — test-engineer — M4-REST-07E
-- [~] (docs-writer, test-engineer ; APPROVE, corrections en cours) DOC-EVENT-01 — Recettes : événements planifiés, scènes, auto-modération — docs-writer, test-engineer — M4-REST-07E
 - [ ] MP-EVENT-01 — Sonde des hypothèses SE, SI et AM jouables par le bot (UR-239 à UR-241) — discord-prober — M4-REST-07C
 - [~] (rest-implementer) M4-REST-08B — ADR 0023 : membres, messages, fusion des entrées ; `SetMember*`, `DeleteMessage`, `Pin` — rest-implementer — M4-REST-08A
 - [~] (gateway-implementer) M4-REST-08C — ADR 0023 : `GUILD_AUDIT_LOG_ENTRY_CREATE` — gateway-implementer — M4-REST-08A, M4-REST-07E
