@@ -332,6 +332,7 @@ Implémentation :
 - [x] DOC-POLL-01 — Fait (merge M5-ERGO-01D, commits `087b9e07`, `3915c7eb`, `292e098e`, `4620ea59` ; APPROVE, MINOR traités) — Recette « sondages » des guides ; retirer les votes des events non envoyés (`03-gateway.md`, `01-getting-started.md`, « Limites ») — docs-writer — M4-REST-06B
 - [x] M4-T-06 — Fait (merge M4-T-06, commits `12e93034`, `8edaf54c`, `711503c9` ; APPROVE ; UR-233, suite en PAR-POLL-01) — Conformité de l'objet sondage et du message de type 46 — test-engineer — M4-REST-06A
 - [x] PAR-ERR-POLL — Fait (merge M4-T-06, commits `8e6f4bdf`, `4839f552`, `5c764aee` ; CHANGES_REQUESTED, un MAJOR, puis APPROVE ; `520002` et `520004` restent ⬜) — `errors.md` : `520001`, `520003`, `520006` ; ➖ justifiés de `520000`, `520002`, `520004` — parity-auditor — M4-ADR-21
+- [x] M4-REST-03D — Fait (merge M4-REST-03D, commits `ffca9be1`, `2e507e6d`, `4709fb1e`, `be09f5a7` ; APPROVE, MINOR traité ; UR-229, UR-230 ; suites en M4-REST-03E et 03F) — Amendement 04H : `channel.Invite`, `InviteCode`, épuisement, `DeleteInvite` — rest-implementer — M4-ADR-04H
 
 ## M5 — Hosting
 
