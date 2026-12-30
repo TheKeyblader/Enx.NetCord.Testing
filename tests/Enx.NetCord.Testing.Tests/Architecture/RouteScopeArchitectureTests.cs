@@ -153,6 +153,14 @@ public sealed class RouteScopeArchitectureTests
         ["GET /channels/{channel_id}/threads/archived/private"] = RequiredPermissions.All(
             global::NetCord.Permissions.ReadMessageHistory | global::NetCord.Permissions.ManageThreads
         ),
+        // What a scheduled event takes depends on its type, its channel and its creator, and is judged after the event is found and seen: by
+        // the operation (guild-scheduled-event.mdx, "Permissions Requirements").
+        ["GET /guilds/{guild_id}/scheduled-events"] = RoutePermissions.None,
+        ["POST /guilds/{guild_id}/scheduled-events"] = RoutePermissions.None,
+        ["GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}"] = RoutePermissions.None,
+        ["PATCH /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}"] = RoutePermissions.None,
+        ["DELETE /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}"] = RoutePermissions.None,
+        ["GET /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/users"] = RoutePermissions.None,
         // MANAGE_ROLES and the hierarchy for `role_ids` are judged by the operation (channel.mdx).
         ["GET /channels/{channel_id}/invites"] = RequiredPermissions.All(global::NetCord.Permissions.ManageChannels),
         ["POST /channels/{channel_id}/invites"] = RequiredPermissions.All(global::NetCord.Permissions.CreateInstantInvite),

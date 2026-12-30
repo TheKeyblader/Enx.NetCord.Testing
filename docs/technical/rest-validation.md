@@ -1773,12 +1773,13 @@ Toutes sont à confirmer (UR-233). « tiers » : comportement rapporté par des 
 
 Déjà suivies ailleurs : les bornes du `poll` (UR-104), le 403 `50013` de `SEND_POLLS` (HM5, UR-213).
 
-## Événements planifiés, stages et auto-modération — à implémenter (M4-REST-07A à 07C)
+## Événements planifiés, stages et auto-modération
 
-Décision : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md) (proposée). Rien n'est livré. Modèle,
-opérations, passe des échéances et seed : [`state.md`](state.md), section de même nom. Code attendu :
-`Rest/Routes/ScheduledEvents/` (07A), `Rest/Routes/StageInstances/` (07B), `Rest/Routes/AutoModeration/` (07C), chacun
-avec ses routes, ses validateurs et son rendu, sur le modèle de `Rest/Routes/Polls/`.
+Décision : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md) (proposée). Modèle, opérations, passe des
+échéances et seed : [`state.md`](state.md), section de même nom. Les **six routes d'événements** sont livrées
+(M4-REST-07A) : `Rest/Routes/ScheduledEvents/` (`ScheduledEventRoutes`, `ScheduledEventValidators`,
+`ScheduledEventWire`) et `Serialization/ScheduledEventResponses.cs`. Code attendu : `Rest/Routes/StageInstances/` (07B),
+`Rest/Routes/AutoModeration/` (07C), chacun avec ses routes, ses validateurs et son rendu.
 
 ### Portée et ordre
 
@@ -1788,6 +1789,10 @@ avec ses routes, ses validateurs et son rendu, sur le modèle de `Rest/Routes/Po
   `state.md`).
 - **Stage** : aucune portée, les routes ne sont ni sous `/channels` ni sous `/guilds`. `channel_id` du chemin est lu
   par le validateur (`NUMBER_TYPE_COERCE`), l'accès au salon par l'opération (rang 7).
+- Les routes d'événements ne déclarent **aucune permission** (`RoutePermissions.None`) : ce qu'elles demandent dépend
+  du type, du salon et du créateur, et l'opération le juge. La query suit la règle commune : une erreur de conversion
+  (`before`, `after`, `with_member`, `with_user_count`) écarte les bornes de `limit` du même `50035` (UR-074), comme
+  dans un corps.
 - **Rang 7**, pour les événements et les règles : accès à la guilde ; existence de la cible (`10070`, règle inconnue) ;
   événement non vu (`50001`) ; permissions (`50013`) ; règles métier (SE3). Pour un événement, le salon d'arrivée est
   résolu avant les permissions qui s'y lisent (ci-dessous). **Les stages ont leur ordre** (SI3) : accès au salon,
@@ -1828,9 +1833,9 @@ sur les routes d'écriture, rien n'est stocké.
 | `description` | chaîne, nullable | 1 à 1000 ; `null` l'efface |
 | `image` | `GuildValidators.ReadImage` | data URI ; seul le hash est gardé |
 | `scheduled_start_time`, `scheduled_end_time` | lecteur ISO 8601 de `FormValidation` (`DATE_TIME_TYPE_PARSE`) | `scheduled_end_time` nullable |
-| `privacy_level` | `ReadEnumeration` (2) | hors énumération ⇒ `BASE_TYPE_CHOICES` |
+| `privacy_level` | `ReadEnumeration` (2) | hors énumération ⇒ `ENUM_TYPE_COERCE`, comme toute énumération (UR-004) ; rien n'est stocké |
 | `entity_type` | `ReadEnumeration` (1, 2, 3) | — |
-| `status` (`PATCH`) | `ReadEnumeration` (1 à 4), nullable | la transition est jugée par l'état |
+| `status` (`PATCH`) | `ReadEnumeration` (1 à 4), `null` ignoré | la transition est jugée par l'état |
 | `channel_id` | Snowflake, nullable ; **trois états** au `PATCH` (absent, `null`, valeur), que le validateur garde distincts | — |
 | `entity_metadata` | objet, nullable | `location` : chaîne de 1 à 100 |
 | `recurrence_rule` | **non lu** | ignoré, même mal formé (ADR 0022, § 1) |
@@ -1850,15 +1855,16 @@ les autres cas les suivent :
 | `ScheduledEventFieldFrozen` | `entity_type`, `channel_id` ou `scheduled_start_time` changé sur un événement `ACTIVE` | le champ | inventé (SE9) |
 | `InvalidStageScheduledEvent` | `guild_scheduled_event_id` d'une scène qui ne nomme pas l'événement de stage `SCHEDULED` du salon | `guild_scheduled_event_id` | inventé (SI4) |
 
-Un code « inventé » est à écrire `GUILD_SCHEDULED_EVENT_INVALID` (ou `AUTO_MODERATION_INVALID` pour les règles), avec
-un message qui dit le cas : la sonde donnera le vrai.
+Un code « inventé » s'écrit `GUILD_SCHEDULED_EVENT_INVALID` (ou `AUTO_MODERATION_INVALID` pour les règles, 07C), avec
+un message qui dit le cas : la sonde donnera le vrai. L'état ne rend qu'**un** refus à la fois, dans l'ordre du rang 6
+de `state.md` : un seul champ figure donc dans ces `50035`.
 
 **Passage à l'externe** (docs, « Modify Guild Scheduled Event » : « `channel_id` is required and must be set to
 null », « `entity_metadata` with a `location` field must be provided », « `scheduled_end_time` must be provided »). Un
 `PATCH` dont `entity_type` devient 3 doit donc porter `"channel_id": null` : sans la clé, `BASE_TYPE_REQUIRED` sur
 `channel_id` ; avec un ID, `ScheduledEventChannelNotAllowed`. Le fake ne remet **pas** le salon à `null` de lui-même
 (SE17). Le lieu et la fin sont exigés du corps ou, à défaut, de l'événement, qui n'en a pas tant qu'il n'est pas
-externe. `entity_metadata` est ignoré tant que le type d'arrivée n'est pas externe (documenté).
+externe. `entity_metadata` est ignoré tant que le type d'arrivée n'est pas externe (documenté) ; sa forme reste jugée.
 
 **NetCord ne sait pas faire cette conversion** : `GuildScheduledEventOptions.ChannelId` est écrit en
 `WhenWritingNull`, donc jamais `null`. `ModifyGuildScheduledEventAsync` vers `External` échoue contre le fake comme,
@@ -1912,23 +1918,23 @@ les docs sur ces deux points.
 | `TooManyScheduledEvents` | `MaximumGuildScheduledEvents()` | 400 `30038` « Maximum number of uncompleted guild scheduled events reached (100) » |
 | `StageAlreadyOpen` | `StageAlreadyOpen()` | 400 `150006` « The Stage is already open » |
 | `ScheduledEventFinished` | `CannotUpdateFinishedEvent()` | 400 `180000` « Cannot update a finished event » |
-| `StageCreationFailed` | `FailedToCreateStageForEvent()` | 400 `180002` « Failed to create stage needed for stage event » |
+| `StageCreationFailed` (07B) | `FailedToCreateStageForEvent()` | 400 `180002` « Failed to create stage needed for stage event » |
 | `UnknownAutoModerationRule` | `UnknownAutoModerationRule()` | 404, code `0`, « 404: Not Found » (AM1 : aucun code documenté) |
 
-Textes : table de `opcodes-and-status-codes.mdx` ; statuts : hypothèses (SE1, SI1). **Non produits**, à noter ➖ dans
-`errors.md` avec cette raison : `10071` (aucune route n'adresse un inscrit), `20031`, `200000`, `200001`, `240000` (le
-fake ne juge aucun contenu ; un test injecte `200000` par `discord.Rest.Intercept`).
+Textes : table de `opcodes-and-status-codes.mdx` ; statuts : hypothèses (SE1, SI1). **Non produits**, notés ➖ dans
+`errors.md` : `10071` (aucune route n'adresse un inscrit), `20031` et `240000` (le fake ne juge aucun contenu).
+
+**Injectables seulement** : `200000` (`MessageBlockedByAutoModeration()`) et `200001`
+(`TitleBlockedByAutoModeration()`), 400 (statut supposé). Le fake ne juge aucun contenu : un test obtient ces refus par
+`discord.Rest.Intercept` (ADR 0022, § 6).
 
 ### Permissions
 
-Lignes à verser dans « Permission par route » par le lot qui les livre. Appelant `Bot` ; tout refus est un 403 `50013`.
+Les lignes des événements (07A) sont dans « Permission par route ». Celles-ci y seront versées par le lot qui les
+livre. Appelant `Bot` ; tout refus est un 403 `50013`.
 
 | Lot | Route | Déclarée | Dans l'opération |
 | --- | --- | --- | --- |
-| 07A | `GET …/scheduled-events` | — | événements non vus omis |
-| 07A | `GET …/scheduled-events/{id}`, `…/users` | — | événement non vu ⇒ 403 `50001` |
-| 07A | `POST …/scheduled-events` | — | `CREATE_EVENTS`, plus les permissions du type |
-| 07A | `PATCH`, `DELETE …/scheduled-events/{id}` | — | `MANAGE_EVENTS`, ou `CREATE_EVENTS` si le bot est le créateur ; plus les permissions du type, d'avant et d'après quand le type ou le salon change |
 | 07B | `GET /stage-instances/{channel_id}` | sans portée | salon accessible ⇒ sinon 403 `50001` |
 | 07B | `POST`, `PATCH`, `DELETE /stage-instances…` | sans portée | salon accessible, puis `MANAGE_CHANNELS`, `MUTE_MEMBERS` et `MOVE_MEMBERS` dans le salon |
 | 07C | les cinq routes de règles | `MANAGE_GUILD` | action `TIMEOUT` envoyée : `MODERATE_MEMBERS` dans la guilde |
@@ -2069,6 +2075,10 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | 05D | `GET …/reactions/{emoji_name}` | `RoutePermissions.None` | — |
 | 05D | `GET`, `POST /channels/{channel_id}/webhooks` ; `GET /guilds/{guild_id}/webhooks` | `MANAGE_WEBHOOKS` (dans le salon ; dans la guilde pour la liste de guilde) | — |
 | 05D | `PATCH`, `DELETE /webhooks/{webhook_id}` | sans portée | après `10015` et l'accès à la guilde du webhook : `MANAGE_WEBHOOKS` dans son salon ⇒ 403 `50013` (H20) ; `PATCH` avec `channel_id` : aussi dans le salon d'arrivée, après ses refus d'accès (H20) |
+| M4-REST-07A | `GET /guilds/{guild_id}/scheduled-events` | — | événements non vus omis ; un externe est vu de tous |
+| M4-REST-07A | `GET …/scheduled-events/{guild_scheduled_event_id}`, `…/users` | — | événement non vu ⇒ 403 `50001` |
+| M4-REST-07A | `POST …/scheduled-events` | — | `CREATE_EVENTS`, plus les permissions du type, lues dans le salon (dans la guilde pour un externe), après la résolution du salon |
+| M4-REST-07A | `PATCH`, `DELETE …/scheduled-events/{guild_scheduled_event_id}` | — | événement non vu ⇒ 403 `50001`, puis `MANAGE_EVENTS`, ou `CREATE_EVENTS` si le bot est le créateur, plus les permissions du type ; avant et après quand le type ou le salon change |
 | 05D | `GET /webhooks/{webhook_id}` | sans portée | rien : dispensé quand l'application possède le webhook (`webhook.mdx`, « Get Webhook »), ce qui est toujours le cas dans le fake. `change-log.mdx` (2022-07-13) exige `VIEW_CHANNEL` sur `GET`, `PATCH`, `DELETE /webhooks/{webhook_id}`, au titre des routes « qui exigent `MANAGE_WEBHOOKS` » : le 200 du propriétaire dans un salon qu'il ne voit pas est une hypothèse (UR-200) |
 | — | `/webhooks/{webhook_id}/{webhook_token}…` | sans portée | rien : le jeton fait foi |
 
@@ -2298,6 +2308,6 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
-| M4-REST-07A, 07B, 07C | ADR 0022 : quinze routes, leurs corps, sept erreurs et les lignes de « Permission par route » (« Événements planifiés, stages et auto-modération ») |
-| M4-REST-03B | `guild_scheduled_event` de `GET /invites/{code}` : rendu quand `guild_scheduled_event_id` nomme un événement `SCHEDULED` ou `ACTIVE` de la guilde de l'invitation, omis sans erreur sinon (ADR 0022, § 7) ; après 07A |
+| M4-REST-07B, 07C | ADR 0022 : neuf routes, leurs corps, quatre erreurs et les lignes de « Permission par route » (« Événements planifiés, stages et auto-modération ») |
+| M4-REST-03B | `guild_scheduled_event` de `GET /invites/{code}` : rendu quand `guild_scheduled_event_id` nomme un événement `SCHEDULED` ou `ACTIVE` de la guilde de l'invitation, omis sans erreur sinon (ADR 0022, § 7) |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |

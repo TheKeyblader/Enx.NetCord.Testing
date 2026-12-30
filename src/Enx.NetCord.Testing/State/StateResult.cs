@@ -377,6 +377,47 @@ internal enum StateFailureKind
     /// The user already voted for another answer of a single-choice poll, the one in <see cref="StateFailure.Index"/>. Only the seed votes.
     /// </summary>
     PollSingleAnswer,
+
+    /// <summary>The guild has no scheduled event with this ID (ADR 0022): 404 <c>10070</c> (the status is a hypothesis).</summary>
+    UnknownScheduledEvent,
+
+    /// <summary>The guild already has 100 scheduled or active events: 400 <c>30038</c> (the status is a hypothesis).</summary>
+    TooManyScheduledEvents,
+
+    /// <summary>
+    /// The scheduled event is completed or canceled: 400 <c>180000</c> (the status is a hypothesis). <see cref="StateFailure.Index"/> is
+    /// its status.
+    /// </summary>
+    ScheduledEventFinished,
+
+    /// <summary>
+    /// A scheduled event lacks what its type requires, the field in <see cref="StateFailure.Field"/>: 400 <c>50035</c>
+    /// <c>BASE_TYPE_REQUIRED</c>.
+    /// </summary>
+    ScheduledEventFieldRequired,
+
+    /// <summary>An external scheduled event has a channel: 400 <c>50035</c> on <c>channel_id</c> (code and message are hypotheses).</summary>
+    ScheduledEventChannelNotAllowed,
+
+    /// <summary>The bot schedules an event in the past: 400 <c>50035</c> on <c>scheduled_start_time</c>.</summary>
+    ScheduledEventStartInPast,
+
+    /// <summary>A scheduled event ends before it starts: 400 <c>50035</c> on <c>scheduled_end_time</c>.</summary>
+    ScheduledEventEndBeforeStart,
+
+    /// <summary>
+    /// A status change that is none of the three allowed ones: 400 <c>50035</c> on <c>status</c> (code and message are hypotheses).
+    /// <see cref="StateFailure.Index"/> is the status of the event.
+    /// </summary>
+    InvalidScheduledEventTransition,
+
+    /// <summary>
+    /// An active scheduled event no longer changes the field in <see cref="StateFailure.Field"/>: 400 <c>50035</c> (hypothesis).
+    /// </summary>
+    ScheduledEventFieldFrozen,
+
+    /// <summary>A bot subscribes to a scheduled event. Only the seed subscribes users.</summary>
+    ScheduledEventSubscriberIsBot,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>
@@ -386,7 +427,9 @@ internal enum StateFailureKind
 /// <param name="Field">The wire field the refusal concerns when the kind covers several (a guild setting that names a channel), otherwise <see langword="null"/>.</param>
 /// <param name="Index">
 /// The index of the entry of an array of the body the refusal concerns (<c>PATCH /guilds/{guild_id}/channels</c>, the <c>attachments</c> of an
-/// edit), or the answer ID of <see cref="StateFailureKind.PollSingleAnswer"/>, otherwise <see langword="null"/>.
+/// edit), or the answer ID of <see cref="StateFailureKind.PollSingleAnswer"/>, or the status of the event of
+/// <see cref="StateFailureKind.ScheduledEventFinished"/> and <see cref="StateFailureKind.InvalidScheduledEventTransition"/>, otherwise
+/// <see langword="null"/>.
 /// </param>
 /// <param name="Choices">
 /// The values the field may take, ascending, when the message lists them (ADR 0005, amendment 05C, § 5: <c>BASE_TYPE_CHOICES</c> of a channel

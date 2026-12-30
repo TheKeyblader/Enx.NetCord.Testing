@@ -77,6 +77,12 @@ internal sealed partial class FakeDiscordState
         || IsUnseenThreadFactUnderLock(change)
         || change switch
         {
+            // A scheduled event of a channel the bot does not see is not told, nor its subscriptions (SE4, SE15).
+            ScheduledEventCreated created => IsUnseenChannelUnderLock(created.Event.ChannelId),
+            ScheduledEventUpdated updated => IsUnseenChannelUnderLock(updated.Event.ChannelId),
+            ScheduledEventDeleted deleted => IsUnseenChannelUnderLock(deleted.Event.ChannelId),
+            ScheduledEventUserAdded added => IsUnseenChannelUnderLock(added.ChannelId),
+            ScheduledEventUserRemoved removed => IsUnseenChannelUnderLock(removed.ChannelId),
             BanAdded added => LacksEventPermissionUnderLock(added.Ban.GuildId, channelId: null, BanEventPermissions),
             BanRemoved removed => LacksEventPermissionUnderLock(removed.Ban.GuildId, channelId: null, BanEventPermissions),
             InviteCreated created => LacksEventPermissionUnderLock(
@@ -107,6 +113,9 @@ internal sealed partial class FakeDiscordState
                 && IsUnseenByBotUnderLock(_channels[updated.Thread.Id]),
             _ => false,
         };
+
+    private bool IsUnseenChannelUnderLock(ulong? channelId) =>
+        channelId is { } id && _channels.TryGetValue(id, out var channel) && IsUnseenByBotUnderLock(channel);
 
     // Not judged without a membership of the bot, for the reason of IsUnseenByBotUnderLock.
     private bool LacksEventPermissionUnderLock(ulong guildId, ulong? channelId, RequiredPermissions required) =>
