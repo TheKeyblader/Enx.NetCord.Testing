@@ -101,9 +101,8 @@ Trois transitions (docs) : `SCHEDULED` → `ACTIVE`, `ACTIVE` → `COMPLETED`, `
   début déjà passé : la première opération qui suit le démarre, et `StartScheduledEvent` lève ensuite.
 - **Démarrer un événement de stage ouvre la scène** (§ 4). Un événement vocal ne crée rien.
 - *Rejetés* : démarrer à l'heure un événement de stage ou vocal (déduction : les docs ne l'annoncent que pour
-  l'externe) ; des durées inventées
-  pour l'annulation et la fin automatiques ; finir l'événement dès que le salon se vide (Discord attend, et un bot qui
-  sort et revient perdrait son événement) ; un minuteur (ADR 0020, § 5).
+  l'externe) ; des durées inventées pour l'annulation et la fin automatiques ; finir l'événement dès que le salon se
+  vide (Discord attend, et un bot qui sort et revient perdrait son événement) ; un minuteur (ADR 0020, § 5).
 
 ### 3. Inscrits
 
@@ -242,7 +241,7 @@ public void SubscribeToScheduledEvent(ulong eventId, ulong userId);
 /// <summary>Removes the interest of a member: the counterpart of <c>SubscribeToScheduledEvent</c>.</summary>
 public void UnsubscribeFromScheduledEvent(ulong eventId, ulong userId);
 /// <summary>Starts a scheduled event now, as its host would. Starting a stage event opens the stage of its channel.</summary>
-/// <remarks>Discord never starts a stage or voice event by itself; an external event also starts when the clock passes its start.</remarks>
+/// <remarks>The fake never starts a stage or voice event by itself; an external event also starts when the clock passes its start.</remarks>
 public void StartScheduledEvent(ulong eventId);
 /// <summary>Completes an active scheduled event, as its host would or as Discord does once its channel has emptied.</summary>
 public void EndScheduledEvent(ulong eventId);
@@ -269,7 +268,7 @@ public void CloseStage();
 /// <summary>Makes a member write a message that triggers an auto moderation rule of the guild, and runs the actions of the rule.</summary>
 /// <param name="matchedKeyword">The word or phrase of the rule that matched, reported as it is; never checked against the rule.</param>
 /// <returns>The ID of the message, or <see langword="null"/> when the rule blocks it: a blocked message does not exist.</returns>
-/// <remarks>The fake matches nothing by itself: this gesture is the only way a rule triggers. One AUTO_MODERATION_ACTION_EXECUTION per action.</remarks>
+/// <remarks>The fake matches nothing by itself: this gesture is the only way a rule triggers. One AUTO_MODERATION_ACTION_EXECUTION per action that runs.</remarks>
 public ulong? TriggerAutoModeration(
     ulong ruleId, string content, ulong authorId, string? matchedKeyword = null, string? matchedContent = null);
 ```

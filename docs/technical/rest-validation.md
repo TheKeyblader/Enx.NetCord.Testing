@@ -1824,7 +1824,7 @@ les autres cas les suivent :
 
 | `StateFailureKind` | Cas | Champ | Code, message |
 | --- | --- | --- | --- |
-| `ScheduledEventFieldRequired` | stage ou vocal sans `channel_id` (rang 4) ; externe sans `entity_metadata.location` ou sans `scheduled_end_time` ; `PATCH` qui passe à l'externe **sans la clé** `channel_id` (SE17) | le champ absent | `BASE_TYPE_REQUIRED`, « This field is required » |
+| `ScheduledEventFieldRequired` | stage ou vocal sans `channel_id`, `"channel_id": null` explicite compris (rang 4) ; externe sans `entity_metadata.location` ou sans `scheduled_end_time` ; `PATCH` qui passe à l'externe **sans la clé** `channel_id` (SE17) | le champ absent | `BASE_TYPE_REQUIRED`, « This field is required » |
 | `ScheduledEventChannelNotAllowed` | externe avec un `channel_id` non nul, à la création comme au `PATCH` | `channel_id` | inventé (SE8) |
 | `ScheduledEventStartInPast` | début dans le passé (`Bot`, création, ou `PATCH` qui change le début) | `scheduled_start_time` | `GUILD_SCHEDULED_EVENT_SCHEDULE_PAST`, « Cannot schedule event in the past. » (SE6) |
 | `ScheduledEventEndBeforeStart` | fin qui ne suit pas le début | `scheduled_end_time` | `GUILD_SCHEDULED_EVENT_SCHEDULE_INVALID`, « Cannot schedule event to end before it starts. » (SE6) |
@@ -1928,7 +1928,7 @@ dépôt. Les lignes de parité restent 🟡 « à confirmer » tant que le point
 | --- | --- | --- |
 | SE1 | statuts : 404 `10070` (événement inconnu ou d'une autre guilde), 400 `30038`, 400 `180000` | codes documentés ; statuts : hypothèse |
 | SE2 | un événement `COMPLETED` ou `CANCELED` est gardé : lisible par son ID avec ses inscrits, absent de la liste et de `GUILD_CREATE`, supprimable (204) ; tout `PATCH`, même vide, répond `180000` | docs : « Once status is set to COMPLETED or CANCELED, the status can no longer be updated » ; le reste : hypothèse |
-| SE3 | ordre : `10070`, `50001` (non vu), `50013` (événement tel qu'il est), `180000`, salon d'arrivée (`50035` s'il manque, `10003`, `50024`), `50013` (à l'arrivée), `50035` de l'état, `30038`, `180002` ; à la création, le salon précède donc toute permission | hypothèse |
+| SE3 | ordre : `10070`, `50001` (non vu), `50013` (événement tel qu'il est), `180000`, salon d'arrivée (`50035` s'il manque, `10003`, `50024`), `50013` (à l'arrivée), `50035` de l'état, `30038`, `180002` ; à la création, le salon précède donc toute permission. Un salon d'arrivée que le bot ne voit pas, ou vocal sans `CONNECT`, ne répond pas `50001` : il est résolu, puis refusé en `50013` | hypothèse |
 | SE4 | un événement dont le bot ne voit pas le salon : omis de la liste, 403 `50001` par son ID (non `10070`), aucun event | docs : lire demande `VIEW_CHANNEL` ; code et silence : hypothèse |
 | SE5 | permissions : une seule manquante ⇒ 403 `50013`, `VIEW_CHANNEL` et `CONNECT` d'un événement vocal compris ; `CREATE_EVENTS` et `MANAGE_EVENTS` lues dans le salon ; type ou salon changé : jugées avant et après | permissions et lieu du calcul documentés (« The computed permissions for the user in the `channel_id` associated with the event ») ; statut et double jugement : hypothèse |
 | SE6 | début dans le passé et fin avant le début ⇒ 400 `50035`, codes de champ `GUILD_SCHEDULED_EVENT_SCHEDULE_PAST` et `GUILD_SCHEDULED_EVENT_SCHEDULE_INVALID` | tiers |

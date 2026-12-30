@@ -2853,8 +2853,8 @@ Toutes commencent par `ResolveOperationGuildUnderLock` (donc la passe), puis che
 | 1 | Bot : événement non vu ⇒ `MissingAccess` | lire, modifier, supprimer, inscrits |
 | 2 | Bot : permissions sur l'événement **tel qu'il est** ⇒ `MissingPermissions` (table de `rest-validation.md`) ; son salon existe toujours, un salon supprimé emportant ses événements | modifier, supprimer |
 | 3 | `Status` 3 ou 4 ⇒ `ScheduledEventFinished` | modifier, inscrire, désinscrire |
-| 4 | **salon d'arrivée**, quand le type d'arrivée est stage ou vocal : absent ⇒ `ScheduledEventFieldRequired` (`channel_id`) ; inconnu ou d'une autre guilde ⇒ `UnknownChannel` ; d'un type qui n'est pas celui de l'événement ⇒ `CannotExecuteOnChannelType` | créer ; modifier quand le type ou le salon change |
-| 5 | Bot : permissions **à l'arrivée** ⇒ `MissingPermissions` : dans le salon résolu au rang 4, dans la guilde pour un externe | créer ; modifier quand le type ou le salon change |
+| 4 | **salon d'arrivée**, quand le type d'arrivée est stage ou vocal : absent, ou `"channel_id": null` explicite ⇒ `ScheduledEventFieldRequired` (`channel_id`) ; inconnu ou d'une autre guilde ⇒ `UnknownChannel` ; d'un type qui n'est pas celui de l'événement ⇒ `CannotExecuteOnChannelType`. **Aucun `MissingAccess` ici** : un salon que le bot ne voit pas, ou vocal sans `CONNECT`, est résolu comme un autre | créer ; modifier quand le type ou le salon change |
+| 5 | Bot : permissions **à l'arrivée** ⇒ `MissingPermissions` : dans le salon résolu au rang 4, dans la guilde pour un externe. C'est ici que répond un salon d'arrivée non vu ou sans `CONNECT` : `VIEW_CHANNEL` et `CONNECT` y manquent, donc `50013` et non `50001` | créer ; modifier quand le type ou le salon change |
 | 6 | forme : autres invariants par type, dates, transition de statut, champ figé d'un événement `ACTIVE` ⇒ un `StateFailureKind` par cas, rendu en `50035` (noms, chemins et codes dans `rest-validation.md`, « Corps ») | créer, modifier |
 | 7 | 100 événements `SCHEDULED` ou `ACTIVE` dans la guilde ⇒ `TooManyScheduledEvents` | créer |
 | 8 | début d'un événement de stage dont le salon a déjà une scène ⇒ `StageCreationFailed` | modifier (`status` 2) |
@@ -2991,10 +2991,12 @@ internal StateResult<ulong?> TriggerAutoModerationRule(StateCaller caller, ulong
 3. Auteur : `UnknownUser`, `UnknownMember`, bot ⇒ refus propre. Exemptions de la règle : un rôle de l'auteur dans
    `ExemptRoles`, ou le salon (le parent, pour un fil) dans `ExemptChannels` ⇒ refus propre. L'exemption des membres
    qui ont `MANAGE_GUILD`, que les docs développeur ne disent pas, n'est pas appliquée (AM12).
-4. **Le message est jugé même s'il est bloqué**, avant toute écriture : tout ce que `CreateMessage` refuserait à ce
-   contenu, à cet auteur et à ce salon pour `Fixture` (contenu vide ou trop long, `MayActIn`, fil archivé) est refusé
-   ici de la même façon, que la règle ait ou non une action `BLOCK_MESSAGE`. Un geste bloqué ne passe pas avec un
-   message que `Message` refuserait. Puis tous les ID nécessaires sont alloués (message, alerte).
+4. **Le message est jugé même s'il est bloqué**, avant toute écriture : ce que `CreateMessage` refuse à cet auteur
+   dans ce salon pour `Fixture` (`MayActIn`) est refusé ici de la même façon, que la règle ait ou non une action
+   `BLOCK_MESSAGE`. Un contenu nul ou vide est une `ArgumentException` propre au geste (« Seed »), levée avant
+   l'opération ; sa longueur n'est pas contrôlée, comme pour les autres gestes du seed. Un fil archivé n'est pas un
+   refus : `CreateMessage` le désarchive, donc seulement quand le message est créé (pas 5). Puis tous les ID
+   nécessaires sont alloués (message, alerte).
 5. Sans action `BLOCK_MESSAGE` : le message est créé par le chemin de `CreateMessage` du seed (mêmes effets dans un
    fil), `MessageCreated`. Avec : rien n'est créé, le résultat est `null`.
 6. Puis chaque action, par `Type` croissant, l'ordre du tableau départageant :
