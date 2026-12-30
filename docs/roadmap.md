@@ -60,11 +60,12 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] DOC-EVENT-01 — Recettes : événements planifiés, scènes, auto-modération — docs-writer, test-engineer — M4-REST-07E
 - [ ] MP-EVENT-01 — Sonde des hypothèses SE, SI et AM jouables par le bot (UR-239 à UR-241) — discord-prober — M4-REST-07C
 - [ ] DOC-ARCH-04 — `architecture.md` : M4-REST-10B livré (`50074`), à retirer de « restent à implémenter » (« State ») ; à joindre aux prochains lots livrés (ADR 0022) — architect — M4-REST-10B
+- [~] (architect) M4-ADR-23 — ADR 0023 : journal d'audit (entrées tirées des mutations, raison, lecture, `GUILD_AUDIT_LOG_ENTRY_CREATE`, découpage de M4-REST-08) — architect — M1-REST-06
 - [ ] M4-REST-08 — Audit log (entrées générées par les mutations, `X-Audit-Log-Reason`) — rest-implementer — M1-REST-06
 - [ ] M4-REST-09 — Entitlements/SKUs de test, soundboard, voice regions (`/gateway`, `/gateway/bot` livrées par M3-06) — rest-implementer — M1-03
 - [ ] M4-REST-10C — `ROLE_ICONS`, `ENHANCED_ROLE_COLORS`, stickers Lottie avec `VERIFIED`/`PARTNERED` (ADR 0018 § 6) — rest-implementer — M4-REST-10, MP-UR176
 - [ ] M4-REST-10D — `features` appliqué par `PATCH /guilds/{guild_id}` (les quatre modifiables), preview d'une guilde `DISCOVERABLE` par un non-membre — rest-implementer — M4-REST-10, MP-UR176
-- [~] (docs-writer, test-engineer ; en relecture) DOC-COMMUNITY-01 — Guide 07 : le bot ne peut pas supprimer le salon des règles ni celui des mises à jour d'une communauté (`50074`) ; rôles donnés par une invitation (M4-REST-03F, 03G) — docs-writer, test-engineer — M4-REST-10B, M4-REST-03G
+- [~] (docs-writer, test-engineer ; APPROVE, corrections en cours) DOC-COMMUNITY-01 — Guide 07 : le bot ne peut pas supprimer le salon des règles ni celui des mises à jour d'une communauté (`50074`) ; rôles donnés par une invitation (M4-REST-03F, 03G) — docs-writer, test-engineer — M4-REST-10B, M4-REST-03G
 - [ ] PAR-ERR-APP — Commandes et emojis d'une application étrangère : `403 50001` d'un côté, `10002`/`20012` de l'autre ; aligner après observation d'UR-048 1.a — rest-implementer — MP-RUN (UR-048)
 - [ ] M4-ADR-10-ACC — Passer l'ADR 0018 à « Acceptée » (seul le statut change) après la réponse à UR-172 à UR-175 — architect — réponse de l'utilisateur
 - [ ] M4-CDN-01 — CDN fake servant les pièces jointes (messages et interactions : `InteractionEntity.Attachments`, URL `ephemeral-attachments` fictives depuis M2-01) — rest-implementer — M2-01, M1-REST-03D
