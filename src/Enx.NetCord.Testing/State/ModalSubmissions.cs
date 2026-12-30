@@ -30,14 +30,14 @@ internal static class ModalSubmissions
     private const int MaxTextLength = 4000;
 
     /// <summary>
-    /// Fills the modal a bot showed (its <c>components</c> as sent with the callback 9). Every field of the request must be a field of the modal
+    /// Fills the modal a bot showed (its <c>components</c> as kept by the callback 9). Every field of the request must be a field of the modal
     /// of the same kind; a field the request leaves out keeps what the modal shows (pre-filled text, default options or values, unchecked) and
     /// must then not be required. Text lengths, numbers of values, options and file types are checked as the client enforces them; ids are generated as
     /// Discord does for a message (<see cref="MessageComponents.Normalize"/>). Labels, legacy action rows and text displays are answered:
     /// the callback 9 refuses a modal with any other component at its top level.
     /// </summary>
     /// <param name="modalCustomId">The modal custom ID.</param>
-    /// <param name="modalComponents">The modal components, as the bot sent them.</param>
+    /// <param name="modalComponents">The modal components, as the bot sent them, the extensions of <c>file_types</c> in lower case.</param>
     /// <param name="fields">The fields the request fills.</param>
     /// <returns>The submission.</returns>
     /// <exception cref="InvalidOperationException">A field does not match the modal, or a constraint of the modal is not met.</exception>
