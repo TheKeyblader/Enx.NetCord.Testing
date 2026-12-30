@@ -1204,10 +1204,12 @@ Tests : `ScheduledEventDispatchTests`, `StageInstanceDispatchTests` ; `ChannelVi
   vue du salon n'est **pas** une condition : un bot qui a `MANAGE_GUILD` reçoit l'exécution, `content` compris, d'un salon
   qu'il ne voit pas, sans le `MESSAGE_CREATE` du message (hypothèse : à confirmer, UR-241). À l'inverse, sans
   `MANAGE_GUILD`, il reçoit le message, l'alerte et le timeout, sans l'exécution.
-- **`MESSAGE_CONTENT`** : l'exécution est un `GatewayDispatch.Shaped`. Sans l'intent (documenté comme requis), `content` et
-  `matched_content` valent `""` (AM10), même quand le test n'a pas donné `matched_content` et même si le contenu mentionne
-  le bot : les exceptions des messages ne s'appliquent pas, les docs n'en citant aucune ici (hypothèse : à confirmer,
-  UR-241). `matched_keyword`, un mot de la règle, reste. L'alerte de type 24 et le message non bloqué passent par
+- **`MESSAGE_CONTENT`** : l'exécution est un `GatewayDispatch.Shaped`. Sans l'intent, `content` et `matched_content` valent
+  `""` (documenté, `change-log.mdx`, « Message Content in Auto Moderation events »), même quand le test n'a pas donné
+  `matched_content` (hypothèse, AM10). **Exception** : un contenu qui nomme le bot (`<@id>`, `<@!id>`,
+  `MessageContentAccess.NamesInContent`) reste entier pour toute session, comme dans le `MESSAGE_CREATE` du même message ;
+  `gateway.mdx` (« Message Content Intent ») vise tous les champs saisis par un utilisateur, sans citer cet event : à
+  confirmer (UR-241). `matched_keyword`, un mot de la règle, reste. L'alerte de type 24 et le message non bloqué passent par
   `MessageDispatches.WriteMessage`, sans cas particulier : sans l'intent, l'alerte d'un tiers perd ses `embeds`.
 - **Ordres**, fixés par l'état : `MESSAGE_CREATE` du message non bloqué, puis par action, par type croissant quel que soit
   l'ordre de la règle, l'effet (`MESSAGE_CREATE` de l'alerte, `GUILD_MEMBER_UPDATE` du timeout) avant son
@@ -1613,8 +1615,8 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | `GUILD_SCHEDULED_EVENT_*`, `STAGE_INSTANCE_*` : objets, champs des inscriptions, intents | documenté (`gateway-events.mdx`, « Guild Scheduled Event Create » et suivants, « Stage Instance Create » et suivants ; `gateway.mdx`, « List of Intents ») | — |
 | événement planifié : sans `user_count` ; tu dans un salon non vu, sans event quand la vue change ; aucun `_UPDATE` pour une inscription ; `_UPDATE` à chaque échéance d'un externe ; terminés absents de `GUILD_CREATE` ; `guild_scheduled_events` écrit dans `GUILD_CREATE` même sans l'intent `GUILD_SCHEDULED_EVENTS` ; `creator` (docs : `creator?`) toujours écrit ; `_DELETE` avant `CHANNEL_DELETE` | hypothèse : à confirmer | UR-239 |
 | scène : event avant celui de son événement, sauf à la suppression du salon ; dite même d'un salon non vu ; aucun message système | hypothèse : à confirmer | UR-240 |
-| `AUTO_MODERATION_*` : objet de la règle, champs de l'exécution et leurs omissions, intents, `MANAGE_GUILD`, `MESSAGE_CONTENT` requis pour `content` et `matched_content` | documenté (`gateway-events.mdx`, « Auto Moderation » ; `gateway.mdx`, « List of Intents ») | — |
-| exécution d'une règle : une par action, par type croissant, après l'effet de l'action et le message ; `""` sans `MESSAGE_CONTENT`, mention du bot comprise ; envoyée pour un salon non vu ; aucune pour une action sans effet | hypothèse : à confirmer | UR-241 |
+| `AUTO_MODERATION_*` : objet de la règle, champs de l'exécution et leurs omissions, intents, `MANAGE_GUILD`, `content` et `matched_content` vides sans `MESSAGE_CONTENT` | documenté (`gateway-events.mdx`, « Auto Moderation » ; `gateway.mdx`, « List of Intents » ; `change-log.mdx`, « Message Content in Auto Moderation events ») | — |
+| exécution d'une règle : une par action, par type croissant, après l'effet de l'action et le message ; sans `MESSAGE_CONTENT`, contenu entier s'il nomme le bot (exception générale de `gateway.mdx`), et `matched_content` à `""` là où il serait `null` ; envoyée pour un salon non vu ; aucune pour une action sans effet | hypothèse : à confirmer | UR-241 |
 
 ## À implémenter
 

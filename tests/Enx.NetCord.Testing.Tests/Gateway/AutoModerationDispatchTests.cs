@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
@@ -13,8 +14,8 @@ namespace Enx.NetCord.Testing.Tests.Gateway;
 /// <summary>
 /// M4-REST-07E (ADR 0022, § 8): the auto moderation facts of the state translated into <c>AUTO_MODERATION_*</c>, received by the real NetCord
 /// <see cref="GatewayClient"/>. The rule object, the fields, their omissions, the intents and the need of <c>MESSAGE_CONTENT</c> are
-/// documented; the order of the events of a trigger and the empty strings of a session without that intent are hypotheses, to confirm with
-/// UR-241.
+/// documented; the order of the events of a trigger, and the exception of a content that mentions the bot applied to an execution, are to
+/// confirm with UR-241.
 /// </summary>
 public sealed class AutoModerationDispatchTests
 {
@@ -340,14 +341,14 @@ public sealed class AutoModerationDispatchTests
     [Fact, Parity("AUTO_MODERATION_ACTION_EXECUTION"), Parity("message-content")]
     public async Task Execution_WithoutMessageContent_HidesTheContentFromThatSessionOnly()
     {
-        // Documented: both fields need the intent. Two empty strings, even for a content that mentions the bot: hypothesis, UR-241.
+        // Documented: both fields are empty without the intent. That matched_content is "" where it would be null: hypothesis, UR-241.
         await using var discord = Create();
         var c = NewContext(discord);
         var rule = c.Guild.AutoModerationRule(Rule(Block()));
         using var with = await StartAsync(discord);
         using var without = await StartAsync(discord, Intents & ~GatewayIntents.MessageContent);
         var (read, hidden) = (RecordExecutions(with), RecordExecutions(without));
-        var content = $"<@{discord.ApplicationId}> a spoiler";
+        var content = $"<@{c.Alice}> a spoiler"; // another user than the bot
 
         c.General.TriggerAutoModeration(rule, content, c.Alice, "*spoiler*", "spoiler");
         c.General.TriggerAutoModeration(rule, content, c.Alice);
@@ -361,6 +362,27 @@ public sealed class AutoModerationDispatchTests
             [("", "*spoiler*", ""), ("", null, "")],
             hidden.Select(execution => (execution.Content, execution.MatchedKeyword, execution.MatchedContent))
         );
+    }
+
+    [Theory, Parity("AUTO_MODERATION_ACTION_EXECUTION"), Parity("message-content"), Parity("MESSAGE_CREATE")]
+    [InlineData("<@{0}> a spoiler")]
+    [InlineData("a spoiler <@!{0}>")]
+    public async Task Execution_WithoutMessageContentButMentioningTheBot_KeepsTheContentLikeItsMessage(string format)
+    {
+        // gateway.mdx, « Message Content Intent »: « Content in which the app is mentioned ». For this event: to confirm, UR-241.
+        await using var discord = Create();
+        var c = NewContext(discord);
+        var rule = c.Guild.AutoModerationRule(Rule(Timeout()));
+        using var client = await StartAsync(discord, Intents & ~GatewayIntents.MessageContent);
+        var executions = RecordExecutions(client);
+        var content = string.Format(CultureInfo.InvariantCulture, format, discord.ApplicationId);
+
+        var frames = await FramesOfAsync(discord, () => c.General.TriggerAutoModeration(rule, content, c.Alice, "*spoiler*", "spoiler"));
+
+        var execution = Assert.Single(executions);
+        Assert.Equal((content, "*spoiler*", "spoiler"), (execution.Content, execution.MatchedKeyword, execution.MatchedContent));
+        var message = Assert.Single(frames, frame => frame.EventName == "MESSAGE_CREATE");
+        Assert.Equal(content, message.Data!.Value.GetProperty("content").GetString());
     }
 
     [Fact, Parity("message-content"), Parity("MESSAGE_CREATE")]

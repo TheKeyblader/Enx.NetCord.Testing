@@ -43,14 +43,21 @@ internal static class AutoModerationDispatches
 
     /// <summary>
     /// Translates an action that ran. <c>content</c> and <c>matched_content</c> need <c>MESSAGE_CONTENT</c> (documented): a session without it
-    /// receives two empty strings, whoever the content mentions (hypothesis, UR-241). <c>matched_keyword</c> is a word of the rule, not of the
-    /// member: every session receives it.
+    /// receives two empty strings, unless the content mentions the bot, as for a message (<c>gateway.mdx</c>, « Message Content Intent »; that the
+    /// exception holds for this event is to confirm, UR-241). <c>matched_keyword</c> is a word of the rule, not of the member: every session
+    /// receives it.
     /// </summary>
     /// <param name="executed">The fact.</param>
+    /// <param name="botId">The bot's user ID.</param>
     /// <returns>The dispatch.</returns>
-    public static GatewayDispatch ExecutionOf(AutoModerationActionExecuted executed)
+    public static GatewayDispatch ExecutionOf(AutoModerationActionExecuted executed, ulong botId)
     {
         var full = Serialize(executed, executed.Content, executed.MatchedContent);
+        if (MessageContentAccess.NamesInContent(executed.Content, botId))
+        {
+            return new(ActionExecution, executed.GuildId, full);
+        }
+
         var withoutContent = Serialize(executed, content: "", matchedContent: "");
         return GatewayDispatch.Shaped(ActionExecution, executed.GuildId, shape =>
             (shape.Intents & GatewayIntents.MessageContent) != 0 ? full : withoutContent

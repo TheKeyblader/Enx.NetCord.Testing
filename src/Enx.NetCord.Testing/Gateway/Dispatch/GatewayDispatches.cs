@@ -117,7 +117,7 @@ internal static class GatewayDispatches
             AutoModerationRuleCreated created => [AutoModerationDispatches.CreateOf(created)],
             AutoModerationRuleUpdated updated => [AutoModerationDispatches.UpdateOf(updated)],
             AutoModerationRuleDeleted deleted => [AutoModerationDispatches.DeleteOf(deleted)],
-            AutoModerationActionExecuted executed => [AutoModerationDispatches.ExecutionOf(executed)],
+            AutoModerationActionExecuted executed => [AutoModerationDispatches.ExecutionOf(executed, botId)],
 
             // The internal facts, the emojis of the application among them: Discord has no event for those.
             _ => [],
