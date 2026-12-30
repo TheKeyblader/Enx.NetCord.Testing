@@ -21,8 +21,9 @@ internal static class InviteDispatches
 
     /// <summary>
     /// Translates a new invite. <c>target_application</c> is not written: the state knows no more than the ID of the application, which the
-    /// REST invite object does not give either (M4-REST-03B). Neither is <c>role_ids</c>: the fact does not carry the roles (M4-REST-03G).
-    /// <c>uses</c> « always will be 0 » (docs), even for a seeded invite that was already used: only the REST lists give its real count.
+    /// REST invite object does not give either (M4-REST-03B). <c>role_ids</c> is optional: omitted for an invite that gives no role, like
+    /// <c>target_user</c> without a target (hypothesis, UR-230). <c>uses</c> « always will be 0 » (docs), even for a
+    /// seeded invite that was already used: only the REST lists give its real count.
     /// </summary>
     /// <param name="created">The fact.</param>
     /// <returns>The dispatch.</returns>
@@ -43,6 +44,7 @@ internal static class InviteDispatches
             Temporary = invite.Temporary,
             Uses = 0,
             ExpiresAt = invite.ExpiresAt?.ToString("O", CultureInfo.InvariantCulture),
+            RoleIds = invite.RoleIds.IsEmpty ? null : [.. invite.RoleIds.Select(DispatchJson.Id)],
         };
         return new(InviteCreate, invite.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.InviteCreatePayload));
     }
