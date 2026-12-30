@@ -93,7 +93,10 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md), « API publique proposée » (proposée, à implémenter par
   M4-REST-07A à 07C : `ScheduledEvent` sur la guilde et sur un salon vocal ou stage, inscriptions, début, fin et
   annulation par des gestes de la guilde ; `OpenStage` et `CloseStage` ; `guild.AutoModerationRule`, écrite avec le type
-  de NetCord, et `TriggerAutoModeration`, seul moyen de déclencher une règle).
+  de NetCord, et `TriggerAutoModeration`, seul moyen de déclencher une règle),
+  [ADR 0023](adr/0023-audit-log.md), « API publique proposée » (proposée, à implémenter par M4-REST-08A et 08B :
+  `moderatorId` et `reason` facultatifs sur `Ban`, `RemoveMember`, `SetMemberRoles`, `SetMemberNickname`,
+  `SetMemberTimeout` et `DeleteMessage` ; un geste n'écrit une entrée du journal d'audit que s'il nomme son auteur).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -117,8 +120,9 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   d'application, les stickers de guilde, leurs routes et leur seed ; livré par M3-03E : `GUILD_EMOJIS_UPDATE` et
   `GUILD_STICKERS_UPDATE` ; détail dans [`state.md`](technical/state.md), « Emojis et stickers ») ; fonctionnalités de
   guilde ([ADR 0018](adr/0018-guild-features.md), proposée, livré par M4-REST-10 : le bot ne crée un salon d'annonces
-  ou un stage que dans une guilde qui a `NEWS` ou `COMMUNITY`, le seed n'y est pas soumis ; livré par M4-REST-10E :
-  `features` dans les payloads Gateway et d'interaction ; restent à implémenter : M4-REST-10B à 10D) ; fils
+  ou un stage que dans une guilde qui a `NEWS` ou `COMMUNITY`, le seed n'y est pas soumis ; livré par M4-REST-10B :
+  `50074` à la suppression du salon des règles ou des mises à jour d'une communauté ; livré par M4-REST-10E :
+  `features` dans les payloads Gateway et d'interaction ; restent à implémenter : M4-REST-10C et 10D) ; fils
   ([ADR 0020](adr/0020-threads.md), proposée ; livré par M4-REST-01A à 01H : un fil est un salon de l'état, rangé hors
   de la liste des salons, avec ses membres, un archivage jugé paresseusement sur l'horloge, les posts de forum et de
   media, les webhooks et les interactions dans un fil ; détail dans [`state.md`](technical/state.md) et
@@ -135,6 +139,11 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   règles sont stockées sans qu'aucun contenu soit jugé. Détail : [`state.md`](technical/state.md),
   [`rest-validation.md`](technical/rest-validation.md) et [`gateway.md`](technical/gateway.md), « Événements planifiés,
   stages et auto-modération ».
+- Journal d'audit : [ADR 0023](adr/0023-audit-log.md) (proposée, à implémenter par M4-REST-08A à 08F) : l'opération qui
+  a un auteur et un effet écrit son entrée dans son commit, l'auteur et la raison (`X-Audit-Log-Reason`) suivant le flot
+  d'exécution ; fusion et rétention de 45 jours sur l'horloge ; lecture par `GET /guilds/{guild_id}/audit-logs`, event
+  `GUILD_AUDIT_LOG_ENTRY_CREATE` réservé à `VIEW_AUDIT_LOG`. Détail : [`state.md`](technical/state.md),
+  [`rest-validation.md`](technical/rest-validation.md) et [`gateway.md`](technical/gateway.md), « Journal d'audit ».
 - Détail : [`state.md`](technical/state.md).
 
 ### REST
