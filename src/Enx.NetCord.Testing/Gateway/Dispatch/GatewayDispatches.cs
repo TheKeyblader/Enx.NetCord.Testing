@@ -11,7 +11,7 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>), invites (<see cref="InviteDispatches"/>), emojis and
 /// stickers (<see cref="ExpressionDispatches"/>), webhooks (<see cref="WebhookDispatches"/>), scheduled events
 /// (<see cref="ScheduledEventDispatches"/>), stages (<see cref="StageInstanceDispatches"/>), auto moderation
-/// (<see cref="AutoModerationDispatches"/>) and interactions (<see cref="InteractionDispatches"/>).
+/// (<see cref="AutoModerationDispatches"/>), the audit log (<see cref="AuditLogDispatches"/>) and interactions (<see cref="InteractionDispatches"/>).
 /// </summary>
 internal static class GatewayDispatches
 {
@@ -118,6 +118,9 @@ internal static class GatewayDispatches
             AutoModerationRuleUpdated updated => [AutoModerationDispatches.UpdateOf(updated)],
             AutoModerationRuleDeleted deleted => [AutoModerationDispatches.DeleteOf(deleted)],
             AutoModerationActionExecuted executed => [AutoModerationDispatches.ExecutionOf(executed, botId)],
+
+            // After the facts of the action it records, and none for an entry that absorbs another action: the state decides both.
+            AuditLogEntryCreated created => [AuditLogDispatches.CreateOf(created)],
 
             // The internal facts, the emojis of the application among them: Discord has no event for those.
             _ => [],
