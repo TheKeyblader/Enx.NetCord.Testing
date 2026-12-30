@@ -69,14 +69,22 @@ internal static class MessageContentAccess
     // The text of a message is its content, or the content of its text displays when it is Components V2.
     private static bool NamesInContent(MessageSnapshot message, ulong botId)
     {
-        var id = botId.ToString(CultureInfo.InvariantCulture);
         var texts =
             (message.Flags & MessageComponents.ComponentsV2Flag) != 0
                 ? MessageComponents.TextDisplayContents(message.Components)
                 : [message.Content];
-        return texts.Any(text =>
-            text.Contains($"<@{id}>", StringComparison.Ordinal) || text.Contains($"<@!{id}>", StringComparison.Ordinal)
-        );
+        return texts.Any(text => NamesInContent(text, botId));
+    }
+
+    /// <summary>Tells whether a text names the bot (<c>&lt;@id&gt;</c>, <c>&lt;@!id&gt;</c>), for a content that is not that of a message.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="botId">The bot's user ID.</param>
+    /// <returns><see langword="true"/> when the text mentions the bot itself.</returns>
+    public static bool NamesInContent(string text, ulong botId)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var id = botId.ToString(CultureInfo.InvariantCulture);
+        return text.Contains($"<@{id}>", StringComparison.Ordinal) || text.Contains($"<@!{id}>", StringComparison.Ordinal);
     }
 
     private static MessageSnapshot Hide(MessageSnapshot message) =>

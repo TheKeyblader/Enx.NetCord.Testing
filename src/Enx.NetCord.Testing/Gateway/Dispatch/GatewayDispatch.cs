@@ -60,7 +60,8 @@ internal readonly record struct GatewaySessionShape(GatewayIntents Intents, int 
 {
     /// <summary>
     /// The intents that change a payload: <c>GUILD_PRESENCES</c> decides the <c>members</c> of <c>GUILD_CREATE</c> and so its <c>presences</c>,
-    /// <c>MESSAGE_CONTENT</c> the content of the messages (<see cref="State.MessageContentAccess"/>), <c>GUILD_MEMBERS</c> the members
+    /// <c>MESSAGE_CONTENT</c> the content of the messages (<see cref="State.MessageContentAccess"/>) and of
+    /// <c>AUTO_MODERATION_ACTION_EXECUTION</c> (<see cref="AutoModerationDispatches"/>), <c>GUILD_MEMBERS</c> the members
     /// <c>THREAD_MEMBERS_UPDATE</c> names (<see cref="ThreadDispatches"/>).
     /// </summary>
     public const GatewayIntents ShapingIntents = GatewayIntents.GuildPresences | GatewayIntents.MessageContent | GatewayIntents.GuildUsers;

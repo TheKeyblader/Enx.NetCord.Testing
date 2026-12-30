@@ -24,6 +24,8 @@ public sealed class ChannelVisibilityTests
         | GatewayIntents.GuildVoiceStates
         | GatewayIntents.GuildWebhooks
         | GatewayIntents.GuildScheduledEvents
+        | GatewayIntents.AutoModerationConfiguration
+        | GatewayIntents.AutoModerationExecution
         | GatewayIntents.GuildMessages
         | GatewayIntents.GuildMessageReactions
         | GatewayIntents.GuildMessagePolls
@@ -913,6 +915,64 @@ public sealed class ChannelVisibilityTests
         Assert.Equal(["INVITE_DELETE", $"CHANNEL_DELETE {managed.Id} managed"], await DeleteAsync(managed.Id));
         Assert.Equal([$"CHANNEL_DELETE {plain.Id} plain"], await DeleteAsync(plain.Id));
         Assert.Equal([$"CHANNEL_DELETE {hidden.Id} hidden"], await DeleteAsync(hidden.Id));
+    }
+
+    [Theory]
+    [Parity("AUTO_MODERATION_RULE_CREATE")]
+    [Parity("AUTO_MODERATION_RULE_UPDATE")]
+    [Parity("AUTO_MODERATION_RULE_DELETE")]
+    [Parity("AUTO_MODERATION_ACTION_EXECUTION")]
+    [InlineData(default(Permissions), false)]
+    [InlineData(Permissions.ModerateUsers | Permissions.ManageMessages, false)]
+    [InlineData(Permissions.ManageGuild, true)]
+    [InlineData(Permissions.Administrator, true)]
+    public async Task AutoModeration_IsToldToABotWithManageGuild(Permissions permissions, bool told)
+    {
+        // Documented: auto-moderation.mdx and gateway-events.mdx, « Auto Moderation ».
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: permissions);
+        var general = guild.TextChannel("general");
+        var alerts = guild.TextChannel("mod-log");
+        var secret = guild.TextChannel("secret");
+        secret.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+        var alice = guild.Member("alice");
+        using var client = await StartAsync(discord);
+
+        void Moderate(SeededTextChannel channel)
+        {
+            var rule = guild.AutoModerationRule(
+                new(
+                    "rule",
+                    AutoModerationRuleEventType.MessageSend,
+                    AutoModerationRuleTriggerType.Spam,
+                    [new(AutoModerationActionType.SendAlertMessage) { Metadata = new() { ChannelId = alerts.Id } }]
+                )
+                {
+                    Enabled = true,
+                }
+            );
+            channel.TriggerAutoModeration(rule, "spam", alice);
+            // Another moderator: the bot without the permission is refused, and the seed has no gesture for these.
+            discord.State.UpdateAutoModerationRule(StateCaller.Fixture, guild.Id, rule, new() { Name = "Renamed" }).ValueOrThrow();
+            discord.State.DeleteAutoModerationRule(StateCaller.Fixture, guild.Id, rule).ValueOrThrow();
+        }
+
+        // The message and its alert have no condition but the view of their channel.
+        string[] all =
+        [
+            "AUTO_MODERATION_RULE_CREATE",
+            "MESSAGE_CREATE",
+            "MESSAGE_CREATE",
+            "AUTO_MODERATION_ACTION_EXECUTION",
+            "AUTO_MODERATION_RULE_UPDATE",
+            "AUTO_MODERATION_RULE_DELETE",
+        ];
+        Assert.Equal(told ? all : ["MESSAGE_CREATE", "MESSAGE_CREATE"], await DispatchesOfAsync(discord, () => Moderate(general)));
+
+        // The view of the channel is no condition of the execution: only the message is silent, unless the bot is an administrator.
+        var sees = permissions == Permissions.Administrator;
+        string[] ofSecret = told ? [all[0], .. sees ? all[1..2] : [], .. all[2..]] : ["MESSAGE_CREATE"];
+        Assert.Equal(ofSecret, await DispatchesOfAsync(discord, () => Moderate(secret)));
     }
 
     // ----- Opcode 4 -------------------------------------------------------------------------
