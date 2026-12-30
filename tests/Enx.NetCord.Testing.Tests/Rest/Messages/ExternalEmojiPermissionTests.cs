@@ -4,6 +4,7 @@ using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
+using static Enx.NetCord.Testing.Tests.Rest.Messages.MessagesTestSupport;
 using static Enx.NetCord.Testing.Tests.Rest.PermissionTestSupport;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Messages;
@@ -11,7 +12,7 @@ namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 /// <summary>
 /// The emoji of another guild written in a message by a bot without <c>USE_EXTERNAL_EMOJIS</c> (amendment 19B of ADR 0019): it becomes
 /// <c>:name:</c> and the message is written all the same. Through the real NetCord <see cref="RestClient"/> and <see cref="WebhookClient"/>.
-/// That nothing is refused, which texts are read and that a stored text is not judged again are hypotheses (HE1 to HE6).
+/// That nothing is refused, which texts are read and that a stored text is not judged again are hypotheses (HE1 to HE6, UR-230).
 /// </summary>
 public sealed class ExternalEmojiPermissionTests
 {
@@ -23,8 +24,6 @@ public sealed class ExternalEmojiPermissionTests
 
     private const Permissions Writer =
         Permissions.ViewChannel | Permissions.SendMessages | Permissions.ReadMessageHistory | Permissions.ManageWebhooks;
-
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>An emoji of each origin, and the text that writes them all.</summary>
     private sealed record Emojis(ulong Party, ulong Dance, ulong Wave, ulong App)
@@ -157,6 +156,44 @@ public sealed class ExternalEmojiPermissionTests
         Assert.Equal([emojis.Sent, emojis.Sent], Texts(kept));
         Assert.Equal([emojis.Sent, emojis.Sent], Texts(untouched));
         Assert.Equal([emojis.Reduced, emojis.Reduced], Texts(edited));
+    }
+
+    // NetCord never repeats a key: a raw body may, and each value is reduced.
+    [Fact]
+    [Parity(SendRoute)]
+    public async Task SendMessage_TextDisplayRepeatingContent_ReducesEveryValue()
+    {
+        await using var f = Plain(Writer);
+        var emojis = Emojis.Seed(f.Discord, f.Guild);
+        var body =
+            $$"""{"flags":32768,"components":[{"type":10,"content":"a <:party:{{emojis.Party}}>","content":"b <:party:{{emojis.Party}}>"}]}""";
+
+        using var sent = await SendRawAsync(f.Rest, HttpMethod.Post, $"/channels/{f.General.Id}/messages", body);
+
+        var component = sent.RootElement.GetProperty("components")[0];
+        var contents = component.EnumerateObject().Where(p => p.NameEquals("content")).Select(p => p.Value.GetString()).ToArray();
+        Assert.Equal("b :party:", contents[^1]);
+        Assert.DoesNotContain(contents, content => content!.Contains('<'));
+    }
+
+    // The thread has no overwrite: the permission of its parent channel decides.
+    [Fact]
+    [Parity(SendRoute)]
+    [Parity(ExecuteRoute)]
+    public async Task Thread_PermissionDeniedOnTheParent_ReducesWhatTheBotAndItsWebhookSend()
+    {
+        await using var f = Plain(Writer | Permissions.SendMessagesInThreads | Permissions.UseExternalEmojis);
+        var emojis = Emojis.Seed(f.Discord, f.Guild);
+        var thread = f.General.Thread("talk", f.Guild.Member("alice"));
+        var webhook = await f.Rest.CreateWebhookAsync(f.General.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+        using var hook = new WebhookClient(webhook.Id, webhook.Token!, new WebhookClientConfiguration { Client = f.Rest });
+        f.General.SetPermissionOverwrite(f.Guild.Id, deny: Permissions.UseExternalEmojis);
+
+        var byBot = await f.Rest.SendMessageAsync(thread.Id, new() { Content = emojis.Sent }, cancellationToken: Ct);
+        var byHook = await hook.ExecuteAsync(new() { Content = emojis.Sent }, wait: true, threadId: thread.Id, cancellationToken: Ct);
+
+        Assert.Equal((emojis.Reduced, emojis.Reduced), (byBot.Content, byHook!.Content));
+        Assert.Equal(thread.Id, byHook.ChannelId);
     }
 
     [Fact]

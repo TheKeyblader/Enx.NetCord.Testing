@@ -235,30 +235,38 @@ internal static class MessageComponents
     internal static JsonElement RewriteTextDisplays(JsonElement components, Func<string, string> rewrite)
     {
         ArgumentNullException.ThrowIfNull(rewrite);
-        var rewritten = TextDisplayContents(components).Distinct().ToDictionary(content => content, rewrite, StringComparer.Ordinal);
-        if (rewritten.All(pair => string.Equals(pair.Key, pair.Value, StringComparison.Ordinal)))
+        if (components.ValueKind != JsonValueKind.Array)
         {
             return components;
         }
 
+        var changed = false;
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
         {
-            WriteRewrittenTexts(writer, components, rewritten);
+            WriteRewrittenTexts(writer, components, Track);
         }
 
-        return Parse(buffer.WrittenSpan);
+        return changed ? Parse(buffer.WrittenSpan) : components;
+
+        string Track(string content)
+        {
+            var rewritten = rewrite(content);
+            changed |= !string.Equals(content, rewritten, StringComparison.Ordinal);
+            return rewritten;
+        }
     }
 
-    // Walks as Enumerate does: the items of an array, then the child properties of a component.
-    private static void WriteRewrittenTexts(Utf8JsonWriter writer, JsonElement element, IReadOnlyDictionary<string, string> rewritten)
+    // Walks as Enumerate does: the items of an array, then the child properties of a component. Every `content` of a text display is
+    // rewritten: a raw body may repeat the key.
+    private static void WriteRewrittenTexts(Utf8JsonWriter writer, JsonElement element, Func<string, string> rewrite)
     {
         if (element.ValueKind == JsonValueKind.Array)
         {
             writer.WriteStartArray();
             foreach (var item in element.EnumerateArray())
             {
-                WriteRewrittenTexts(writer, item, rewritten);
+                WriteRewrittenTexts(writer, item, rewrite);
             }
 
             writer.WriteEndArray();
@@ -277,11 +285,11 @@ internal static class MessageComponents
             writer.WritePropertyName(property.Name);
             if (type == TextDisplay && property.NameEquals("content") && property.Value.ValueKind == JsonValueKind.String)
             {
-                writer.WriteStringValue(rewritten[property.Value.GetString()!]);
+                writer.WriteStringValue(rewrite(property.Value.GetString()!));
             }
             else if (ChildProperties.Contains(property.Name))
             {
-                WriteRewrittenTexts(writer, property.Value, rewritten);
+                WriteRewrittenTexts(writer, property.Value, rewrite);
             }
             else
             {

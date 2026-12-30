@@ -63,7 +63,7 @@ internal static class InviteWire
 
             ApproximatePresenceCount = withCounts ? details.PresenceCount : null,
 
-            // Not metadata: who reads the invite without MANAGE_GUILD sees them too (hypothesis).
+            // Not metadata: who reads the invite without MANAGE_GUILD sees them too (hypothesis, UR-230).
             Roles = details.Roles.IsEmpty ? null : [.. details.Roles.Select(ToRole)],
         };
     }

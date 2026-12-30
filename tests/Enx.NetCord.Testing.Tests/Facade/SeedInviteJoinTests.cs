@@ -139,7 +139,7 @@ public sealed class SeedInviteJoinTests
 
     [Fact]
     [Parity("POST /channels/{channel_id}/invites")]
-    // That the roles tell two invites apart is a hypothesis.
+    // That the roles tell two invites apart is a hypothesis (UR-230).
     public async Task CreateInvite_WithOtherRoles_DoesNotReuseTheSimilarInvite()
     {
         await using var discord = FakeDiscord.Create();
@@ -158,6 +158,53 @@ public sealed class SeedInviteJoinTests
         Assert.Equal(3, new[] { none, one, both }.Distinct().Count());
         // The order and the IDs that give nothing do not count.
         Assert.Equal((none, one, both), (await CodeFor(guild.Id), await CodeFor(first, 424242), await CodeFor(second, first)));
+    }
+
+    // The hierarchy lets the managed role through once the bot has a higher one: it is left out without a refusal (hypothesis, UR-230).
+    [Fact]
+    [Parity("POST /channels/{channel_id}/invites")]
+    public async Task CreateInvite_ManagedRoleBelowTheHighestOfTheBot_IsLeftOut()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var above = guild.Role("above", options: new() { AboveBot = true });
+        var kept = guild.Role("kept");
+        guild.SetMemberRoles(discord.ApplicationId, [above]);
+        using var rest = discord.CreateRestClient();
+
+        var invite = await rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties { RoleIds = [guild.BotRoleId!.Value, kept] },
+            cancellationToken: Ct
+        );
+        var bob = guild.Member("bob", options: new() { InviteCode = invite.Code });
+
+        Assert.Equal([kept], invite.Roles!.Select(role => role.Id));
+        Assert.Equal([kept], (await rest.GetGuildUserAsync(guild.Id, bob, cancellationToken: Ct)).RoleIds);
+    }
+
+    // As an unknown ID (hypothesis, UR-230).
+    [Fact]
+    [Parity("POST /channels/{channel_id}/invites")]
+    public async Task CreateInvite_RoleOfAnotherGuild_IsIgnored()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var kept = guild.Role("kept");
+        var foreign = discord.Seed.Guild("Other").Role("foreign");
+        using var rest = discord.CreateRestClient();
+
+        var invite = await rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties { RoleIds = [foreign, kept] },
+            cancellationToken: Ct
+        );
+        var bob = guild.Member("bob", options: new() { InviteCode = invite.Code });
+
+        Assert.Equal([kept], invite.Roles!.Select(role => role.Id));
+        Assert.Equal([kept], (await rest.GetGuildUserAsync(guild.Id, bob, cancellationToken: Ct)).RoleIds);
     }
 
     [Fact]

@@ -4030,6 +4030,7 @@ REST 41) et la note de [`gateway.md`](gateway.md), « Invitations ».
 | `GUILD_MEMBER_ADD` porte déjà ces rôles, sans `GUILD_MEMBER_UPDATE` | hypothèse | UR-230 |
 | un rôle supprimé depuis est ignoré ; la hiérarchie n'est pas rejugée à l'adhésion | hypothèse | UR-230 |
 | deux invitations aux rôles différents ne sont pas « similaires » | hypothèse | UR-230 |
+| un rôle géré de `role_ids` que la hiérarchie laisse passer (le bot a un rôle plus haut) est écarté sans refus ; un rôle d'une autre guilde est ignoré comme un ID inconnu | hypothèse | UR-230 |
 | `roles` de l'objet invitation : absent sans rôle, rôles supprimés retirés, rendu aussi sans `MANAGE_GUILD` | champ documenté (`invite.mdx`) ; ces trois points : hypothèses | UR-230 |
 | `uses` d'`INVITE_CREATE` vaut toujours 0, même pour une invitation seedée déjà utilisée | documenté (`gateway-events.mdx`, « Invites ») | — |
 | `CreatedAt` postérieur à l'horloge accepté | décision | — |
@@ -4520,7 +4521,7 @@ Aucun ne change une décision.
 | --- | --- |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-03E | amendement 04H de l'ADR 0004 : `uses` à 0 dans `INVITE_CREATE` (« Invitations par le seed ») |
-| PAR-PERM-06A, 06B | amendement 19B de l'ADR 0019 : emoji d'une autre guilde réduit à `:nom:` sans `USE_EXTERNAL_EMOJIS` (« Emojis externes dans le texte d'un message ») |
+| PAR-PERM-06B | amendement 19B de l'ADR 0019 : sans `USE_EXTERNAL_EMOJIS`, les écritures d'une interaction réduisent aussi l'emoji d'une autre guilde à `:nom:` (« Emojis externes dans le texte d'un message ») |
 
 ## Tests
 
