@@ -90,10 +90,11 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   [ADR 0021](adr/0021-polls.md), « API publique proposée » (proposée ; livré par M4-REST-06A : sondage d'un message
   seedé, `SeededMessageOptions.Poll` ; `Vote`, `RemoveVote` et `EndPoll` sur `SeededTextChannel`, `SeededVoiceChannel`,
   `SeededDMChannel` et `SeededThread`),
-  [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md), « API publique proposée » (proposée, à implémenter par
-  M4-REST-07A à 07C : `ScheduledEvent` sur la guilde et sur un salon vocal ou stage, inscriptions, début, fin et
-  annulation par des gestes de la guilde ; `OpenStage` et `CloseStage` ; `guild.AutoModerationRule`, écrite avec le type
-  de NetCord, et `TriggerAutoModeration`, seul moyen de déclencher une règle),
+  [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md), « API publique proposée » (proposée ; livré par
+  M4-REST-07A : `ScheduledEvent` sur la guilde et sur un salon vocal ou stage, inscriptions, début, fin et annulation
+  par des gestes de la guilde ; livré par M4-REST-07B : `OpenStage` et `CloseStage` ; à implémenter par M4-REST-07C :
+  `guild.AutoModerationRule`, écrite avec le type de NetCord, et `TriggerAutoModeration`, seul moyen de déclencher une
+  règle),
   [ADR 0023](adr/0023-audit-log.md), « API publique proposée » (proposée, à implémenter par M4-REST-08A, 08B et
   08E : `moderatorId` et `reason` facultatifs sur `Ban`, `RemoveMember`, `SetMemberRoles`, `SetMemberNickname`,
   `SetMemberTimeout`, `SetMemberMute`, `SetMemberDeaf`, `DeleteInvite` et `DeleteMessage` ; un geste n'écrit une entrée
@@ -135,7 +136,9 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   [`rest-validation.md`](technical/rest-validation.md), « Sondages (M4-REST-06) » ; dispatchs de vote (06B) : voir
   « Gateway » ; sondage d'une interaction (06C) : voir « Interactions ».
 - Événements planifiés, stage instances, auto-modération : [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md)
-  (proposée, à implémenter par M4-REST-07A à 07E) : un événement externe commence et finit à ses heures par la passe des
+  (proposée ; livré par M4-REST-07A : événements planifiés, état, passe des échéances, routes et seed ; livré par
+  M4-REST-07B : stage instances ; à implémenter : M4-REST-07C, règles d'auto-modération et `TriggerAutoModeration`,
+  puis M4-REST-07D et 07E, Gateway) : un événement externe commence et finit à ses heures par la passe des
   échéances, les autres par une requête ou un geste du seed ; une scène et son événement de stage vont ensemble ; les
   règles sont stockées sans qu'aucun contenu soit jugé. Détail : [`state.md`](technical/state.md),
   [`rest-validation.md`](technical/rest-validation.md) et [`gateway.md`](technical/gateway.md), « Événements planifiés,

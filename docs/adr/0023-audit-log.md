@@ -164,7 +164,7 @@ minuteur ; avec l'horloge par défaut rien n'expire. *Rejeté* : tout rendre ; u
   posé, **sans entrée**, ban compris. Les builders (`TextChannel`, `Role`, `Emoji`…) n'en écrivent jamais.
 - Le modérateur est un membre de la guilde, le bot compris ; ni ses permissions ni la hiérarchie ne sont jugées, comme
   pour tout geste du seed. Modérateur égal à la cible : `RemoveMember` et `DeleteMessage` n'écrivent rien (un départ,
-  une suppression par l'auteur) ; les `SetMember*` écrivent leur entrée, auteur et cible confondus.
+  une suppression par l'auteur) ; `Ban` et les `SetMember*` écrivent leur entrée, auteur et cible confondus.
 - `RemoveMember` garde son nom unique (amendement 04F) : c'est le modérateur nommé qui en fait une expulsion.
 - *Rejetés* : une portée ambiante publique (`using (discord.Seed.ActingAs(mod)) …`), où la raison d'un ban entrerait
   en conflit avec celle de la portée ; le propriétaire pour auteur par défaut (tout test existant recevrait un event de
