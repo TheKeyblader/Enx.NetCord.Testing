@@ -78,7 +78,9 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
-            var id = ResolveNewId(input.Id, ReadClock());
+            var now = ReadClock();
+            var id = ResolveNewId(input.Id, now);
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.EmojiCreate, id, now);
             _assigned.Add(id);
             var emoji = new EmojiEntity(id, input.Name, creatorId, NextOrdinal())
             {
@@ -91,7 +93,9 @@ internal sealed partial class FakeDiscordState
             guild.EmojiIds.Add(id);
 
             PublishGuildEmojisUnderLock(guild);
-            return SnapshotOfUnderLock(emoji);
+            var created = SnapshotOfUnderLock(emoji);
+            RecordAuditUnderLock(audit, AuditChanges.Emoji(before: null, created));
+            return created;
         }
     }
 
@@ -170,7 +174,7 @@ internal sealed partial class FakeDiscordState
                 return missing;
             }
 
-            var changed = false;
+            ImmutableArray<ulong>? newRoles = null;
             if (input.RoleIds.IsSet)
             {
                 var roles = ResolveEmojiRolesUnderLock(caller, guild, requestedRoles);
@@ -179,13 +183,20 @@ internal sealed partial class FakeDiscordState
                     return roles.Failure;
                 }
 
-                // Compared as a set: the same roles in another order change nothing.
-                if (!emoji.RoleIds.ToHashSet().SetEquals(roleIds))
-                {
-                    emoji.RoleIds.Clear();
-                    emoji.RoleIds.AddRange(roleIds);
-                    changed = true;
-                }
+                newRoles = roleIds;
+            }
+
+            var before = SnapshotOfUnderLock(emoji);
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.EmojiUpdate, emoji.Id, instant: null);
+
+            var changed = false;
+
+            // Compared as a set: the same roles in another order change nothing.
+            if (newRoles is { } replacement && !emoji.RoleIds.ToHashSet().SetEquals(replacement))
+            {
+                emoji.RoleIds.Clear();
+                emoji.RoleIds.AddRange(replacement);
+                changed = true;
             }
 
             if (input.Name is { } name && !string.Equals(emoji.Name, name, StringComparison.Ordinal))
@@ -199,7 +210,9 @@ internal sealed partial class FakeDiscordState
                 PublishGuildEmojisUnderLock(guild);
             }
 
-            return SnapshotOfUnderLock(emoji);
+            var updated = SnapshotOfUnderLock(emoji);
+            RecordAuditUnderLock(audit, AuditChanges.Emoji(before, updated));
+            return updated;
         }
     }
 
@@ -227,9 +240,12 @@ internal sealed partial class FakeDiscordState
                 return missing;
             }
 
+            var deleted = SnapshotOfUnderLock(found.Emoji);
+            var audit = PrepareAuditUnderLock(found.Guild, AuditLogAction.EmojiDelete, emojiId, instant: null);
             _emojis.Remove(emojiId);
             found.Guild.EmojiIds.Remove(emojiId);
             PublishGuildEmojisUnderLock(found.Guild);
+            RecordAuditUnderLock(audit, AuditChanges.Emoji(deleted, after: null));
             return true;
         }
     }

@@ -46,7 +46,7 @@ public sealed class WebhookResourceRouteTests
         Assert.Equal(discord.ApplicationId, webhook.Creator!.Id);
         Assert.Equal(68, webhook.Token.Length);
         Assert.NotNull(webhook.AvatarHash);
-        var updated = Assert.IsType<WebhooksUpdated>(Assert.Single(Drain(subscription)));
+        var updated = Assert.IsType<WebhooksUpdated>(Assert.Single(Drain(subscription).WithoutAuditEntry(AuditLogAction.WebhookCreate)));
         Assert.Equal((guild.Id, general.Id), (updated.GuildId, updated.ChannelId));
         var listed = Assert.IsType<IncomingWebhook>(Assert.Single(await rest.GetChannelWebhooksAsync(general.Id, cancellationToken: Ct)));
         Assert.Equal((webhook.Id, webhook.Token), (listed.Id, listed.Token));
@@ -274,7 +274,12 @@ public sealed class WebhookResourceRouteTests
         );
 
         Assert.Equal(("renamed", other.Id, webhook.Token), (moved.Name, moved.ChannelId, ((IncomingWebhook)moved).Token));
-        Assert.Equal([general.Id, other.Id], Drain(subscription).Select(change => Assert.IsType<WebhooksUpdated>(change).ChannelId));
+        Assert.Equal(
+            [general.Id, other.Id],
+            Drain(subscription)
+                .WithoutAuditEntry(AuditLogAction.WebhookUpdate)
+                .Select(change => Assert.IsType<WebhooksUpdated>(change).ChannelId)
+        );
         Assert.Empty(await rest.GetChannelWebhooksAsync(general.Id, cancellationToken: Ct));
     }
 
@@ -440,7 +445,7 @@ public sealed class WebhookResourceRouteTests
 
         await rest.DeleteWebhookAsync(webhook.Id, cancellationToken: Ct);
 
-        Assert.IsType<WebhooksUpdated>(Assert.Single(Drain(subscription)));
+        Assert.IsType<WebhooksUpdated>(Assert.Single(Drain(subscription).WithoutAuditEntry(AuditLogAction.WebhookDelete)));
         AssertError(
             await Assert.ThrowsAsync<RestException>(() => rest.GetWebhookAsync(webhook.Id, cancellationToken: Ct)),
             HttpStatusCode.NotFound,

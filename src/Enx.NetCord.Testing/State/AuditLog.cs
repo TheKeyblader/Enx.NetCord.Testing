@@ -27,10 +27,24 @@ internal static class AuditLogAction
     public const int RoleUpdate = 31;
     public const int RoleDelete = 32;
     public const int RolePositionUpdate = 33;
+    public const int InviteCreate = 40;
+    public const int InviteDelete = 42;
+    public const int WebhookCreate = 50;
+    public const int WebhookUpdate = 51;
+    public const int WebhookDelete = 52;
+    public const int EmojiCreate = 60;
+    public const int EmojiUpdate = 61;
+    public const int EmojiDelete = 62;
     public const int MessageDelete = 72;
     public const int MessageBulkDelete = 73;
     public const int MessagePin = 74;
     public const int MessageUnpin = 75;
+    public const int StickerCreate = 90;
+    public const int StickerUpdate = 91;
+    public const int StickerDelete = 92;
+    public const int ThreadCreate = 110;
+    public const int ThreadUpdate = 111;
+    public const int ThreadDelete = 112;
 }
 
 /// <summary>Who the entries written in a flow of execution are signed by (<see cref="FakeDiscordState.ActAs"/>).</summary>
@@ -168,4 +182,11 @@ internal sealed record AuditLogQuery(ulong? UserId, int? Action, ulong? TargetId
 /// <summary>A page of an audit log, detached.</summary>
 /// <param name="Entries">The entries, by descending ID, ascending when the query has <c>after</c> alone.</param>
 /// <param name="Users">The authors of those entries and the users they are about, by ascending ID, each once.</param>
-internal sealed record AuditLogPage(ImmutableArray<AuditLogEntrySnapshot> Entries, ImmutableArray<UserSnapshot> Users);
+internal sealed record AuditLogPage(ImmutableArray<AuditLogEntrySnapshot> Entries, ImmutableArray<UserSnapshot> Users)
+{
+    /// <summary>Gets the webhooks those entries are about and that still exist, by ascending ID.</summary>
+    public ImmutableArray<WebhookDetails> Webhooks { get; init; } = [];
+
+    /// <summary>Gets the threads those entries are about and that still exist, by ascending ID.</summary>
+    public ImmutableArray<ChannelSnapshot> Threads { get; init; } = [];
+}

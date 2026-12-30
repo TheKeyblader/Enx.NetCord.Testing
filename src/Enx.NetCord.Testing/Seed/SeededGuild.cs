@@ -490,19 +490,32 @@ public sealed class SeededGuild
         return userId;
     }
 
-    /// <summary>Deletes a live invite of this guild, as a moderator would; the Gateway sends <c>INVITE_DELETE</c>.</summary>
+    /// <summary>
+    /// Deletes a live invite of this guild, as a moderator would; the Gateway sends <c>INVITE_DELETE</c>. With a moderator, an
+    /// INVITE_DELETE audit log entry names them.
+    /// </summary>
     /// <remarks>
-    /// The operation of <c>DELETE /invites/{code}</c>, with no REST request. No permission is checked and no ID is allocated; it works in a
-    /// guild without the bot, where nothing is dispatched. A code is unique in a fake and case-sensitive.
+    /// The operation of <c>DELETE /invites/{code}</c>, with no REST request. No permission is checked; it works in a guild without the bot,
+    /// where nothing is dispatched. A code is unique in a fake and case-sensitive. Without a moderator no audit log entry is written, and no
+    /// ID is allocated.
     /// </remarks>
     /// <param name="code">The code of an invite to a channel of this guild.</param>
+    /// <param name="moderatorId">The member who deletes, the bot included, or <see langword="null"/> to write no audit log entry.</param>
+    /// <param name="reason">
+    /// The reason of the audit log entry, at most 512 characters, or <see langword="null"/> for none, as is a blank one; needs
+    /// <paramref name="moderatorId"/>.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="code"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="reason"/> is longer than 512 characters, or is given without <paramref name="moderatorId"/>.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The code is not a live invite of this guild: it does not exist, belongs to another guild, has expired or was used up. Nothing is
-    /// written.
+    /// The code is not a live invite of this guild: it does not exist, belongs to another guild, has expired or was used up; or the moderator
+    /// is not a member of the guild. Nothing is written.
     /// </exception>
-    public void DeleteInvite(string code) => SeedGuard.DeleteInvite(_fake, Id, code);
+    public void DeleteInvite(string code, ulong? moderatorId = null, string? reason = null) =>
+        SeedGuard.DeleteInvite(_fake, Id, code, moderatorId, reason);
 
     /// <summary>Creates an external scheduled event: it happens at a place that is not a channel, and has an end.</summary>
     /// <remarks>

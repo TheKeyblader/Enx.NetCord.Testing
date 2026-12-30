@@ -806,6 +806,8 @@ internal static class SeedGuard
         );
         fake.ThrowIfDisposed();
 
+        // The invite names its inviter, who signs its audit log entry.
+        using var origin = fake.State.ActAs(new AuditOrigin(inviterId, Reason: null));
         var result = fake.State.CreateChannelInvite(StateCaller.Fixture, input);
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.InviteAlreadyExpired)
         {
@@ -824,14 +826,19 @@ internal static class SeedGuard
     /// <param name="fake">The fake.</param>
     /// <param name="guildId">The guild the invite belongs to.</param>
     /// <param name="code">The invite code.</param>
+    /// <param name="moderatorId">The member who signs the audit log entry, or <see langword="null"/> to write none.</param>
+    /// <param name="reason">The reason of the audit log entry, or <see langword="null"/> for none.</param>
     /// <exception cref="ArgumentNullException"><paramref name="code"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="reason"/> is too long, or given without a moderator.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The code is not a live invite of the guild.</exception>
-    public static void DeleteInvite(FakeDiscord fake, ulong guildId, string code)
+    /// <exception cref="InvalidOperationException">The code is not a live invite of the guild, or the moderator is not a member of the guild.</exception>
+    public static void DeleteInvite(FakeDiscord fake, ulong guildId, string code, ulong? moderatorId, string? reason)
     {
+        reason = ReadModeratorReason(moderatorId, reason);
         ArgumentNullException.ThrowIfNull(code);
         fake.ThrowIfDisposed();
 
+        using var origin = ActAsModerator(fake, guildId, moderatorId, reason);
         var result = fake.State.DeleteInvite(StateCaller.Fixture, code, guildId);
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UnknownInvite)
         {

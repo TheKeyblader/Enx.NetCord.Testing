@@ -116,6 +116,7 @@ internal sealed partial class FakeDiscordState
             var now = instant ?? ReadClock();
             var id = origin?.Id ?? ResolveNewId(input.Id, now);
             ulong? newSystemId = origin is not null && parent.LastMessageId != origin.Id ? ResolveNewId(null, now) : null;
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.ThreadCreate, id, now);
             _assigned.Add(id);
 
             var kind = (ChannelKind)requested;
@@ -197,6 +198,7 @@ internal sealed partial class FakeDiscordState
                 Publish(new ThreadUpdated(NextChangeNumber(), snapshot, Unarchived: false));
             }
 
+            RecordAuditUnderLock(audit, AuditChanges.Thread(before: null, snapshot));
             return snapshot;
         }
     }

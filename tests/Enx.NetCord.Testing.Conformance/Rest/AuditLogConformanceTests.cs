@@ -98,4 +98,34 @@ public sealed class AuditLogConformanceTests
         Assert.Equal((role.Id, "Muted"), (entries[5].Options!.Id!.Value, entries[5].Options!.RoleName!));
         ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/audit-logs");
     }
+
+    // The entries of the invites, the webhooks, the emojis and the threads (M4-REST-08E), with the `webhooks` and `threads` lists of the
+    // response filled.
+    [Fact]
+    [Parity("GET /guilds/{guild_id}/audit-logs")]
+    public async Task GetGuildAuditLogAsync_EntriesWithWebhooksAndThreads_ConformsToTheContract()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        await rest.CreateGuildChannelInviteAsync(general.Id, cancellationToken: Ct);
+        await rest.CreateWebhookAsync(general.Id, new("hook"), cancellationToken: Ct);
+        await rest.CreateGuildEmojiAsync(guild.Id, new("wave", new(ImageFormat.Png, Png)), cancellationToken: Ct);
+        await rest.CreateGuildThreadAsync(
+            general.Id,
+            new GuildThreadProperties("topic") { ChannelType = ChannelType.PublicGuildThread },
+            cancellationToken: Ct
+        );
+
+        var entries = await rest.GetGuildAuditLogAsync(guild.Id).ToListAsync(Ct);
+
+        Assert.Equal([110, 60, 50, 40], entries.Select(entry => (int)entry.ActionType));
+        Assert.Single(entries[0].Data.Webhooks);
+        Assert.Single(entries[0].Data.Threads);
+        ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/audit-logs");
+    }
+
+    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 }

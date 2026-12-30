@@ -4,7 +4,9 @@ using System.Globalization;
 using System.Text.Json;
 using Enx.NetCord.Testing.Rest.Routes.Channels;
 using Enx.NetCord.Testing.Rest.Routes.Roles;
+using Enx.NetCord.Testing.Rest.Routes.Threads;
 using Enx.NetCord.Testing.Rest.Routes.Users;
+using Enx.NetCord.Testing.Rest.Routes.Webhooks;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 
@@ -14,7 +16,13 @@ namespace Enx.NetCord.Testing.Rest.Routes.AuditLog;
 internal static class AuditLogWire
 {
     public static GuildAuditLogResponse ToAuditLog(AuditLogPage page) =>
-        new() { Entries = [.. page.Entries.Select(ToEntry)], Users = [.. page.Users.Select(UserWire.ToUser)] };
+        new()
+        {
+            Entries = [.. page.Entries.Select(ToEntry)],
+            Users = [.. page.Users.Select(UserWire.ToUser)],
+            Webhooks = [.. page.Webhooks.Select(webhook => WebhookWire.ToWebhook(webhook, withUser: true, withToken: false))],
+            Threads = [.. page.Threads.Select(ThreadWire.ToThread)],
+        };
 
     public static AuditLogEntryResponse ToEntry(AuditLogEntrySnapshot entry) =>
         new()

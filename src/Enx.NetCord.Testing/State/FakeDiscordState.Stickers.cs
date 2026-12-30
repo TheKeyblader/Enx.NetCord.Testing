@@ -60,7 +60,9 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
-            var id = ResolveNewId(input.Id, ReadClock());
+            var now = ReadClock();
+            var id = ResolveNewId(input.Id, now);
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.StickerCreate, id, now);
             _assigned.Add(id);
             var sticker = new StickerEntity(id, guild.Id, creatorId, NextOrdinal())
             {
@@ -74,7 +76,9 @@ internal sealed partial class FakeDiscordState
             guild.StickerIds.Add(id);
 
             PublishGuildStickersUnderLock(guild);
-            return SnapshotOfUnderLock(sticker);
+            var created = SnapshotOfUnderLock(sticker);
+            RecordAuditUnderLock(audit, AuditChanges.Sticker(before: null, created));
+            return created;
         }
     }
 
@@ -161,6 +165,9 @@ internal sealed partial class FakeDiscordState
                 return missing;
             }
 
+            var before = SnapshotOfUnderLock(sticker);
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.StickerUpdate, sticker.Id, instant: null);
+
             var changed = false;
             if (input.Name is { } name && !string.Equals(sticker.Name, name, StringComparison.Ordinal))
             {
@@ -185,7 +192,9 @@ internal sealed partial class FakeDiscordState
                 PublishGuildStickersUnderLock(guild);
             }
 
-            return SnapshotOfUnderLock(sticker);
+            var updated = SnapshotOfUnderLock(sticker);
+            RecordAuditUnderLock(audit, AuditChanges.Sticker(before, updated));
+            return updated;
         }
     }
 
@@ -210,9 +219,12 @@ internal sealed partial class FakeDiscordState
                 return missing;
             }
 
+            var deleted = SnapshotOfUnderLock(found.Sticker);
+            var audit = PrepareAuditUnderLock(found.Guild, AuditLogAction.StickerDelete, stickerId, instant: null);
             _stickers.Remove(stickerId);
             found.Guild.StickerIds.Remove(stickerId);
             PublishGuildStickersUnderLock(found.Guild);
+            RecordAuditUnderLock(audit, AuditChanges.Sticker(deleted, after: null));
             return true;
         }
     }

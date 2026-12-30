@@ -230,7 +230,7 @@ public sealed class ReadAndDeleteInviteTests
         var read = await Assert.ThrowsAsync<RestException>(() => rest.GetInviteAsync(created.Code, cancellationToken: Ct));
         AssertError(read, HttpStatusCode.NotFound, 10006);
         Assert.Empty(await rest.GetGuildChannelInvitesAsync(general.Id, cancellationToken: Ct));
-        var fact = Assert.IsType<InviteDeleted>(Assert.Single(Drain(subscription)));
+        var fact = Assert.IsType<InviteDeleted>(Assert.Single(Drain(subscription).WithoutAuditEntry(AuditLogAction.InviteDelete)));
         Assert.Equal((created.Code, guild.Id, general.Id), (fact.Invite.Code, fact.Invite.GuildId, fact.Invite.ChannelId));
         discord.Recorded.ShouldHaveRequestedOnce($"DELETE /invites/{created.Code}");
     }

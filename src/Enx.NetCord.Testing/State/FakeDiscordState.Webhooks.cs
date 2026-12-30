@@ -113,7 +113,9 @@ internal sealed partial class FakeDiscordState
             }
 
             var botId = _botId ?? throw new InvalidOperationException("The fake has no bot identity.");
-            var id = ResolveNewId(null, ReadClock());
+            var now = ReadClock();
+            var id = ResolveNewId(null, now);
+            var audit = PrepareAuditUnderLock(_guilds[channel.GuildId!.Value], AuditLogAction.WebhookCreate, id, now);
             _assigned.Add(id);
             var webhook = new WebhookEntity(id, channel.GuildId!.Value, botId, input.CreatorId, WebhookTokenOf(id), NextOrdinal())
             {
@@ -123,6 +125,7 @@ internal sealed partial class FakeDiscordState
             };
             _webhooks.Add(id, webhook);
             Publish(new WebhooksUpdated(NextChangeNumber(), webhook.GuildId, webhook.ChannelId));
+            RecordAuditUnderLock(audit, AuditChanges.Webhook(before: null, webhook.ToSnapshot()));
             return DetailsOf(webhook);
         }
     }
@@ -608,8 +611,11 @@ internal sealed partial class FakeDiscordState
         return message;
     }
 
+    // Both route families write the audit log entry here: the token routes have no author (ADR 0023, § 1), so theirs records nothing.
     private WebhookDetails ApplyWebhookChangeUnderLock(WebhookEntity webhook, ModifyWebhookInput input)
     {
+        var before = webhook.ToSnapshot();
+        var audit = PrepareAuditUnderLock(_guilds[webhook.GuildId], AuditLogAction.WebhookUpdate, webhook.Id, instant: null);
         webhook.Name = input.Name ?? webhook.Name;
         if (input.ChangeAvatar)
         {
@@ -623,14 +629,17 @@ internal sealed partial class FakeDiscordState
         }
 
         Publish(new WebhooksUpdated(NextChangeNumber(), webhook.GuildId, webhook.ChannelId));
+        RecordAuditUnderLock(audit, AuditChanges.Webhook(before, webhook.ToSnapshot()));
         return DetailsOf(webhook);
     }
 
     private WebhookDetails RemoveWebhookUnderLock(WebhookEntity webhook)
     {
         var details = DetailsOf(webhook);
+        var audit = PrepareAuditUnderLock(_guilds[webhook.GuildId], AuditLogAction.WebhookDelete, webhook.Id, instant: null);
         _webhooks.Remove(webhook.Id);
         Publish(new WebhooksUpdated(NextChangeNumber(), webhook.GuildId, webhook.ChannelId));
+        RecordAuditUnderLock(audit, AuditChanges.Webhook(details.Webhook, after: null));
         return details;
     }
 

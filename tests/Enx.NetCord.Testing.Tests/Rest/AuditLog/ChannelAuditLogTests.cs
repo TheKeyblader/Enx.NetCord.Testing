@@ -195,11 +195,14 @@ public sealed class ChannelAuditLogTests
 
         await rest.DeleteChannelAsync(doomed.Id, Reason("cleanup"), Ct);
 
-        var entry = Assert.Single(await ReadLogAsync(rest, guild.Id));
+        // The webhook and the invite have the entry of their creation only: leaving with their channel writes nothing.
+        var log = await ReadLogAsync(rest, guild.Id);
         Assert.Equal(
-            (AuditLogEvent.ChannelDelete, discord.ApplicationId, doomed.Id, "cleanup"),
-            (entry.ActionType, entry.UserId!.Value, entry.TargetId!.Value, entry.Reason!)
+            [AuditLogEvent.WebhookCreate, AuditLogEvent.InviteCreate, AuditLogEvent.ChannelDelete],
+            log.Select(written => written.ActionType)
         );
+        var entry = log[^1];
+        Assert.Equal((discord.ApplicationId, doomed.Id, "cleanup"), (entry.UserId!.Value, entry.TargetId!.Value, entry.Reason!));
         var overwrite = $"{{\"id\":\"{guild.Id}\",\"type\":0,\"allow\":\"0\",\"deny\":\"{(ulong)Permissions.SendMessages}\"}}";
         Assert.Equal(
             [

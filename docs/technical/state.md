@@ -4746,13 +4746,14 @@ ne sont pas mis en file (documenté, `threads.mdx`), sauf un `ThreadMembersUpdat
   - **échu** : l'horloge seule n'ouvre aucun commit, donc rien ne part, et le geste suivant se compare à une vue déjà rendue.
     Les events du fil arrivent de nouveau, sans que le bot ait reçu son `THREAD_CREATE`.
 
-## Journal d'audit (M4-REST-08A à 08D livrés ; 08E et 08F à implémenter)
+## Journal d'audit (M4-REST-08A à 08E livrés ; 08F à implémenter)
 
 Décision : [ADR 0023](../adr/0023-audit-log.md) (proposée). **08A est livré** : modèle, origine, enregistreur, lecture,
 expulsion, bans et gestes `Ban` et `RemoveMember`. **08B est livré** : `changes`, `options`, fusion, membres, messages,
 pins et les gestes du seed correspondants. **08D est livré** : guilde, salons, overwrites, rôles, lots de positions et
-la comparaison (`State/AuditChanges.cs`). Restent, l'un après l'autre : **08E** (invitations, webhooks, emojis,
-stickers, fils), **08F** (objets de l'ADR 0022). Route, query, rendu, raison et
+la comparaison (`State/AuditChanges.cs`). **08E est livré** : invitations, webhooks, emojis et stickers de guilde,
+fils, listes `webhooks` et `threads` de la lecture, gestes `DeleteInvite` et `Invite`. Reste **08F** (objets de
+l'ADR 0022). Route, query, rendu, raison et
 hypothèses AL1 à AL20 : [`rest-validation.md`](rest-validation.md), section de même nom ; dispatch (08C) :
 [`gateway.md`](gateway.md), section de même nom. Chaque lot récrit sa partie telle que livrée et retire sa ligne de
 « À implémenter ».
@@ -4794,9 +4795,9 @@ handler ne change. `IsAuditAuthor(userId)` dit à une opération qu'elle agit su
 | `RestPipeline`, autour de l'appel du handler | `ReceivesAuditOrigin` : l'appelant résolu est le bot, la méthode n'est pas `GET`, **et** le template de la route n'a ni `{webhook_token}` ni `{interaction_token}` ; sinon il pose `null` | son ID ; `FakeRestRequest.AuditLogReason`, `null` si vide ou fait d'espaces |
 | `SeedGuard` (`ActAsModerator`), autour de l'opération | le geste reçoit un `moderatorId` ; sinon il pose `null` | cet ID ; la raison du geste |
 | `SeedGuard.PinMessage`, autour de l'opération | toujours : le pin nomme déjà son auteur | le `userId` du geste, membre ou non ; aucune raison |
+| `SeedGuard.CreateInvite`, autour de l'opération | toujours : l'invitation nomme déjà son auteur | l'`inviterId` du geste, membre ou non ; aucune raison |
 
-À implémenter : les autres gestes qui nomment déjà leur auteur posent la même origine (`Invite` en 08E, créateur d'un
-événement en 08F).
+À implémenter (08F) : le créateur d'un événement, qui nomme déjà son auteur, pose la même origine.
 
 Sans origine, la préparation ne rend rien : c'est la règle « pas d'auteur, pas d'entrée », pour les builders du seed et
 les gestes sans modérateur. Le pipeline pose l'origine dans sa méthode `async` (la valeur ne survit pas à son retour) ;
@@ -4879,7 +4880,7 @@ dans le même test sont décalés : chaque lot ajuste les tests qui comparent un
 qui comptent les faits ou les frames (`State/StateTestSupport.WithoutAuditEntry`). Une modification **sans effet**
 comparée décale aussi : son `changes` n'est connu qu'après l'écriture, donc elle réserve un ID à la préparation, puis
 l'abandonne (un `PATCH` d'un rôle avec son nom actuel consomme un Snowflake). Une XML doc qui dit « no ID is allocated »
-devient fausse dès qu'un modérateur est nommé, et le lot la corrige (reste : `DeleteInvite` en 08E).
+devient fausse dès qu'un modérateur est nommé, et le lot la corrige.
 
 ### Lecture
 
@@ -4895,14 +4896,19 @@ sous le verrou pour `Bot` (`RoutePermissions.ViewAuditLog`), puis :
 - **utilisateurs** des seules entrées rendues, par ID croissant et sans doublon : les auteurs, et les cibles qui sont un
   ID de `_users` (les ID sont uniques dans le fake, et l'ID d'un webhook n'y est pas).
 
-À implémenter (08E, 08F) : `Webhooks`, `Threads`, `ScheduledEvents` et `AutoModerationRules` de la page, les cibles des
-actions correspondantes qui existent encore, par ID croissant. La route rend ces listes vides d'ici là.
+La page porte aussi `Webhooks` (`WebhookDetails`) et `Threads` (`ChannelSnapshot`) : les cibles des entrées **rendues**
+dont l'action est dans la plage des webhooks (50 à 52) ou des fils (110 à 112) et qui existent encore, chacune une
+fois, par ID croissant (`TargetsOf`). Un objet supprimé n'y est pas. La vue du bot sur le salon n'est pas jugée :
+`VIEW_AUDIT_LOG` suffit (hypothèse, AL4). Comme une page peut montrer des fils, `ListAuditLog` archive d'abord les fils
+dus de la guilde (`RunDeadlinesUnderLock`), comme toute opération qui en montre un (ADR 0020, § 5).
+
+À implémenter (08F) : `ScheduledEvents` et `AutoModerationRules` de la page. La route rend ces listes vides d'ici là.
 
 ### Actions par opération
 
 « Écrit » suppose une origine et un effet : l'opération n'enregistre un brouillon que là où elle change quelque chose
-(le dépin d'un message non épinglé publie ses faits et n'écrit rien). Les lignes 08A, 08B et 08D sont livrées ; les
-autres sont à implémenter.
+(le dépin d'un message non épinglé publie ses faits et n'écrit rien). Les lignes 08A à 08E sont livrées ; celles de
+08F sont à implémenter. ADR 0023, § 2 : 41 (modification d'une invitation) n'est jamais produite, faute de route.
 
 | Lot | Opération | Action, cible | `changes`, `options` | N'écrit pas |
 | --- | --- | --- | --- | --- |
@@ -4916,24 +4922,27 @@ autres sont à implémenter.
 | 08B | `BulkDeleteMessages` | 73, le salon | `count` = messages supprimés ; fusion | aucun message supprimé |
 | 08B | `PinMessage`, `UnpinMessage` | 74, 75, l'auteur du message (AL8) | `channel_id`, `message_id` | DM ; message déjà épinglé, ou non épinglé |
 | 08D | `UpdateGuild` | 1, la guilde | comparaison | aucun réglage changé |
-| 08D | `CreateGuildChannel`, `UpdateChannel`, `DeleteChannel` | 10, 11, 12, le salon | comparaison ; `permission_overwrites` à la création et à la suppression seulement | ce que la suppression emporte, enfants d'une catégorie compris ; group DM ; `PATCH` sans changement ou de la seule `position` ; fil (08E) |
+| 08D | `CreateGuildChannel`, `UpdateChannel`, `DeleteChannel` | 10, 11, 12, le salon | comparaison ; `permission_overwrites` à la création et à la suppression seulement | ce que la suppression emporte, enfants d'une catégorie, invitations, webhooks et fils compris ; group DM ; `PATCH` sans changement ou de la seule `position` ; fil (110 à 112) |
 | 08D | `SetChannelOverwrite`, `DeleteChannelOverwrite`, et les overwrites d'un `UpdateChannel` (AL17 : après la 11, ajoutés ou modifiés dans l'ordre de la nouvelle liste, puis retirés dans celui de l'ancienne) | 13, 14, 15, le salon ; une entrée par overwrite | `id`, `type`, `allow`, `deny` (clés supposées, AL13) ; options `id`, `type`, `role_name` pour un rôle (documentées) | overwrite écrit tel qu'il est ; enfants synchronisés |
 | 08D | `UpdateChannelPositions`, `UpdateRolePositions` | 16, 33, cible `null` (AL16) | `count` = salons ou rôles déplacés ; fusion | rien ne bouge ; overwrites copiés par `lock_permissions` |
 | 08D | `CreateGuildRole`, `UpdateGuildRole`, `DeleteGuildRole` | 30, 31, 32, le rôle | comparaison | ce qu'un rôle supprimé emporte (`MemberUpdated`, overwrites, restrictions d'emojis) ; le rôle géré du bot, créé avec sa guilde |
-| 08E | création, suppression d'une invitation | 40, 42, cible `null` | `code`, `channel_id`, `inviter_id`, `max_uses`, `uses`, `max_age`, `temporary` | invitation réutilisée, expirée, épuisée, emportée |
-| 08E | webhooks, emojis, stickers de guilde | 50 à 52, 60 à 62, 90 à 92, l'objet | comparaison ; `avatar_hash` pour un webhook | routes à jeton (pas d'origine) ; emojis d'application |
-| 08E | création (les trois routes), `PATCH`, suppression d'un fil | 110, 111, 112, le fil | comparaison | archivage par l'horloge (origine suspendue), désarchivage par un message |
+| 08E | `CreateChannelInvite`, `DeleteInvite` | 40, 42, cible `null` | comparaison, contre l'absent | invitation réutilisée (aucune création), expirée (purge, même pendant une écriture du bot), épuisée, emportée avec son salon. Seule une adhésion épuise une invitation, et seul le seed en fait une par invitation (`SeededMemberOptions.InviteCode`, sans origine) : aucune écriture du bot ne le peut |
+| 08E | `CreateWebhook`, `ModifyWebhook` (`ApplyWebhookChangeUnderLock`), `DeleteWebhook` (`RemoveWebhookUnderLock`) ; `CreateGuildEmoji`, `UpdateGuildEmoji`, `DeleteGuildEmoji` ; `CreateGuildSticker`, `UpdateGuildSticker`, `DeleteGuildSticker` | 50 à 52, 60 à 62, 90 à 92, l'objet | comparaison | routes à jeton (pas d'origine) ; `PATCH` sans changement ; emojis d'application ; restriction d'un emoji retirée avec un rôle ; webhooks emportés avec leur salon |
+| 08E | `CreateThread` (depuis un salon ou un message), `CreatePost` (forum, media), `UpdateThread`, `DeleteChannel` d'un fil | 110, 111, 112, le fil | comparaison | archivage par l'horloge (origine suspendue), désarchivage par un message, membres d'un fil, fils emportés avec leur salon ; `SetThreadArchival` du seed |
 | 08F | événements planifiés | 100, 101, 102, l'événement | comparaison | passe des échéances (origine suspendue) |
 | 08F | scènes | 83, 84, 85, la scène, par son ID (AL8) | comparaison ; options `channel_id` (documentée) | scène ouverte ou fermée par son événement : une seule entrée, celle du geste |
 | 08F | règles d'auto-modération | 140, 141, 142, la règle | comparaison | — |
 | 08F | `TriggerAutoModeration` | 143, 144, 145, le membre, par action exécutée | `auto_moderation_rule_name`, `auto_moderation_rule_trigger_type`, `channel_id` | action sautée |
 
-**Comparaison** (`State/AuditChanges.cs` : `Guild`, `Channel`, `Overwrite`, `Role`) : une fonction par objet, de deux
-snapshots (`null` pour l'absent) vers `ImmutableArray<AuditChange>`. Une clé par propriété du DTO de réponse de l'objet
-qui vient du snapshot, nommée comme elle ; `null` d'un côté omet ce côté, et un champ sans valeur des deux côtés n'est
-pas un changement. Exclus : `id`, `guild_id`, `position` (actions 16 et 33), et tout champ dérivé ou de lecture
-(compteurs, `last_message_id`, `last_pin_timestamp`, permissions calculées). Exceptions documentées pour 08E :
-`channel_id` d'une invitation, `avatar_hash` d'un webhook. Les clés, dans l'ordre où elles sont écrites (AL13) :
+**Comparaison** (`State/AuditChanges.cs` : `Guild`, `Channel`, `Overwrite`, `Role`, `Invite`, `Webhook`, `Emoji`,
+`Sticker`, `Thread`) : une fonction par objet, de deux snapshots (`null` pour l'absent) vers
+`ImmutableArray<AuditChange>`. Une clé par champ stocké de l'objet, nommée comme dans sa réponse ; `null` d'un côté
+omet ce côté, et un champ sans valeur des deux côtés n'est pas un changement. Une chaîne vide est une valeur (la
+`description` `""` d'un sticker s'écrit). Exclus : `id`, `guild_id`, `position` (actions 16 et 33), tout champ dérivé
+ou de lecture (compteurs, horodatages, `last_message_id`, permissions calculées), les constantes (`type` d'un webhook
+ou d'un sticker, `require_colons`, `managed` d'un emoji) et le créateur (`user`). Le **jeton d'un webhook est un
+secret** : il n'est jamais un changement. Deux noms propres au journal (documentés) : `channel_id` d'une invitation,
+`avatar_hash` d'un webhook. Les clés, dans l'ordre où elles sont écrites (AL13) :
 
 | Objet | Clés |
 | --- | --- |
@@ -4941,17 +4950,23 @@ pas un changement. Exclus : `id`, `guild_id`, `position` (actions 16 et 33), et 
 | salon (10 à 12) | `type`, `flags`, `name`, `parent_id`, `rate_limit_per_user`, `topic`, `bitrate`, `user_limit`, `rtc_region`, `nsfw`, `video_quality_mode`, `default_auto_archive_duration`, `default_thread_rate_limit_per_user`, `available_tags`, `default_reaction_emoji`, `default_sort_order`, `default_forum_layout` ; `permission_overwrites` à la création et à la suppression. Un champ que la famille du salon n'a pas n'a pas de valeur |
 | overwrite (13 à 15) | `id`, `type`, `allow`, `deny` |
 | rôle (30 à 32) | `name`, `permissions`, `color`, `colors`, `hoist`, `managed`, `mentionable`, `icon`, `unicode_emoji` |
+| invitation (40, 42) | `code`, `channel_id`, `inviter_id`, `max_uses`, `uses`, `max_age`, `temporary` ; puis, quand l'invitation les porte, `target_type`, `target_user`, `target_application` (ID) et `roles` (tableau des ID gardés, un rôle supprimé depuis compris), nommés comme dans l'objet invitation (clés non documentées pour le journal : hypothèse, UR-245) |
+| webhook (50 à 52) | `name`, `channel_id`, `avatar_hash`, `application_id` |
+| emoji (60 à 62) | `name`, `roles` (tableau d'ID en chaînes), `animated`, `available` |
+| sticker (90 à 92) | `name`, `tags`, `format_type`, `description`, `available` |
+| fil (110 à 112) | `type`, `flags`, `name`, `parent_id`, `rate_limit_per_user`, `owner_id`, `archived`, `auto_archive_duration`, `locked`, `invitable` (fil privé seulement), `applied_tags` (posts seulement, tableau d'ID en chaînes) |
 
 `features` et `owner_id` sont comparés bien qu'aucune opération journalisée ne les change encore (M4-REST-10D pour les
 premières). Du DTO d'un rôle, `tags` et `flags` sont dérivés ou constants.
 
 ### Seed
 
-API : ADR 0023, « API publique proposée » : neuf gestes. `Ban` et `RemoveMember` sont livrés (08A) ; `SetMemberRoles`,
-`SetMemberNickname`, `SetMemberTimeout`, `SetMemberMute`, `SetMemberDeaf` et `DeleteMessage` aussi (08B, `DeleteMessage`
-sur `SeededTextChannel`, `SeededVoiceChannel` et `SeededThread`, pas sur `SeededDMChannel`) ; `DeleteInvite` (08E) est à
-implémenter. `SeedGuard` fait trois contrôles de plus avant l'opération (la raison avant tout autre contrôle,
-`ReadModeratorReason` ; le modérateur après les contrôles d'argument, `ActAsModerator`) :
+API : ADR 0023, « API publique proposée » : neuf gestes, tous livrés. `Ban` et `RemoveMember` (08A) ;
+`SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`, `SetMemberMute`, `SetMemberDeaf` et `DeleteMessage` (08B,
+`DeleteMessage` sur `SeededTextChannel`, `SeededVoiceChannel` et `SeededThread`, pas sur `SeededDMChannel`) ;
+`SeededGuild.DeleteInvite(code, moderatorId, reason)` (08E). `SeedGuard` fait trois contrôles de plus avant
+l'opération (la raison avant tout autre contrôle, `ReadModeratorReason` ; le modérateur après les contrôles
+d'argument, `ActAsModerator`) :
 
 | Contrôle | Refus |
 | --- | --- |
@@ -4965,7 +4980,7 @@ implémenter. `SeedGuard` fait trois contrôles de plus avant l'opération (la r
   la même opération que la route, dans la portée de `ActAsModerator`, qui pose `null` sans modérateur et efface donc
   une origine ambiante (un geste appelé pendant un handler du bot n'est pas signé par le bot). `DeleteMessage` d'un
   salon inconnu ou sans guilde ne nomme personne et laisse l'opération répondre. `SetMemberMute` et `SetMemberDeaf`
-  écrivent 24 (`mute`, `deaf`) ; `DeleteInvite` écrira 42, comme la route.
+  écrivent 24 (`mute`, `deaf`) ; `DeleteInvite` écrit 42, comme la route.
 - **Modérateur égal à la cible** : `RemoveMember` et `DeleteMessage` n'écrivent rien (ce sont un départ et une
   suppression par l'auteur, déjà muets dans le tableau des actions) ; `SetMemberRoles`, `SetMemberNickname`,
   `SetMemberTimeout`, `SetMemberMute` et `SetMemberDeaf` écrivent leur entrée, auteur et cible confondus, comme le
@@ -4973,22 +4988,28 @@ implémenter. `SeedGuard` fait trois contrôles de plus avant l'opération (la r
 - **Sans modérateur, aucun geste n'écrit d'entrée, `Ban` compris**, alors que Discord en écrit toujours une pour un
   ban : les `<remarks>` de `Ban` et de `RemoveMember` le disent (texte de l'ADR), et la recette DOC-AUDIT-01 aussi.
 - `Pin` pose l'origine avec son `userId`, sans exiger qu'il soit membre : il écrit toujours sa 74 quand le message
-  change. À implémenter : `Invite` avec `inviterId` (08E), `ScheduledEvent` avec `creatorId` (08F). Les autres gestes de
+  change. `Invite` fait de même avec `inviterId` : son entrée 40 est datée de l'horloge, pas du `CreatedAt` seedé, et
+  consomme un Snowflake de plus. À implémenter (08F) : `ScheduledEvent` avec `creatorId`. Les autres gestes de
   l'ADR 0022 n'ont pas d'auteur.
+- Les builders d'emojis, de stickers et de fils, et `SeededThread.Archive`, n'écrivent rien : ils n'ont pas
+  d'auteur au journal.
 - Guilde sans le bot : l'entrée est écrite, rien n'est dispatché.
 
 ### Fichiers et tests
 
 `State/` (un seul lot à la fois) : `AuditLog.cs`, `FakeDiscordState.AuditLog.cs`, `FakeDiscordState.BotView.cs` et les
 fichiers d'opérations de la famille du lot ; `Seed/SeededGuild.cs`, `SeededTextChannel.cs`, `SeededVoiceChannel.cs`,
-`SeededThread.cs`, `SeedGuard.cs`.
+`SeededForumChannel.cs`, `SeededThread.cs`, `SeedGuard.cs`.
 
 Tests livrés : `Rest/AuditLog/AuditLogRouteTests` (actions 20, 22 et 23, filtres, ordre, pagination, rétention,
 refus), `AuditLogOriginTests` (la décision du pipeline par table, raison, requêtes concurrentes, handler du bot qui
 écrit pendant un geste, ID d'entrée qui lève, réserve de l'event), `MemberAuditLogTests` (24 à 27), `MessageAuditLogTests`
 (72 à 75), `AuditLogMergeTests` (clé et fenêtre de fusion), `GuildAuditLogTests` (1), `ChannelAuditLogTests` (10 à 12,
 silences des gestes du seed), `OverwriteAuditLogTests` (13 à 15, ordre d'un `PATCH`), `RoleAuditLogTests` (30 à 32),
-`PositionAuditLogTests` (16 et 33), `StructureAuditLogFailureTests` (chaque ID qui lève, pour chaque opération de 08D)
+`PositionAuditLogTests` (16 et 33), `StructureAuditLogFailureTests` (chaque ID qui lève, pour chaque opération de 08D),
+`InviteAuditLogTests` (40 et 42, gestes `Invite` et `DeleteInvite`), `WebhookAuditLogTests` (50 à 52, liste
+`webhooks` sans jeton, routes à jeton), `ExpressionAuditLogTests` (60 à 62 et 90 à 92), `ThreadAuditLogTests` (110 à
+112, liste `threads`, archivage), `ResourceAuditLogFailureTests` (chaque ID qui lève, pour chaque opération de 08E)
 et `AuditLogTestSupport` ; `Facade/SeedAuditLogTests` ; `Conformance/Rest/AuditLogConformanceTests`.
 
 L'event est testé par `Gateway/AuditLogDispatchTests` (08C).
@@ -4996,7 +5017,7 @@ L'event est testé par `Gateway/AuditLogDispatchTests` (08C).
 Tests attendus des lots suivants : un test **par ligne du tableau des actions**, qui garde aussi les silences. Chaque
 lot ajuste les tests existants qui comptent les faits ou les frames d'un bot connecté ou comparent un ID alloué.
 
-Tests exigés pour les deux exclusions de l'origine :
+Tests exigés pour les deux exclusions de l'origine (ceux de 08E sont livrés) :
 
 | Lot | Test | Attendu |
 | --- | --- | --- |
@@ -5112,7 +5133,7 @@ Aucun ne change une décision.
 
 | ID | Quoi |
 | --- | --- |
-| M4-REST-08E, 08F | ADR 0023 : reste du journal d'audit (objets liés, actions des autres familles, auteur et raison des autres gestes du seed) (« Journal d'audit ») |
+| M4-REST-08F | ADR 0023 : reste du journal d'audit (événements planifiés, scènes, auto-modération : actions, objets liés, auteur d'un événement seedé) (« Journal d'audit ») |
 
 ## Tests
 

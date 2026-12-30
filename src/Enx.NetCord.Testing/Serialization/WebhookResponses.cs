@@ -34,9 +34,10 @@ internal sealed class IncomingWebhookResponse
     [JsonPropertyName("avatar")]
     public required string? Avatar { get; init; }
 
-    /// <summary>Gets the secret token.</summary>
+    /// <summary>Gets the secret token; omitted in the audit log, which shows no secret.</summary>
     [JsonPropertyName("token")]
-    public required string Token { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public required string? Token { get; init; }
 
     /// <summary>Gets the application that owns the webhook.</summary>
     [JsonPropertyName("application_id")]
