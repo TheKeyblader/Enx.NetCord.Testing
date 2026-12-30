@@ -2273,7 +2273,7 @@ Hypothèses propres au lot 05B, qu'UR-192 ne teste pas (**UR-201**) :
 - dans le lot de positions de rôles, la position d'arrivée est jugée comme le rôle, et une entrée sans `position` l'est
   aussi.
 
-## Journal d'audit (M4-REST-08A)
+## Journal d'audit (M4-REST-08A, 08B)
 
 Décision : [ADR 0023](../adr/0023-audit-log.md) (proposée). Modèle, origine d'une entrée, enregistreur, lecture et table
 des actions par opération : [`state.md`](state.md), section de même nom. Dans `Rest/` : `Routes/AuditLog/`
@@ -2309,17 +2309,17 @@ de `after=0`.
   `webhooks`, `threads`, `guild_scheduled_events` et `auto_moderation_rules`, typés par les DTO des routes de ces
   objets, restent vides tant qu'aucune action ne les vise (08E, 08F).
 - **Entrée** : `id`, `action_type`, `user_id`, `target_id` (chaîne ou `null`, toujours présent) ; `reason` omis quand
-  il est nul.
+  il est nul, `changes` quand il est vide, `options` quand il est nul (`AuditLogWire.ToEntry`).
 - `users` contient toujours l'auteur de chaque entrée rendue : `RestAuditLogEntry.User` lève sinon.
+- **`options`** (`AuditLogOptionsResponse` : `channel_id`, `count`, `message_id`) : toutes les valeurs sont des
+  **chaînes** (spec : `additionalProperties: string`), nombres compris : `"count": "3"`. NetCord les relit en nombres.
+- **Changement** (`AuditLogChangeResponse`) : `key` ; `old_value` et `new_value` omis quand le côté est absent
+  (documenté). `AuditLogWire.ToJson` écrit la valeur en `JsonElement` par un `Utf8JsonWriter`, d'après le type de
+  l'`AuditValue` : chaîne, booléen, instant au format `"O"`, tableau de `{id, name}` avec l'ID en chaîne. Aucune
+  réflexion, et `Serialization/` ne connaît pas `State/`. 08D y ajoute les valeurs qu'il introduit, dans la forme du
+  champ de l'objet (Snowflake et permissions en chaîne, overwrite comme dans le salon).
 
-À implémenter (08B et suivants), `changes` omis quand il est vide, `options` omis quand il est nul :
-
-- **`options`** : toutes les valeurs sont des **chaînes** (spec : `additionalProperties: string`), nombres compris :
-  `"count": "3"`, `"type": "0"`. NetCord les relit en nombres.
-- **Changement** : `key` ; `old_value` et `new_value` omis quand le côté est absent (documenté). La valeur est écrite
-  par un `Utf8JsonWriter`, d'après le type de l'`AuditValue`, dans la forme du champ de l'objet : Snowflake et
-  permissions en chaîne, instant ISO 8601, overwrite comme dans le salon. Aucune réflexion.
-- **Objets liés** : le DTO que la route de l'objet rend déjà ; un webhook sans `token` (AL4).
+À implémenter (08E, 08F) : **objets liés**, le DTO que la route de l'objet rend déjà ; un webhook sans `token` (AL4).
 
 ### Raison
 
@@ -2419,6 +2419,6 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
-| M4-REST-08B à 08F | ADR 0023 : rendu de `changes`, `options` et des objets liés, statut des hypothèses (« Journal d'audit ») |
+| M4-REST-08D à 08F | ADR 0023 : valeurs de `changes` et clés d'`options` des autres familles, objets liés, statut des hypothèses (« Journal d'audit ») |
 | M4-REST-03B | `guild_scheduled_event` de `GET /invites/{code}` : rendu quand `guild_scheduled_event_id` nomme un événement `SCHEDULED` ou `ACTIVE` de la guilde de l'invitation, omis sans erreur sinon (ADR 0022, § 7) |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
