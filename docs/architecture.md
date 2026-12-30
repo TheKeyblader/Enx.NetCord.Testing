@@ -68,8 +68,8 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   tiers, `Seed.SetPresence` ; 04P, proposé, livré par M1-06H : permissions, couleur, `hoist` et `mentionable` d'un
   rôle par `SeededRoleOptions` à la création, `guild.SetRolePermissions` ensuite, `@everyone` compris ; 04Q, proposé,
   livré par M1-06G : stickers d'un message seedé, `SeededMessageOptions.StickerIds`, ceux de la guilde du salon pour
-  le bot, tout sticker du fake pour un tiers ; 04S, proposé, à implémenter par M1-06K : `Seed.SetAcceptsDirectMessages`,
-  utilisateur qui refuse les DM du bot, 403 `50007` à l'envoi et non à l'ouverture ; 04H, proposé, à implémenter par
+  le bot, tout sticker du fake pour un tiers ; 04S, proposé, livré par M1-06K : `Seed.SetAcceptsDirectMessages`,
+  utilisateur qui refuse les DM du bot, 403 `50007` à l'envoi et non à l'ouverture ; 04H, proposé, livré par
   M4-REST-03D et 03E : invitations, `Invite` sur les poignées de salon, adhésion par `SeededMemberOptions.InviteCode`, qui compte une
   utilisation et supprime l'invitation épuisée, `guild.DeleteInvite`),
   [ADR 0013](adr/0013-channel-hierarchy-and-types.md) § 6 (poignées de salons),
@@ -89,7 +89,11 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   media, qui rendent un `SeededThread` avec ses messages, ses membres et son archivage ; `Tag` d'un forum ou d'un media),
   [ADR 0021](adr/0021-polls.md), « API publique proposée » (proposée ; livré par M4-REST-06A : sondage d'un message
   seedé, `SeededMessageOptions.Poll` ; `Vote`, `RemoveVote` et `EndPoll` sur `SeededTextChannel`, `SeededVoiceChannel`,
-  `SeededDMChannel` et `SeededThread`).
+  `SeededDMChannel` et `SeededThread`),
+  [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md), « API publique proposée » (proposée, à implémenter par
+  M4-REST-07A à 07C : `ScheduledEvent` sur la guilde et sur un salon vocal ou stage, inscriptions, début, fin et
+  annulation par des gestes de la guilde ; `OpenStage` et `CloseStage` ; `guild.AutoModerationRule`, écrite avec le type
+  de NetCord, et `TriggerAutoModeration`, seul moyen de déclencher une règle).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -125,6 +129,12 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   sondage ne se modifie plus (`520003`). Détail dans [`state.md`](technical/state.md) et
   [`rest-validation.md`](technical/rest-validation.md), « Sondages (M4-REST-06) » ; dispatchs de vote (06B) : voir
   « Gateway » ; sondage d'une interaction (06C) : voir « Interactions ».
+- Événements planifiés, stage instances, auto-modération : [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md)
+  (proposée, à implémenter par M4-REST-07A à 07E) : un événement externe commence et finit à ses heures par la passe des
+  échéances, les autres par une requête ou un geste du seed ; une scène et son événement de stage vont ensemble ; les
+  règles sont stockées sans qu'aucun contenu soit jugé. Détail : [`state.md`](technical/state.md),
+  [`rest-validation.md`](technical/rest-validation.md) et [`gateway.md`](technical/gateway.md), « Événements planifiés,
+  stages et auto-modération ».
 - Détail : [`state.md`](technical/state.md).
 
 ### REST
