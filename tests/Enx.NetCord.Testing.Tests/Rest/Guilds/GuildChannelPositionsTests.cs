@@ -65,7 +65,7 @@ public sealed class GuildChannelPositionsTests
             cancellationToken: Ct
         );
 
-        var changes = Drain(subscription).Cast<ChannelUpdated>().ToList();
+        var changes = Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelPositionUpdate).Cast<ChannelUpdated>().ToList();
         Assert.Equal([c.Id, a.Id], changes.Select(change => change.Channel.Id));
         Assert.Equal([5, 3], changes.Select(change => change.Channel.Position));
     }
@@ -91,7 +91,7 @@ public sealed class GuildChannelPositionsTests
             cancellationToken: Ct
         );
 
-        var changes = Drain(subscription).Cast<ChannelUpdated>().ToList();
+        var changes = Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelPositionUpdate).Cast<ChannelUpdated>().ToList();
         Assert.Equal([a.Id, b.Id], changes.Select(change => change.Channel.Id));
         Assert.Equal([6, 9], changes.Select(change => change.Channel.Position));
     }
@@ -115,7 +115,8 @@ public sealed class GuildChannelPositionsTests
 
         var moved = await ReadAsync(discord, general.Id);
         Assert.Equal((archive.Id, 7), (moved.ParentId, moved.Position));
-        Assert.Equal(general.Id, Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription))).Channel.Id);
+        var facts = Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelPositionUpdate);
+        Assert.Equal(general.Id, Assert.IsType<ChannelUpdated>(Assert.Single(facts)).Channel.Id);
     }
 
     [Fact]
@@ -380,7 +381,8 @@ public sealed class GuildChannelPositionsTests
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[^1].StatusCode);
         Assert.Equal(9, (await ReadAsync(discord, general.Id)).Position);
         Assert.Equal(0, (await ReadAsync(discord, elsewhere.Id)).Position);
-        Assert.Equal(general.Id, Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription))).Channel.Id);
+        var facts = Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelPositionUpdate);
+        Assert.Equal(general.Id, Assert.IsType<ChannelUpdated>(Assert.Single(facts)).Channel.Id);
     }
 
     [Fact]

@@ -178,11 +178,15 @@ internal sealed partial class FakeDiscordState
                 }
                 : null;
             channel.Overwrites = overwrites;
+
+            // After the IDs of the channel and of its tags, before the channel is stored.
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.ChannelCreate, id, now);
             _channels.Add(id, channel);
             guild.ChannelIds.Add(id);
 
             var snapshot = channel.ToSnapshot();
             Publish(new ChannelCreated(NextChangeNumber(), snapshot));
+            RecordAuditUnderLock(audit, AuditChanges.Channel(null, snapshot));
             return snapshot;
         }
     }
@@ -291,6 +295,10 @@ internal sealed partial class FakeDiscordState
             var publish = false;
             ChannelEntity? joinedCategory = null;
             List<ChannelEntity> synced = [];
+            // The entries of a guild channel: what changes of the channel, then one for each overwrite that differs. A group DM has none.
+            ChannelSnapshot? unchanged = null;
+            AuditDraft? audit = null;
+            List<AuditDraft?> overwriteAudits = [];
             if (channel.GuildId is { } guildId)
             {
                 var guild = _guilds[guildId];
@@ -402,6 +410,13 @@ internal sealed partial class FakeDiscordState
                 EquatableArray<ForumTag>? tags = sentTags is { } toStore
                     ? AllocateForumTagsUnderLock(toStore, instant ?? ReadClock())
                     : null;
+
+                unchanged = channel.ToSnapshot();
+                audit = PrepareAuditUnderLock(guild, AuditLogAction.ChannelUpdate, channel.Id, instant);
+                if (overwrites is { } next)
+                {
+                    overwriteAudits = PrepareOverwriteListAuditUnderLock(guild, channel.Id, channel.Overwrites, next);
+                }
 
                 // Writes. A field the type has no use for is validated upstream and ignored here (ADR 0013, § 1). The conversion keeps the
                 // slowmode (observed, UR-010).
@@ -519,6 +534,12 @@ internal sealed partial class FakeDiscordState
             if (joinedCategory is not null)
             {
                 Publish(new ChannelUpdated(NextChangeNumber(), joinedCategory.ToSnapshot()));
+            }
+
+            if (unchanged is not null)
+            {
+                RecordAuditUnderLock(audit, AuditChanges.Channel(unchanged, snapshot));
+                overwriteAudits.ForEach(RecordAuditUnderLock);
             }
 
             return snapshot;
@@ -652,6 +673,9 @@ internal sealed partial class FakeDiscordState
             }
 
             var guild = _guilds[guildId];
+
+            // One entry for the channel: what it takes with it (messages, overwrites, threads, webhooks, invites, events) has none.
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.ChannelDelete, channel.Id, instant: null);
             if (channel.Kind == ChannelKind.GuildCategory)
             {
                 foreach (var childId in guild.ChannelIds.Order())
@@ -681,6 +705,7 @@ internal sealed partial class FakeDiscordState
 
             Publish(new ChannelDeleted(NextChangeNumber(), snapshot));
             EndVoiceStatesOfChannelUnderLock(channelId);
+            RecordAuditUnderLock(audit, AuditChanges.Channel(snapshot, null));
 
             return snapshot;
         }

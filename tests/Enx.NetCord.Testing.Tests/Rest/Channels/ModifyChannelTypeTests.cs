@@ -137,7 +137,7 @@ public sealed class ModifyChannelTypeTests
             cancellationToken: Ct
         );
 
-        var change = Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
+        var change = Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelUpdate)));
         Assert.Equal((ChannelKind.GuildText, "general", "headlines"), (change.Channel.Kind, change.Channel.Name, change.Channel.Topic));
     }
 
@@ -711,7 +711,7 @@ public sealed class ModifyChannelTypeTests
             (read.Bitrate, read.UserLimit, read.RtcRegion, read.VideoQualityMode, read.Nsfw, read.Slowmode)
         );
         Assert.Equal(96000, Assert.IsType<VoiceGuildChannel>(updated).Bitrate);
-        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
+        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelUpdate)));
     }
 
     [Fact]

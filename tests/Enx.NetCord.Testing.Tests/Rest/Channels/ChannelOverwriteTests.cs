@@ -242,11 +242,11 @@ public sealed class ChannelOverwriteTests
         using var subscription = discord.State.SubscribeGateway();
 
         await rest.ModifyGuildChannelPermissionsAsync(category.Id, ForRole(role, Permissions.SendMessages), cancellationToken: Ct);
-        Assert.Equal([category.Id, synced.Id], Updated(Drain(subscription)));
+        Assert.Equal([category.Id, synced.Id], Updated(Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelOverwriteCreate)));
         Assert.Equal(Stored(discord, category.Id), Stored(discord, synced.Id));
 
         await rest.DeleteGuildChannelPermissionAsync(category.Id, role, cancellationToken: Ct);
-        Assert.Equal([category.Id, synced.Id], Updated(Drain(subscription)));
+        Assert.Equal([category.Id, synced.Id], Updated(Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelOverwriteDelete)));
         Assert.Empty(Stored(discord, synced.Id));
 
         await rest.ModifyGuildChannelAsync(
@@ -254,7 +254,8 @@ public sealed class ChannelOverwriteTests
             options => options.PermissionOverwrites = [ForRole(role, deny: Permissions.AddReactions)],
             cancellationToken: Ct
         );
-        Assert.Equal([category.Id, synced.Id], Updated(Drain(subscription)));
+        // A PATCH whose only change is an overwrite: the entry of the overwrite, none for the channel.
+        Assert.Equal([category.Id, synced.Id], Updated(Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelOverwriteCreate)));
         Assert.Equal(Stored(discord, category.Id), Stored(discord, synced.Id));
         Assert.Equal([(guild.Id, PermissionOverwriteKind.Role, default, Permissions.Connect)], Stored(discord, apart.Id));
     }
@@ -278,7 +279,7 @@ public sealed class ChannelOverwriteTests
 
         await rest.ModifyGuildChannelPermissionsAsync(category.Id, ForRole(role, Permissions.Speak), cancellationToken: Ct);
 
-        Assert.Equal([category.Id, child.Id], Updated(Drain(subscription)));
+        Assert.Equal([category.Id, child.Id], Updated(Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelOverwriteUpdate)));
         Assert.Equal(Stored(discord, category.Id), Stored(discord, child.Id));
     }
 
@@ -347,7 +348,8 @@ public sealed class ChannelOverwriteTests
 
         await rest.DeleteGuildRoleAsync(guild.Id, role, cancellationToken: Ct);
 
-        var changes = Drain(subscription);
+        // The overwrites that go with the role have no audit log entry of their own.
+        var changes = Drain(subscription).WithoutAuditEntry(AuditLogAction.RoleDelete);
         Assert.Equal(
             [typeof(MemberUpdated), typeof(ChannelUpdated), typeof(ChannelUpdated), typeof(RoleDeleted)],
             changes.Select(change => change.GetType())

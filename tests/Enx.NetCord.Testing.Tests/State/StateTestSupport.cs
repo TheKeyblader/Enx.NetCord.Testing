@@ -1,5 +1,6 @@
 using Enx.NetCord.Testing.State;
 using Microsoft.Extensions.Time.Testing;
+using Xunit;
 
 namespace Enx.NetCord.Testing.Tests.State;
 
@@ -22,6 +23,15 @@ internal static class StateTestSupport
         }
 
         return changes;
+    }
+
+    /// <summary>
+    /// The facts of a journaled action of the bot without its audit log entry, which must be the last one and of this action.
+    /// </summary>
+    internal static List<StateChange> WithoutAuditEntry(this List<StateChange> facts, int action)
+    {
+        Assert.Equal(action, Assert.IsType<AuditLogEntryCreated>(facts[^1]).Entry.Action);
+        return facts[..^1];
     }
 
     /// <summary>A guild with a text channel, a user and that user's membership.</summary>

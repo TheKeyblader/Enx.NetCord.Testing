@@ -45,7 +45,7 @@ public sealed class ModifyChannelParentTests
         Assert.Equal(archive.Id, Assert.IsType<TextGuildChannel>(await rest.GetChannelAsync(general.Id, cancellationToken: Ct)).ParentId);
         Assert.Null(Assert.IsType<TextGuildChannel>(await rest.GetChannelAsync(first.Id, cancellationToken: Ct)).ParentId);
         // UR-009 (observed): the moved channel, then the category it moved into.
-        var changes = Drain(subscription).Cast<ChannelUpdated>().ToList();
+        var changes = Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelUpdate).Cast<ChannelUpdated>().ToList();
         Assert.Equal([(general.Id, (ulong?)archive.Id), (archive.Id, null)], changes.Select(c => (c.Channel.Id, c.Channel.ParentId)));
     }
 
@@ -111,7 +111,8 @@ public sealed class ModifyChannelParentTests
 
         Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("parent_id").ValueKind);
         Assert.Null(await ReadParentAsync(rest, general.Id));
-        Assert.Equal(general.Id, Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription))).Channel.Id);
+        var facts = Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelUpdate);
+        Assert.Equal(general.Id, Assert.IsType<ChannelUpdated>(Assert.Single(facts)).Channel.Id);
     }
 
     [Fact]
@@ -189,7 +190,7 @@ public sealed class ModifyChannelParentTests
             cancellationToken: Ct
         );
 
-        var changes = Drain(subscription).Cast<ChannelUpdated>().ToList();
+        var changes = Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelUpdate).Cast<ChannelUpdated>().ToList();
         Assert.Equal([general.Id, archive.Id], changes.Select(c => c.Channel.Id));
         var change = changes[0];
         Assert.Equal((archive.Id, "old-general", "archived"), (change.Channel.ParentId, change.Channel.Name, change.Channel.Topic));

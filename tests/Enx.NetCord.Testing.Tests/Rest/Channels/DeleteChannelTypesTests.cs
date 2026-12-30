@@ -50,7 +50,7 @@ public sealed class DeleteChannelTypesTests
         await rest.DeleteChannelAsync(lobby.Id, cancellationToken: Ct);
 
         Assert.Collection(
-            Drain(subscription),
+            Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelDelete),
             change =>
             {
                 var updated = Assert.IsType<ChannelUpdated>(change);
@@ -81,7 +81,8 @@ public sealed class DeleteChannelTypesTests
 
         await rest.DeleteChannelAsync(general.Id, cancellationToken: Ct);
 
-        Assert.Equal(general.Id, Assert.IsType<ChannelDeleted>(Assert.Single(Drain(subscription))).Channel.Id);
+        var facts = Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelDelete);
+        Assert.Equal(general.Id, Assert.IsType<ChannelDeleted>(Assert.Single(facts)).Channel.Id);
     }
 
     [Fact]

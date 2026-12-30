@@ -8,6 +8,18 @@ namespace Enx.NetCord.Testing.State;
 /// <summary>The audit log actions the fake writes, by their wire value: NetCord's enumeration does not have all of Discord's.</summary>
 internal static class AuditLogAction
 {
+    public const int GuildUpdate = 1;
+    public const int ChannelCreate = 10;
+    public const int ChannelUpdate = 11;
+    public const int ChannelDelete = 12;
+    public const int ChannelOverwriteCreate = 13;
+    public const int ChannelOverwriteUpdate = 14;
+    public const int ChannelOverwriteDelete = 15;
+    public const int ChannelPositionUpdate = 16;
+    public const int RoleCreate = 30;
+    public const int RoleUpdate = 31;
+    public const int RoleDelete = 32;
+    public const int RolePositionUpdate = 33;
     public const int MemberKick = 20;
     public const int MemberBanAdd = 22;
     public const int MemberBanRemove = 23;
@@ -53,6 +65,36 @@ internal sealed record AuditNamedObjects(ImmutableArray<AuditNamedObject> Items)
 /// <param name="Name">The name at the time of the action.</param>
 internal sealed record AuditNamedObject(ulong Id, string Name);
 
+/// <summary>An integer field.</summary>
+/// <param name="Value">The integer.</param>
+internal sealed record AuditInteger(int Value) : AuditValue;
+
+/// <summary>A snowflake or a permission bitfield, which the wire writes as a string.</summary>
+/// <param name="Value">The number.</param>
+internal sealed record AuditUInt64(ulong Value) : AuditValue;
+
+/// <summary>A list of strings (<c>features</c>).</summary>
+/// <param name="Items">The strings, in order.</param>
+internal sealed record AuditTexts(EquatableArray<string> Items) : AuditValue;
+
+/// <summary>The <c>colors</c> object of a role.</summary>
+/// <param name="Primary">The primary color.</param>
+/// <param name="Secondary">The secondary color, or <see langword="null"/>.</param>
+/// <param name="Tertiary">The tertiary color, or <see langword="null"/>.</param>
+internal sealed record AuditRoleColors(int Primary, int? Secondary, int? Tertiary) : AuditValue;
+
+/// <summary>The <c>permission_overwrites</c> of a channel.</summary>
+/// <param name="Items">The overwrites, in the order of the channel.</param>
+internal sealed record AuditOverwrites(EquatableArray<PermissionOverwriteValue> Items) : AuditValue;
+
+/// <summary>The <c>available_tags</c> of a forum or media channel.</summary>
+/// <param name="Items">The tags, in the order of the channel.</param>
+internal sealed record AuditForumTags(EquatableArray<ForumTag> Items) : AuditValue;
+
+/// <summary>The <c>default_reaction_emoji</c> of a forum or media channel.</summary>
+/// <param name="Emoji">The emoji.</param>
+internal sealed record AuditForumReactionEmoji(ForumEmoji Emoji) : AuditValue;
+
 /// <summary>A change of an audit log entry.</summary>
 /// <param name="Key">The name of the changed field, or <c>$add</c> or <c>$remove</c>.</param>
 /// <param name="Old">The value before, or <see langword="null"/> when the field had none.</param>
@@ -66,7 +108,17 @@ internal sealed record AuditChange(string Key, AuditValue? Old, AuditValue? New)
 /// same author, target and channel within the merge window.
 /// </param>
 /// <param name="MessageId">The message, or <see langword="null"/>.</param>
-internal sealed record AuditOptions(ulong? ChannelId = null, int? Count = null, ulong? MessageId = null);
+/// <param name="Id">The role or user of a permission overwrite, or <see langword="null"/>.</param>
+/// <param name="Type">What <paramref name="Id"/> names, or <see langword="null"/>.</param>
+/// <param name="RoleName">The name of the role of a permission overwrite, or <see langword="null"/> for a member or another action.</param>
+internal sealed record AuditOptions(
+    ulong? ChannelId = null,
+    int? Count = null,
+    ulong? MessageId = null,
+    ulong? Id = null,
+    PermissionOverwriteKind? Type = null,
+    string? RoleName = null
+);
 
 /// <summary>
 /// An entry of the audit log of a guild: immutable, so it is its own detached value. A merge replaces it in the log by a copy with a higher

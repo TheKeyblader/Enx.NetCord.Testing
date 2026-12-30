@@ -1,4 +1,5 @@
 using Enx.NetCord.Testing.Conformance.Contract;
+using NetCord;
 using NetCord.Rest;
 using Xunit;
 
@@ -56,6 +57,45 @@ public sealed class AuditLogConformanceTests
         Assert.Equal(6, entries.Count);
         Assert.Equal((general.Id, 1), (entries[0].Options!.ChannelId!.Value, entries[0].Options!.Count!.Value));
         Assert.Equal(message, entries[1].Options!.MessageId);
+        ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/audit-logs");
+    }
+
+    // The entries of the guild, the channels, the overwrites, the roles and the positions (M4-REST-08D): every type of value in
+    // `changes`, and the options of an overwrite and of a batch.
+    [Fact]
+    [Parity("GET /guilds/{guild_id}/audit-logs")]
+    public async Task GetGuildAuditLogAsync_EntriesOfTheStructureOfAGuild_ConformsToTheContract()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        await rest.ModifyGuildAsync(guild.Id, o => o.Name = "Renamed", cancellationToken: Ct);
+        var forum = await rest.CreateGuildChannelAsync(
+            guild.Id,
+            new("help", ChannelType.ForumGuildChannel)
+            {
+                AvailableTags = [new("bug")],
+                DefaultReactionEmoji = EmojiProperties.Standard("👍"),
+            },
+            cancellationToken: Ct
+        );
+        var role = await rest.CreateGuildRoleAsync(guild.Id, new() { Name = "Muted" }, cancellationToken: Ct);
+        await rest.ModifyGuildChannelPermissionsAsync(
+            forum.Id,
+            new(role.Id, PermissionOverwriteType.Role) { Denied = Permissions.SendMessages },
+            cancellationToken: Ct
+        );
+        await rest.ModifyGuildRoleAsync(guild.Id, role.Id, o => o.Hoist = true, cancellationToken: Ct);
+        await rest.ModifyGuildRolePositionsAsync(guild.Id, [new(role.Id) { Position = 7 }], cancellationToken: Ct);
+        await rest.ModifyGuildChannelPositionsAsync(guild.Id, [new(forum.Id) { Position = 4 }], cancellationToken: Ct);
+        await rest.DeleteChannelAsync(forum.Id, cancellationToken: Ct);
+        await rest.DeleteGuildRoleAsync(guild.Id, role.Id, cancellationToken: Ct);
+
+        var entries = await rest.GetGuildAuditLogAsync(guild.Id).ToListAsync(Ct);
+
+        Assert.Equal([32, 12, 16, 33, 31, 13, 30, 10, 1], entries.Select(entry => (int)entry.ActionType));
+        Assert.Equal((role.Id, "Muted"), (entries[5].Options!.Id!.Value, entries[5].Options!.RoleName!));
         ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/audit-logs");
     }
 }

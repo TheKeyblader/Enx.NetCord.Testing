@@ -122,6 +122,9 @@ internal sealed partial class FakeDiscordState
                 return failure;
             }
 
+            var before = guild.ToSnapshot();
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.GuildUpdate, guild.Id, instant: null);
+
             var changed = false;
             if (input.Name is { } name && !string.Equals(guild.Name, name, StringComparison.Ordinal))
             {
@@ -173,6 +176,7 @@ internal sealed partial class FakeDiscordState
                 Publish(new GuildUpdated(NextChangeNumber(), SnapshotOf(guild)));
             }
 
+            RecordAuditUnderLock(audit, AuditChanges.Guild(before, guild.ToSnapshot()));
             return DetailsOf(guild);
         }
     }
@@ -354,6 +358,16 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
+            // What the audit log counts is known before the first write, as its entry is prepared before it.
+            var moved = entries
+                .Select(entry => entry.ChannelId)
+                .Distinct()
+                .Count(channelId => FindGuildChannel(channelId) is { } channel && Moves(channel, entries));
+            var audit =
+                moved == 0
+                    ? null
+                    : PrepareAuditUnderLock(guild, AuditLogAction.ChannelPositionUpdate, targetId: null, instant: null, new(Count: moved));
+
             var before = new Dictionary<ulong, (int Position, ulong? ParentId, ImmutableArray<PermissionOverwriteValue> Overwrites)>();
             var order = new List<ulong>();
             foreach (var entry in entries)
@@ -400,7 +414,22 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
+            RecordAuditUnderLock(audit);
             return changed;
+
+            // Whether the batch leaves the channel elsewhere: the last position given to it, or the parent given to it, differs.
+            static bool Moves(ChannelEntity channel, ChannelPlacement[] batch)
+            {
+                var position = channel.Position;
+                var parentId = channel.ParentId;
+                foreach (var entry in batch.Where(entry => entry.ChannelId == channel.Id))
+                {
+                    position = entry.Position ?? position;
+                    parentId = entry.Parent.IsSet ? entry.Parent.Value : parentId;
+                }
+
+                return (position, parentId) != (channel.Position, channel.ParentId);
+            }
 
             // A thread has no position: its ID is ignored like an unknown one.
             ChannelEntity? FindGuildChannel(ulong channelId) =>

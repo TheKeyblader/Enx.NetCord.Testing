@@ -168,7 +168,7 @@ public sealed class ReadAndCreateRoleTests
         Assert.Equal(1, role.RawPosition);
         Assert.Equal([0, 1, 1], (await rest.GetGuildRolesAsync(guild.Id, cancellationToken: Ct)).Select(r => r.RawPosition));
         Assert.Equal("new role", (await rest.GetGuildRoleAsync(guild.Id, role.Id, cancellationToken: Ct)).Name);
-        var created = Assert.IsType<RoleCreated>(Assert.Single(Drain(subscription)));
+        var created = Assert.IsType<RoleCreated>(Assert.Single(Drain(subscription).WithoutAuditEntry(AuditLogAction.RoleCreate)));
         Assert.Equal((role.Id, guild.Id), (created.Role.Id, created.Role.GuildId));
         Assert.Equal(HttpStatusCode.OK, discord.Recorded.Requests[0].StatusCode);
     }

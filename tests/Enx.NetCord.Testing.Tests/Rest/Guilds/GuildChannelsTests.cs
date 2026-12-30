@@ -118,7 +118,7 @@ public sealed class GuildChannelsTests
         Assert.Equal([existing.Id, created.Id], (await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct)).Select(c => c.Id));
         var attempt = discord.Recorded.Requests.Single(r => r.Method == "POST");
         Assert.Equal(HttpStatusCode.Created, attempt.StatusCode);
-        var change = Assert.IsType<ChannelCreated>(Assert.Single(Drain(subscription)));
+        var change = Assert.IsType<ChannelCreated>(Assert.Single(Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelCreate)));
         Assert.Equal((created.Id, guild.Id), (change.Channel.Id, change.Channel.GuildId));
     }
 

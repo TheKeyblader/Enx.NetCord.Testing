@@ -2273,7 +2273,7 @@ Hypothèses propres au lot 05B, qu'UR-192 ne teste pas (**UR-201**) :
 - dans le lot de positions de rôles, la position d'arrivée est jugée comme le rôle, et une entrée sans `position` l'est
   aussi.
 
-## Journal d'audit (M4-REST-08A, 08B)
+## Journal d'audit (M4-REST-08A, 08B, 08D)
 
 Décision : [ADR 0023](../adr/0023-audit-log.md) (proposée). Modèle, origine d'une entrée, enregistreur, lecture et table
 des actions par opération : [`state.md`](state.md), section de même nom. Dans `Rest/` : `Routes/AuditLog/`
@@ -2311,13 +2311,17 @@ recopie les propriétés de l'entrée sérialisée et ajoute `guild_id` ([`gatew
 - **Entrée** : `id`, `action_type`, `user_id`, `target_id` (chaîne ou `null`, toujours présent) ; `reason` omis quand
   il est nul, `changes` quand il est vide, `options` quand il est nul (`AuditLogWire.ToEntry`).
 - `users` contient toujours l'auteur de chaque entrée rendue : `RestAuditLogEntry.User` lève sinon.
-- **`options`** (`AuditLogOptionsResponse` : `channel_id`, `count`, `message_id`) : toutes les valeurs sont des
-  **chaînes** (spec : `additionalProperties: string`), nombres compris : `"count": "3"`. NetCord les relit en nombres.
+- **`options`** (`AuditLogOptionsResponse` : `channel_id`, `count`, `message_id`, `id`, `type`, `role_name`) : toutes
+  les valeurs sont des **chaînes** (spec : `additionalProperties: string`), nombres compris : `"count": "3"`,
+  `"type": "0"` (rôle) ou `"1"` (membre). NetCord les relit en nombres. `role_name` est omis pour un membre.
 - **Changement** (`AuditLogChangeResponse`) : `key` ; `old_value` et `new_value` omis quand le côté est absent
   (documenté). `AuditLogWire.ToJson` écrit la valeur en `JsonElement` par un `Utf8JsonWriter`, d'après le type de
-  l'`AuditValue` : chaîne, booléen, instant au format `"O"`, tableau de `{id, name}` avec l'ID en chaîne. Aucune
-  réflexion, et `Serialization/` ne connaît pas `State/`. 08D y ajoute les valeurs qu'il introduit, dans la forme du
-  champ de l'objet (Snowflake et permissions en chaîne, overwrite comme dans le salon).
+  l'`AuditValue`, dans la forme du champ de l'objet : chaîne, booléen, nombre, instant au format `"O"`, Snowflake et
+  permissions en chaîne, tableau de chaînes (`features`), tableau de `{id, name}` avec l'ID en chaîne. Un objet ou une
+  liste d'objets (`colors`, `permission_overwrites`, `available_tags`, `default_reaction_emoji`) passe par les DTO des
+  routes de cet objet (`RoleWire.ToColors`, `ChannelWire.ToOverwrites`, `ToTags`, `ToReactionEmoji`). Aucune réflexion,
+  et `Serialization/` ne connaît pas `State/`. La clé `type` d'un overwrite est un nombre dans `changes` et une chaîne
+  dans `options`.
 
 À implémenter (08E, 08F) : **objets liés**, le DTO que la route de l'objet rend déjà ; un webhook sans `token` (AL4).
 
@@ -2346,7 +2350,7 @@ Chacune garde sa ligne de parité 🟡 « à confirmer » ; « sonde » : jouabl
 | AL2 | `action_type` hors de la liste ⇒ 400 `50035` ; `limit` 0 ou 101 ⇒ `50035` | hypothèse | sonde : `action_type=9999`, `limit=0` |
 | AL3 | `before` et `after` ensemble : `before` seul ; `target_id` filtre | ordre de chaque curseur documenté ; le reste : hypothèse (spec seule pour `target_id`) | sonde : les deux curseurs, puis `target_id` |
 | AL4 | `users` = auteurs et utilisateurs visés ; webhooks sans `token` ; objets supprimés absents ; `integrations` et `application_commands` vides | fils : documenté (note de « Audit Log Structure ») ; le reste : hypothèse | sonde : relever les huit listes après un ban, un webhook créé puis supprimé |
-| AL5 | pas d'entrée sans effet ; pas d'entrée de modification sans clé changée | hypothèse | sonde : `PATCH` d'un rôle avec son nom actuel |
+| AL5 | pas d'entrée sans effet ; pas d'entrée de modification sans clé changée. La `position` n'est pas comparée : un `PATCH /channels` qui ne change qu'elle n'écrit ni 11 ni 16 | hypothèse | sonde : `PATCH` d'un rôle avec son nom actuel ; `PATCH` d'un salon avec sa seule `position` |
 | AL6 | n'écrivent rien : message supprimé par son auteur, départ, purge et expulsion d'un ban, contenu d'un salon supprimé, membres d'un rôle supprimé, ban répété, archivage et expirations | hypothèse | sonde : chaque geste, puis lecture |
 | AL7 | fusion : même action, auteur, cible et salon, moins de 5 minutes après la **création** de l'entrée ; `count` additionné ; ID et raison gardés | fusion et absence d'event documentées ; clé, durée et fenêtre fixe : hypothèse (durée rapportée par des tiers) | sonde : deux suppressions à 10 s, puis une troisième après 6 min ; deux salons |
 | AL8 | cible de 72, 74, 75 : l'auteur du message (pour le message d'un webhook, l'ID du webhook, qui n'est pas dans `users`) ; de 73 : le salon ; de 26 et 27 : `null` ; de 83 à 85 : la scène, par son ID, le salon étant dans `options.channel_id` | `options` documentées ; cibles : hypothèse | sonde : relever `target_id` (83 à 85 : dans une guilde de test qui a un salon stage) |
@@ -2354,11 +2358,11 @@ Chacune garde sa ligne de parité 🟡 « à confirmer » ; « sonde » : jouabl
 | AL10 | le pseudo du bot par `…/members/@me` écrit 24, auteur = cible | hypothèse | sonde |
 | AL11 | `bulk-ban` : une entrée 22 par banni, même raison | hypothèse | sonde : deux utilisateurs |
 | AL12 | raison : vide = absente ; 513 caractères ⇒ `50035` sur une écriture du bot, ignorée sur un `GET` et sur une route à jeton ; prise par `DELETE` d'un message | hypothèse | sonde : 513 caractères sur une expulsion (attendu 400), sur un `GET` (attendu 200) et sur une écriture non journalisée (attendu 400) ; raison sur `DELETE` d'un message d'autrui |
-| AL13 | clés de `changes` : pour les actions de comparaison, les champs stockés, non nuls à la création et à la suppression ; pour 24, `nick`, `communication_disabled_until`, `mute`, `deaf` ; pour 13 à 15, `id`, `type`, `allow`, `deny` | hypothèse (« none are guaranteed ») ; seules `$add` et `$remove` de 25 sont documentées | sonde : créer, modifier, supprimer un salon et un rôle ; pseudo et timeout d'un membre ; overwrite posé, modifié, retiré ; relever les clés |
+| AL13 | clés de `changes` : pour les actions de comparaison, les champs stockés, non nuls à la création et à la suppression, nommés comme dans la réponse de l'objet (liste exacte : [`state.md`](state.md), « Comparaison ») ; pour 24, `nick`, `communication_disabled_until`, `mute`, `deaf` ; pour 13 à 15, `id`, `type`, `allow`, `deny` | hypothèse (« none are guaranteed ») ; seules `$add` et `$remove` de 25 sont documentées | sonde : créer, modifier, supprimer un salon et un rôle ; pseudo et timeout d'un membre ; overwrite posé, modifié, retiré ; relever les clés |
 | AL14 | l'event suit ceux du geste ; `VIEW_AUDIT_LOG` jugée au moment du fait | réserve documentée ; ordre et instant : hypothèse (UR-210 pour l'instant) | sonde : capture Gateway d'un ban et d'une expulsion |
 | AL15 | une entrée de plus de 45 jours n'est plus rendue | durée documentée ; borne stricte : hypothèse | non jouable |
 | AL16 | positions : actions 16 et 33 avec `count`, sans `changes`, ni 11 ni 31 | types documentés ; qui les écrit : hypothèse | sonde : lot de positions de salons et de rôles |
-| AL17 | `permission_overwrites` d'un `PATCH` de salon : une entrée 13, 14 ou 15 par overwrite, en plus de 11 pour le reste | hypothèse | sonde |
+| AL17 | `permission_overwrites` d'un `PATCH` de salon : une entrée 13, 14 ou 15 par overwrite, en plus de 11 pour le reste ; la 11 d'abord, puis les overwrites ajoutés ou modifiés dans l'ordre de la liste envoyée, puis les retirés dans l'ordre de l'ancienne ; les enfants synchronisés d'une catégorie n'écrivent rien | hypothèse | sonde : un `PATCH` qui change le nom, ajoute, modifie et retire un overwrite ; puis un overwrite posé sur une catégorie qui a un enfant synchronisé |
 | AL18 | exécutions d'auto-modération (143 à 145) : `user_id` et `target_id` sont le membre | hypothèse | manuel : faire bloquer le message d'un compte de test |
 | AL19 | un webhook modifié ou supprimé par son jeton n'écrit pas d'entrée, même si la requête porte aussi le jeton du bot | hypothèse | sonde : `PATCH` puis `DELETE` par le jeton, avec et sans `Authorization` |
 | AL20 | 25 : **une entrée par requête**, avec au plus un `$add` et un `$remove`, chacun portant le tableau de ses rôles ; un `PATCH` qui donne un rôle et en retire un autre écrit une entrée à deux changements, `$add` d'abord | clés et forme documentées (« `$add` and `$remove` as keys », « `new_value` is an array of objects », une entrée = « a single administrative action ») ; NetCord range `Changes` par clé. **Tension déclarée** avec la phrase « in `MEMBER_ROLE_UPDATE` events there is only one change: a member is either added or removed from a specific role », qui décrit le cas d'un seul rôle : le nombre d'entrées pour plusieurs rôles et l'ordre des deux clés sont une hypothèse | sonde : un `PATCH` de `roles` qui donne un rôle et en retire un autre (attendu une entrée 25, `$add` et `$remove` à un rôle chacun), puis un qui en donne deux (attendu une entrée, `$add` à deux rôles) ; si la sonde rend une entrée par rôle, la phrase « only one change » l'emporte |
@@ -2419,6 +2423,6 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
-| M4-REST-08D à 08F | ADR 0023 : valeurs de `changes` et clés d'`options` des autres familles, objets liés, statut des hypothèses (« Journal d'audit ») |
+| M4-REST-08E, 08F | ADR 0023 : valeurs de `changes` et clés d'`options` des autres familles, objets liés, statut des hypothèses (« Journal d'audit ») |
 | M4-REST-03B | `guild_scheduled_event` de `GET /invites/{code}` : rendu quand `guild_scheduled_event_id` nomme un événement `SCHEDULED` ou `ACTIVE` de la guilde de l'invitation, omis sans erreur sinon (ADR 0022, § 7) |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |

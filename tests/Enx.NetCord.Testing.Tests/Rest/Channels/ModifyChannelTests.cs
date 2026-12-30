@@ -91,7 +91,7 @@ public sealed class ModifyChannelTests
 
         await rest.ModifyGuildChannelAsync(general.Id, o => o.Name = "renamed", cancellationToken: Ct);
 
-        var change = Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
+        var change = Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelUpdate)));
         Assert.Equal(general.Id, change.Channel.Id);
         Assert.Equal("renamed", change.Channel.Name);
     }

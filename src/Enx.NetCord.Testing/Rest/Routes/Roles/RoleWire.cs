@@ -21,12 +21,7 @@ internal static class RoleWire
             Permissions = role.Permissions.ToString(CultureInfo.InvariantCulture),
             Position = role.Position,
             Color = role.Color,
-            Colors = new GuildRoleColorsResponse
-            {
-                PrimaryColor = role.Color,
-                SecondaryColor = role.SecondaryColor,
-                TertiaryColor = role.TertiaryColor,
-            },
+            Colors = ToColors(role.Color, role.SecondaryColor, role.TertiaryColor),
             Hoist = role.Hoist,
             Managed = role.Managed,
             Mentionable = role.Mentionable,
@@ -34,5 +29,14 @@ internal static class RoleWire
             UnicodeEmoji = role.UnicodeEmoji,
             Flags = 0,
             Tags = role.BotId is { } botId ? new GuildRoleTagsResponse { BotId = botId.ToString(CultureInfo.InvariantCulture) } : null,
+        };
+
+    /// <summary>Projects the <c>colors</c> object of a role.</summary>
+    public static GuildRoleColorsResponse ToColors(int primary, int? secondary, int? tertiary) =>
+        new()
+        {
+            PrimaryColor = primary,
+            SecondaryColor = secondary,
+            TertiaryColor = tertiary,
         };
 }

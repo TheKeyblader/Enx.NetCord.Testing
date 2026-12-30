@@ -60,7 +60,7 @@ public sealed class DeleteChannelTests
 
         await rest.DeleteChannelAsync(general.Id, cancellationToken: Ct);
 
-        var change = Assert.IsType<ChannelDeleted>(Assert.Single(Drain(subscription)));
+        var change = Assert.IsType<ChannelDeleted>(Assert.Single(Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelDelete)));
         Assert.Equal(general.Id, change.Channel.Id);
         Assert.Equal("general", change.Channel.Name);
     }

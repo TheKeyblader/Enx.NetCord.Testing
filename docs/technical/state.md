@@ -4746,19 +4746,21 @@ ne sont pas mis en file (documenté, `threads.mdx`), sauf un `ThreadMembersUpdat
   - **échu** : l'horloge seule n'ouvre aucun commit, donc rien ne part, et le geste suivant se compare à une vue déjà rendue.
     Les events du fil arrivent de nouveau, sans que le bot ait reçu son `THREAD_CREATE`.
 
-## Journal d'audit (M4-REST-08A à 08C livrés ; 08D à 08F à implémenter)
+## Journal d'audit (M4-REST-08A à 08D livrés ; 08E et 08F à implémenter)
 
 Décision : [ADR 0023](../adr/0023-audit-log.md) (proposée). **08A est livré** : modèle, origine, enregistreur, lecture,
 expulsion, bans et gestes `Ban` et `RemoveMember`. **08B est livré** : `changes`, `options`, fusion, membres, messages,
-pins et les gestes du seed correspondants. Restent, l'un après l'autre : **08D** (guilde, salons, rôles), **08E**
-(invitations, webhooks, emojis, stickers, fils), **08F** (objets de l'ADR 0022). Route, query, rendu, raison et
+pins et les gestes du seed correspondants. **08D est livré** : guilde, salons, overwrites, rôles, lots de positions et
+la comparaison (`State/AuditChanges.cs`). Restent, l'un après l'autre : **08E** (invitations, webhooks, emojis,
+stickers, fils), **08F** (objets de l'ADR 0022). Route, query, rendu, raison et
 hypothèses AL1 à AL20 : [`rest-validation.md`](rest-validation.md), section de même nom ; dispatch (08C) :
 [`gateway.md`](gateway.md), section de même nom. Chaque lot récrit sa partie telle que livrée et retire sa ligne de
 « À implémenter ».
 
 ### Modèle
 
-`State/AuditLog.cs` (valeurs, fait, query et page) et `FakeDiscordState.AuditLog.cs` (origine, enregistreur, lecture).
+`State/AuditLog.cs` (valeurs, fait, query et page), `FakeDiscordState.AuditLog.cs` (origine, enregistreur, lecture) et
+`AuditChanges.cs` (comparaison).
 
 - **`AuditLogEntrySnapshot`** : `Id`, `GuildId`, `Action` (`int` : les constantes internes `AuditLogAction`, car
   l'`AuditLogEvent` de NetCord ignore 16 et 33), `AuthorId`, `TargetId` (`ulong?`), `Reason`, `CreatedAt`, plus les
@@ -4772,11 +4774,13 @@ hypothèses AL1 à AL20 : [`rest-validation.md`](rest-validation.md), section de
   que si le bot a `VIEW_AUDIT_LOG` dans la guilde (`IsWithheldFromBotUnderLock`).
 - **`AuditChange(string Key, AuditValue? Old, AuditValue? New)`**. `AuditValue` est une petite hiérarchie fermée de
   valeurs typées : `AuditText`, `AuditBoolean`, `AuditInstant`, `AuditNamedObjects` (les `{id, name}` de `$add` et
-  `$remove`). **Aucun JSON sous le verrou** : `AuditLogWire` les sérialise (`rest-validation.md`, « Rendu »). 08D
-  ajoute les types qu'il lui faut (entier, Snowflake, permissions, listes de Snowflakes, overwrites).
-- **`AuditOptions(ChannelId, Count, MessageId)`**, toutes nullables : une propriété par clé de « Optional Audit Entry
-  Info » que le fake produit. 08D et 08F ajoutent `Id`, `Type`, `RoleName`, `AutoModerationRuleName`,
-  `AutoModerationRuleTriggerType`.
+  `$remove`), `AuditInteger`, `AuditUInt64` (Snowflake et permissions, une chaîne sur le fil), `AuditTexts`
+  (`features`), et les objets `AuditRoleColors`, `AuditOverwrites`, `AuditForumTags`, `AuditForumReactionEmoji`, qui
+  gardent les valeurs de l'état. Leur égalité de record fait la comparaison (les listes sont des `EquatableArray<T>`).
+  **Aucun JSON sous le verrou** : `AuditLogWire` les sérialise (`rest-validation.md`, « Rendu »).
+- **`AuditOptions(ChannelId, Count, MessageId, Id, Type, RoleName)`**, toutes nullables : une propriété par clé de
+  « Optional Audit Entry Info » que le fake produit. `Type` est un `PermissionOverwriteKind`. 08F ajoute
+  `AutoModerationRuleName` et `AutoModerationRuleTriggerType`.
 
 ### Origine
 
@@ -4821,6 +4825,18 @@ private AuditDraft? PrepareAuditUnderLock(
 
 // After the writes and the Publish calls of the operation. Never throws, never refuses, never allocates.
 private void RecordAuditUnderLock(AuditDraft? draft);
+
+// A comparison: the changes are known once written. Empty: nothing is recorded, and the ID of the draft stays unused.
+private void RecordAuditUnderLock(AuditDraft? draft, ImmutableArray<AuditChange> changes);
+
+// One overwrite (actions 13 to 15), before it is written. Null: nobody signs, or nothing differs (no ID allocated).
+private AuditDraft? PrepareOverwriteAuditUnderLock(
+    GuildEntity guild, ulong channelId, PermissionOverwriteValue? before, PermissionOverwriteValue? after);
+
+// A whole list that replaces another (FakeDiscordState.Overwrites.cs): added or modified first, then removed.
+private List<AuditDraft?> PrepareOverwriteListAuditUnderLock(
+    GuildEntity guild, ulong channelId,
+    ImmutableArray<PermissionOverwriteValue> stored, ImmutableArray<PermissionOverwriteValue> replacement);
 ```
 
 `AuditDraft(Entry, Added)` est privé à l'enregistreur : une entrée nouvelle (`Added` nul), ou l'entrée existante qui
@@ -4847,21 +4863,23 @@ dit au bot ») le suivent. L'enregistrement ne refuse jamais : tout contrôle es
 depuis la création et non depuis la dernière fusion) ne réserve aucun ID (AL7) : il désigne la plus récente, et
 l'enregistrement lui ajoute `count`. L'ID et la raison sont gardés, rien n'est publié.
 
-**À implémenter** :
+**Comparaison** : l'opération prend le snapshot d'avant et prépare son brouillon avant d'écrire, puis enregistre
+`AuditChanges.X(before, after)` après : la comparaison est une fonction pure, qui ne lève pas. Une modification dont
+`changes` est vide n'écrit rien, et son ID reste inutilisé (AL5). Pour un overwrite, les deux valeurs sont connues avant
+l'écriture : rien n'est réservé quand elles sont égales. Pour un lot de positions, le `count` est calculé avant la
+première écriture (les salons dont la position ou la catégorie finale diffère, les rôles dont la position finale
+diffère) : à 0, aucun brouillon.
 
-- **Comparaison** (08D à 08F) : la préparation garde le snapshot d'avant et l'enregistrement reçoit celui d'après
-  (`RecordAuditUnderLock(draft, after)`) : la comparaison est une fonction pure, qui ne lève pas. Une modification dont
-  `changes` est vide n'écrit rien, et son ID reste inutilisé (AL5).
-- L'auteur d'une entrée d'auto-modération (143 à 145) est le membre visé et non l'origine : une surcharge de la
-  préparation le prend, et vaut sans origine (08F, AL18).
+**À implémenter** (08F, AL18) : l'auteur d'une entrée d'auto-modération (143 à 145) est le membre visé et non
+l'origine : une surcharge de la préparation le prend, et vaut sans origine.
 
 **Coût pour les tests** : toute entrée créée consomme un Snowflake du générateur, qu'un client soit connecté ou non, et
 qu'elle vienne d'une requête du bot ou d'un geste à modérateur ; une fusion n'en consomme pas. Les ID alloués ensuite
 dans le même test sont décalés : chaque lot ajuste les tests qui comparent un ID alloué à une valeur attendue, comme ceux
-qui comptent les faits ou les frames. En 08D à 08F, une modification **sans effet** décale aussi : son `changes` n'est
-connu qu'après l'écriture, donc elle réserve un ID à la préparation, puis l'abandonne (un `PATCH` d'un rôle avec son nom
-actuel consomme un Snowflake). Une XML doc qui dit « no ID is allocated » devient fausse dès qu'un modérateur est nommé,
-et le lot la corrige (reste : `DeleteInvite` en 08E).
+qui comptent les faits ou les frames (`State/StateTestSupport.WithoutAuditEntry`). Une modification **sans effet**
+comparée décale aussi : son `changes` n'est connu qu'après l'écriture, donc elle réserve un ID à la préparation, puis
+l'abandonne (un `PATCH` d'un rôle avec son nom actuel consomme un Snowflake). Une XML doc qui dit « no ID is allocated »
+devient fausse dès qu'un modérateur est nommé, et le lot la corrige (reste : `DeleteInvite` en 08E).
 
 ### Lecture
 
@@ -4883,8 +4901,8 @@ actions correspondantes qui existent encore, par ID croissant. La route rend ces
 ### Actions par opération
 
 « Écrit » suppose une origine et un effet : l'opération n'enregistre un brouillon que là où elle change quelque chose
-(le dépin d'un message non épinglé publie ses faits et n'écrit rien). Les lignes 08A et 08B sont livrées ; les autres
-sont à implémenter.
+(le dépin d'un message non épinglé publie ses faits et n'écrit rien). Les lignes 08A, 08B et 08D sont livrées ; les
+autres sont à implémenter.
 
 | Lot | Opération | Action, cible | `changes`, `options` | N'écrit pas |
 | --- | --- | --- | --- | --- |
@@ -4897,11 +4915,11 @@ sont à implémenter.
 | 08B | `DeleteMessage` | 72, l'auteur du message (AL8) | `channel_id`, `count` 1 ; fusion | auteur de l'origine = auteur du message ; DM ; éphémère |
 | 08B | `BulkDeleteMessages` | 73, le salon | `count` = messages supprimés ; fusion | aucun message supprimé |
 | 08B | `PinMessage`, `UnpinMessage` | 74, 75, l'auteur du message (AL8) | `channel_id`, `message_id` | DM ; message déjà épinglé, ou non épinglé |
-| 08D | `UpdateGuild` | 1, la guilde | comparaison | — |
-| 08D | `CreateGuildChannel`, `UpdateChannel`, `DeleteChannel` | 10, 11, 12, le salon | comparaison ; `permission_overwrites` à la création et à la suppression seulement | ce que la suppression emporte ; group DM |
-| 08D | `SetChannelOverwrite`, `DeleteChannelOverwrite`, et les overwrites d'un `UpdateChannel` (AL17) | 13, 14, 15, le salon ; une entrée par overwrite | `id`, `type`, `allow`, `deny` (clés supposées, AL13) ; options `id`, `type`, `role_name` pour un rôle (documentées) | enfants synchronisés |
-| 08D | `UpdateChannelPositions`, `UpdateRolePositions` | 16, 33, cible `null` (AL16) | `count` = salons ou rôles déplacés ; fusion | rien ne bouge |
-| 08D | `CreateGuildRole`, `UpdateGuildRole`, `DeleteGuildRole` | 30, 31, 32, le rôle | comparaison | les `MemberUpdated` d'un rôle supprimé |
+| 08D | `UpdateGuild` | 1, la guilde | comparaison | aucun réglage changé |
+| 08D | `CreateGuildChannel`, `UpdateChannel`, `DeleteChannel` | 10, 11, 12, le salon | comparaison ; `permission_overwrites` à la création et à la suppression seulement | ce que la suppression emporte, enfants d'une catégorie compris ; group DM ; `PATCH` sans changement ou de la seule `position` ; fil (08E) |
+| 08D | `SetChannelOverwrite`, `DeleteChannelOverwrite`, et les overwrites d'un `UpdateChannel` (AL17 : après la 11, ajoutés ou modifiés dans l'ordre de la nouvelle liste, puis retirés dans celui de l'ancienne) | 13, 14, 15, le salon ; une entrée par overwrite | `id`, `type`, `allow`, `deny` (clés supposées, AL13) ; options `id`, `type`, `role_name` pour un rôle (documentées) | overwrite écrit tel qu'il est ; enfants synchronisés |
+| 08D | `UpdateChannelPositions`, `UpdateRolePositions` | 16, 33, cible `null` (AL16) | `count` = salons ou rôles déplacés ; fusion | rien ne bouge ; overwrites copiés par `lock_permissions` |
+| 08D | `CreateGuildRole`, `UpdateGuildRole`, `DeleteGuildRole` | 30, 31, 32, le rôle | comparaison | ce qu'un rôle supprimé emporte (`MemberUpdated`, overwrites, restrictions d'emojis) ; le rôle géré du bot, créé avec sa guilde |
 | 08E | création, suppression d'une invitation | 40, 42, cible `null` | `code`, `channel_id`, `inviter_id`, `max_uses`, `uses`, `max_age`, `temporary` | invitation réutilisée, expirée, épuisée, emportée |
 | 08E | webhooks, emojis, stickers de guilde | 50 à 52, 60 à 62, 90 à 92, l'objet | comparaison ; `avatar_hash` pour un webhook | routes à jeton (pas d'origine) ; emojis d'application |
 | 08E | création (les trois routes), `PATCH`, suppression d'un fil | 110, 111, 112, le fil | comparaison | archivage par l'horloge (origine suspendue), désarchivage par un message |
@@ -4910,11 +4928,22 @@ sont à implémenter.
 | 08F | règles d'auto-modération | 140, 141, 142, la règle | comparaison | — |
 | 08F | `TriggerAutoModeration` | 143, 144, 145, le membre, par action exécutée | `auto_moderation_rule_name`, `auto_moderation_rule_trigger_type`, `channel_id` | action sautée |
 
-**Comparaison** (`State/AuditChanges.cs`, 08D) : une fonction par objet, de deux snapshots (`null` pour l'absent) vers
-`ImmutableArray<AuditChange>`. Une clé par propriété du DTO de réponse de l'objet qui vient du snapshot, nommée comme
-elle ; `null` d'un côté omet ce côté. Exclus : `id`, `guild_id`, `position` (actions 16 et 33), et tout champ dérivé ou
-de lecture (compteurs, `last_message_id`, `last_pin_timestamp`, permissions calculées). Exceptions documentées :
-`channel_id` d'une invitation, `avatar_hash` d'un webhook. Chaque lot écrit ici la liste exacte de ses clés (AL13).
+**Comparaison** (`State/AuditChanges.cs` : `Guild`, `Channel`, `Overwrite`, `Role`) : une fonction par objet, de deux
+snapshots (`null` pour l'absent) vers `ImmutableArray<AuditChange>`. Une clé par propriété du DTO de réponse de l'objet
+qui vient du snapshot, nommée comme elle ; `null` d'un côté omet ce côté, et un champ sans valeur des deux côtés n'est
+pas un changement. Exclus : `id`, `guild_id`, `position` (actions 16 et 33), et tout champ dérivé ou de lecture
+(compteurs, `last_message_id`, `last_pin_timestamp`, permissions calculées). Exceptions documentées pour 08E :
+`channel_id` d'une invitation, `avatar_hash` d'un webhook. Les clés, dans l'ordre où elles sont écrites (AL13) :
+
+| Objet | Clés |
+| --- | --- |
+| guilde (1) | `name`, `icon`, `description`, `home_header`, `splash`, `discovery_splash`, `features`, `banner`, `owner_id`, `afk_channel_id`, `afk_timeout`, `system_channel_id`, `system_channel_flags`, `verification_level`, `default_message_notifications`, `explicit_content_filter`, `preferred_locale`, `rules_channel_id`, `safety_alerts_channel_id`, `public_updates_channel_id`, `premium_progress_bar_enabled` |
+| salon (10 à 12) | `type`, `flags`, `name`, `parent_id`, `rate_limit_per_user`, `topic`, `bitrate`, `user_limit`, `rtc_region`, `nsfw`, `video_quality_mode`, `default_auto_archive_duration`, `default_thread_rate_limit_per_user`, `available_tags`, `default_reaction_emoji`, `default_sort_order`, `default_forum_layout` ; `permission_overwrites` à la création et à la suppression. Un champ que la famille du salon n'a pas n'a pas de valeur |
+| overwrite (13 à 15) | `id`, `type`, `allow`, `deny` |
+| rôle (30 à 32) | `name`, `permissions`, `color`, `colors`, `hoist`, `managed`, `mentionable`, `icon`, `unicode_emoji` |
+
+`features` et `owner_id` sont comparés bien qu'aucune opération journalisée ne les change encore (M4-REST-10D pour les
+premières). Du DTO d'un rôle, `tags` et `flags` sont dérivés ou constants.
 
 ### Seed
 
@@ -4957,8 +4986,10 @@ fichiers d'opérations de la famille du lot ; `Seed/SeededGuild.cs`, `SeededText
 Tests livrés : `Rest/AuditLog/AuditLogRouteTests` (actions 20, 22 et 23, filtres, ordre, pagination, rétention,
 refus), `AuditLogOriginTests` (la décision du pipeline par table, raison, requêtes concurrentes, handler du bot qui
 écrit pendant un geste, ID d'entrée qui lève, réserve de l'event), `MemberAuditLogTests` (24 à 27), `MessageAuditLogTests`
-(72 à 75), `AuditLogMergeTests` (clé et fenêtre de fusion) et `AuditLogTestSupport` ; `Facade/SeedAuditLogTests` ;
-`Conformance/Rest/AuditLogConformanceTests`.
+(72 à 75), `AuditLogMergeTests` (clé et fenêtre de fusion), `GuildAuditLogTests` (1), `ChannelAuditLogTests` (10 à 12,
+silences des gestes du seed), `OverwriteAuditLogTests` (13 à 15, ordre d'un `PATCH`), `RoleAuditLogTests` (30 à 32),
+`PositionAuditLogTests` (16 et 33), `StructureAuditLogFailureTests` (chaque ID qui lève, pour chaque opération de 08D)
+et `AuditLogTestSupport` ; `Facade/SeedAuditLogTests` ; `Conformance/Rest/AuditLogConformanceTests`.
 
 L'event est testé par `Gateway/AuditLogDispatchTests` (08C).
 
@@ -5081,7 +5112,7 @@ Aucun ne change une décision.
 
 | ID | Quoi |
 | --- | --- |
-| M4-REST-08D, 08E, 08F | ADR 0023 : reste du journal d'audit (comparaison de snapshots, objets liés, actions des autres familles, auteur et raison des autres gestes du seed) (« Journal d'audit ») |
+| M4-REST-08E, 08F | ADR 0023 : reste du journal d'audit (objets liés, actions des autres familles, auteur et raison des autres gestes du seed) (« Journal d'audit ») |
 
 ## Tests
 
