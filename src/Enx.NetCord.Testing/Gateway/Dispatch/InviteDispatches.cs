@@ -8,7 +8,8 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// The invite dispatches (<c>gateway-events.mdx</c>, « Invites »), under <c>GUILD_INVITES</c>. The docs send them only to a bot with
 /// <c>MANAGE_CHANNELS</c> on the channel: without it the state does not queue the fact (ADR 0019, § 7), so nothing is judged here. A reused
 /// invite is not a fact, and neither is an expiry (hypothesis, UR-088): they send nothing. A deleted channel sends one <c>INVITE_DELETE</c> per
-/// live invite before its <c>CHANNEL_DELETE</c>, in the order of the facts (hypothesis, UR-088).
+/// live invite before its <c>CHANNEL_DELETE</c>, in the order of the facts (hypothesis, UR-088); a member who takes the last use of an invite,
+/// one <c>INVITE_DELETE</c> before their <c>GUILD_MEMBER_ADD</c> (hypothesis, UR-230).
 /// </summary>
 internal static class InviteDispatches
 {
@@ -20,7 +21,8 @@ internal static class InviteDispatches
 
     /// <summary>
     /// Translates a new invite. <c>target_application</c> and <c>role_ids</c> are not written: the state knows no more than the ID of the
-    /// application, and forgets the roles, as the REST invite object does (M4-REST-03B).
+    /// application, and forgets the roles, as the REST invite object does (M4-REST-03B). <c>uses</c> « always will be 0 » (docs), even for a
+    /// seeded invite that was already used: only the REST lists give its real count.
     /// </summary>
     /// <param name="created">The fact.</param>
     /// <returns>The dispatch.</returns>
@@ -39,7 +41,7 @@ internal static class InviteDispatches
             TargetType = invite.TargetType,
             TargetUser = created.TargetUser is { } target ? UserWire.ToUser(target) : null,
             Temporary = invite.Temporary,
-            Uses = invite.Uses,
+            Uses = 0,
             ExpiresAt = invite.ExpiresAt?.ToString("O", CultureInfo.InvariantCulture),
         };
         return new(InviteCreate, invite.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.InviteCreatePayload));
