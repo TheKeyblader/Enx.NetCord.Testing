@@ -664,7 +664,10 @@ reproduit les deux :
   ([`state.md`](state.md), « États vocaux »), `members` = **le bot et les membres en vocal** (comme un bot réel
   sans `GUILD_PRESENCES`), `presences` = celles des membres en vocal qui ne sont pas hors ligne
   ([`gateway.md`](gateway.md), « Présences » et « `GUILD_CREATE` »), `threads` = les fils actifs que le bot voit (`GuildProjection.Threads`,
-  [`gateway.md`](gateway.md), « Fils ») ; `stage_instances`… vides. L'invocateur n'est donc
+  [`gateway.md`](gateway.md), « Fils »), `stage_instances` = toutes les scènes ouvertes, `guild_scheduled_events` = les
+  événements planifiés ou en cours que le bot voit (`GuildProjection.StageInstances` et `ScheduledEvents`,
+  [`gateway.md`](gateway.md), « Événements planifiés, stages et auto-modération ») ; `soundboard_sounds` vide (non
+  modélisé). L'invocateur n'est donc
   dans `Guild.Users`, et sa présence dans `Guild.Presences`, que s'il est en vocal. `VoiceState.User` est `null` :
   un élément de `voice_states` n'a pas de `member` (à confirmer, UR-144) ; lire `Guild.Users[userId]`. Aucune
   projection propre aux interactions : un champ ajouté au `GUILD_CREATE` arrive aussi dans `Interaction.Guild`.
