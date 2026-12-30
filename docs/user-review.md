@@ -2645,6 +2645,16 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-237 — Salons obligatoires d'une communauté : `50074` et `50086` (`test-manuel`, complète UR-177)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-10B (`78c55d70`) ; ADR 0018 § 6
+- **Concerne** : `DELETE /channels/{channel_id}`, `50074`, `50086` ; tests `CommunityRequiredChannelTests`
+- **Hypothèse / décision** : dans une guilde `COMMUNITY`, supprimer le salon des règles ou des mises à jour rend 400 `50074`, jugé après `50001` et `50013`. Le seed n'y est pas soumis. `50086` n'est pas produit : les docs donnent le code et son message, sans la requête qui le déclenche.
+- **Procédure** : sur une guilde de test `COMMUNITY` : 1. avec *Manage Channels*, supprimer le salon des règles, puis celui des mises à jour ; 2. recommencer sans cette permission ; 3. convertir le salon des règles en salon d'annonces ; 4. donner un salon vocal à `rules_channel_id`. Noter toute requête qui rend `50086`.
+- **Résultat attendu** : 1. 400 `50074` ; 2. 403 `50013` ; 3. conversion acceptée ; 4. 400 `50035`.
+- **Réponse** : _(à remplir)_
+
 ### UR-236 — Sonde : terminer un sondage du bot (`décision`)
 
 - **Statut** : Ouvert
