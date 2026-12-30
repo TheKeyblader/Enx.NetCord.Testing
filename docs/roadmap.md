@@ -53,7 +53,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] PAR-ERR-EVENT — `errors.md` : `10067`, `10070`, `30038`, `150006`, `180000`, `180002` ; justification de `10071`, `20031`, `200000`, `200001`, `240000` — parity-auditor — M4-REST-07C
 - [ ] M4-T-07 — Conformité des événements planifiés, scènes et règles d'auto-modération — test-engineer — M4-REST-07E
 - [ ] MP-EVENT-01 — Sonde des hypothèses SE, SI et AM jouables par le bot (UR-239 à UR-241) — discord-prober — M4-REST-07C
-- [~] (rest-implementer ; corrections de revue en cours) M4-REST-08B — ADR 0023 : membres, messages, fusion des entrées ; `SetMember*`, `DeleteMessage`, `Pin` — rest-implementer — M4-REST-08A
+- [~] (rest-implementer, gateway-implementer ; seconde revue) M4-REST-08B — ADR 0023 : membres, messages, fusion des entrées ; `SetMember*`, `DeleteMessage`, `Pin` — rest-implementer — M4-REST-08A
 - [ ] M4-REST-08D — ADR 0023 : guilde, salons, overwrites, rôles, positions — rest-implementer — M4-REST-08B
 - [ ] M4-REST-08E — ADR 0023 : invitations (`DeleteInvite`), webhooks, emojis, stickers, fils — rest-implementer — M4-REST-08D
 - [ ] M4-REST-08F — ADR 0023 : événements, scènes, règles et leurs exécutions — rest-implementer — M4-REST-08E, M4-REST-07C
