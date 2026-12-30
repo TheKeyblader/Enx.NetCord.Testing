@@ -90,11 +90,11 @@ var message = general.Message("!add 40 2", alice);
 var result = await bot.WaitForCommandAsync(message, Ct);
 
 result.ShouldHaveSucceeded();
-var request = discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{general.Id}/messages");
-Assert.Equal("42", request.RequestBody!.Value.GetProperty("content").GetString());
+discord.Messages.In(general.Id).ShouldHaveSentOnce(m => m.Content == "42");
 ```
 
-- La réponse du bot se lit dans `discord.Recorded`, pas dans le résultat.
+- La réponse du bot se lit dans le salon, avec
+  [`discord.Messages`](01-getting-started.md#lire-ce-que-le-bot-a-écrit-dans-un-salon), pas dans le résultat.
 - Le message doit être créé **après** `BuildAsync`.
 - Un préfixe chaîne ignore les messages des bots. Une autre surcharge prend la fonction de préfixe du
   bot, et d'autres une fabrique de contexte.

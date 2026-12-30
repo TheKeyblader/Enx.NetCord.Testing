@@ -201,7 +201,8 @@ discord.Recorded.ShouldNotHaveRequested("POST /webhooks/{webhook_id}/{webhook_to
 ```
 
 Pour un client connecté, les frames Gateway ont leurs propres assertions
-([guide Gateway](03-gateway.md#lire-et-affirmer-les-frames-gateway)).
+([guide Gateway](03-gateway.md#lire-et-affirmer-les-frames-gateway)). Pour ce que le bot a écrit dans un
+salon, voir [la section suivante](#lire-ce-que-le-bot-a-écrit-dans-un-salon).
 
 Un test peut aussi vérifier que le bot s'est enregistré (corps de la requête lu en `JsonElement`) :
 
@@ -210,6 +211,90 @@ discord.Recorded.ShouldHaveRequestedOnce("PUT /applications/{application_id}/com
     request.RequestBody?.EnumerateArray().Any(c => c.GetProperty("name").GetString() == "greet") == true
 );
 ```
+
+## Lire ce que le bot a écrit dans un salon
+
+`discord.Messages.In(channelId)` rend une **photographie** du salon, comme le verrait un utilisateur :
+`All` (les messages de tous, du plus ancien au plus récent) et `Sent` (ceux que le bot a écrits). Ici, un
+bot qui répond à `!hello` :
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test");
+var alice = guild.Member("alice");
+var general = guild.TextChannel("general");
+using var client = discord.CreateGatewayClient(
+    new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent }
+);
+client.MessageCreate += async message =>
+{
+    if (message.Content == "!hello")
+    {
+        await message.ReplyAsync("Hello!", cancellationToken: Ct);
+    }
+};
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+var command = general.Message("!hello", alice);
+await discord.Gateway.FlushAsync(Ct);
+
+var messages = discord.Messages.In(general.Id);
+Assert.Equal(["!hello", "Hello!"], messages.All.Select(message => message.Content));
+var reply = messages.ShouldHaveSentOnce(message => message.Content == "Hello!");
+Assert.Equal(command, reply.MessageReference!.MessageId);
+messages.ShouldNotHaveSent(message => message.MentionEveryone);
+
+await client.Rest.DeleteMessageAsync(general.Id, reply.Id, cancellationToken: Ct);
+
+discord.Messages.In(general.Id).ShouldNotHaveSent(); // a deleted message is gone
+messages.ShouldHaveSent(); // an earlier snapshot never changes
+discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{general.Id}/messages"); // the request stays
+```
+
+- `ShouldHaveSent` (au moins un), `ShouldHaveSentOnce` (exactement un) et `ShouldNotHaveSent` (aucun)
+  lisent `Sent`, avec un filtre facultatif. Les deux premières rendent ce qu'elles ont trouvé. Le message
+  d'échec liste les messages du salon et les requêtes refusées.
+- `Sent` ne porte ni les messages des tiers, ni les messages système, ni une réponse différée encore en
+  attente. Ils sont dans `All`.
+
+Si le handler se suspend vraiment (base de données, appel HTTP), `FlushAsync` ne l'attend pas. Attendez
+alors le message avec `WaitForAsync`, et passez-lui le jeton du test : il n'a aucun minuteur. Avec le même
+montage, où `gate` tient lieu de dépendance lente :
+
+```csharp
+var gate = new TaskCompletionSource();
+client.MessageCreate += async message =>
+{
+    if (message.Content == "!slow")
+    {
+        await gate.Task; // stands for a database or an HTTP call
+        await message.ReplyAsync("Done", cancellationToken: Ct);
+    }
+};
+
+general.Message("!slow", alice);
+await discord.Gateway.FlushAsync(Ct);
+discord.Messages.In(general.Id).ShouldNotHaveSent(); // the handler is still waiting
+
+var waiting = discord.Messages.WaitForAsync(general.Id, messages => messages.Sent.Count == 1, Ct);
+gate.SetResult();
+
+(await waiting).ShouldHaveSentOnce(message => message.Content == "Done");
+```
+
+Que lire ?
+
+| Vous voulez affirmer | Utilisez |
+| --- | --- |
+| ce que contient le salon, et le handler n'attend que le fake | `FlushAsync`, puis `discord.Messages.In` : l'échec est immédiat |
+| la même chose, avec un handler qui se suspend | `discord.Messages.WaitForAsync` |
+| la requête elle-même (corps, route), ou une tentative refusée | `discord.Recorded` |
+| « le bot n'a rien envoyé, dans aucun salon » | `discord.Recorded.ShouldNotHaveRequested("POST /channels/{channel_id}/messages")` |
+| une réponse éphémère (elle n'est dans aucun salon) | l'`InteractionResult` |
+
+Une réponse envoyée ailleurs (DM, fil) se lit dans ce salon-là. Ni les permissions ni les intents du bot
+ne limitent cette lecture. Détail : [`assertions.md`](../technical/assertions.md) (« Messages d'un salon »).
 
 ## Un bouton
 

@@ -89,7 +89,8 @@ Assert.Equal(["seeded", "sent by REST"], received);
 session). Au retour, les changements sont dispatchés, le cache de NetCord
 est à jour et les handlers qui n'attendent que le fake sont terminés. Un handler qui se suspend
 vraiment (`Task.Delay`, `Task.Run`, I/O) continue après : attendez son propre signal. N'appelez pas
-`FlushAsync`, `WaitForReadyAsync` ni `DispatchAsync` depuis un handler Gateway.
+`FlushAsync`, `WaitForReadyAsync` ni `DispatchAsync` depuis un handler Gateway. Ce que le bot a écrit dans
+un salon se lit avec [`discord.Messages`](01-getting-started.md#lire-ce-que-le-bot-a-écrit-dans-un-salon).
 
 Le seed couvre aussi les gestes d'un tiers dans un salon (`Typing`, `EditMessage`, `DeleteMessage`,
 `Reaction`, `RemoveReaction`, `Pin`), les membres (`Member`, `SetMemberRoles`, `RemoveMember`), les
