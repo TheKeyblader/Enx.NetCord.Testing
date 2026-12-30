@@ -448,7 +448,8 @@ internal sealed record ThreadRun(
         string? skipped = null,
         Action<PlanReplica>? arrange = null,
         Func<ProbePlan, (string Step, DispatchMatcher Dispatch)[]>? late = null,
-        ProbeConfiguration? configuration = null
+        ProbeConfiguration? configuration = null,
+        IReadOnlyList<string>? steps = null
     )
     {
         var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
@@ -530,7 +531,9 @@ internal sealed record ThreadRun(
             return response;
         });
 
-        var running = fixture.Runner(transport: transport).RunAsync(plan, GatewayFixture.Settings(), TestContext.Current.CancellationToken);
+        var running = fixture
+            .Runner(transport: transport)
+            .RunAsync(plan, GatewayFixture.Settings(steps), TestContext.Current.CancellationToken);
         var outcome = await fixture.Time.CompleteRealAsync(running, fixture.Transports.World);
 
         Assert.True(outcome.Completed, outcome.AbortReason);
