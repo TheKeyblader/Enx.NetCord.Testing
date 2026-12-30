@@ -45,6 +45,28 @@ public sealed class SeededTextChannel
     /// <exception cref="InvalidOperationException">The channel no longer exists, or it has no overwrite for <paramref name="targetId"/>.</exception>
     public void RemovePermissionOverwrite(ulong targetId) => SeedGuard.RemovePermissionOverwrite(_fake, Id, targetId);
 
+    /// <summary>Creates a new invite to this channel, as a member allowed to would, and returns its code.</summary>
+    /// <remarks>
+    /// Always a new invite, whose code is derived from an ID of the fake's snowflake generator, as by
+    /// <c>POST /channels/{channel_id}/invites</c>. No permission nor membership is checked: the inviter is any user of the fake, the bot
+    /// included, and the guild may be one without the bot. The state publishes the change the Gateway sends as <c>INVITE_CREATE</c>; no
+    /// REST request is recorded. A member joins through it with <see cref="SeededMemberOptions.InviteCode"/>, and
+    /// <see cref="SeededGuild.DeleteInvite"/> revokes it.
+    /// </remarks>
+    /// <param name="inviterId">The ID of the user who creates the invite.</param>
+    /// <param name="options">The settings, or <see langword="null"/> for the defaults of the route: 24 hours, unlimited uses.</param>
+    /// <returns>The code of the invite.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <see cref="SeededInviteOptions.MaxAge"/>, <see cref="SeededInviteOptions.MaxUses"/> or <see cref="SeededInviteOptions.Uses"/> is
+    /// out of bounds.
+    /// </exception>
+    /// <exception cref="ArgumentException">The invite would be born used up: its uses reach a nonzero maximum.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel no longer exists, the inviter is not a user of this fake, or the invite would already be expired. Nothing is written.
+    /// </exception>
+    public string Invite(ulong inviterId, SeededInviteOptions? options = null) => SeedGuard.CreateInvite(_fake, Id, inviterId, options);
+
     /// <summary>Creates a public thread that is not started from a message (type 11, or 10 in an announcement channel).</summary>
     /// <remarks>
     /// The owner joins the thread. The state publishes the same changes as <c>POST /channels/{channel_id}/threads</c>, with no REST

@@ -55,6 +55,9 @@ public sealed class SeededForumChannel
     public SeededThread Post(string name, string content, ulong authorId, ulong? id = null, SeededThreadOptions? options = null) =>
         SeedThreads.Post(_fake, Id, name, content, authorId, id, options);
 
+    /// <inheritdoc cref="SeededTextChannel.Invite"/>
+    public string Invite(ulong inviterId, SeededInviteOptions? options = null) => SeedGuard.CreateInvite(_fake, Id, inviterId, options);
+
     /// <inheritdoc cref="SeededTextChannel.SetPermissionOverwrite"/>
     public void SetPermissionOverwrite(ulong targetId, Permissions allow = default, Permissions deny = default) =>
         SeedGuard.SetPermissionOverwrite(_fake, Id, targetId, allow, deny);

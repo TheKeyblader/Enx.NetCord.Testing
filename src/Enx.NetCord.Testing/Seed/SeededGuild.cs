@@ -244,14 +244,18 @@ public sealed class SeededGuild
     /// <param name="options">The settings of the member, or <see langword="null"/> for none.</param>
     /// <returns>The user ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="username"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException"><see cref="SeededMemberOptions.RoleIds"/> lists <see cref="Id"/> (<c>@everyone</c>).</exception>
+    /// <exception cref="ArgumentException">
+    /// <see cref="SeededMemberOptions.RoleIds"/> lists <see cref="Id"/> (<c>@everyone</c>), or
+    /// <see cref="SeededMemberOptions.InviteCode"/> is empty.
+    /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="id"/> is zero, the nickname is longer than 32 characters, or the timeout is not more than zero and at most 28 days.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The guild no longer exists, a role is not a role of the guild or is the managed role of the bot (<see cref="BotRoleId"/>), a timed
-    /// out member would have the <c>ADMINISTRATOR</c> permission, or the ID was already assigned in this fake. Nothing is created.
+    /// out member would have the <c>ADMINISTRATOR</c> permission, the invite code is not a live invite of the guild, or the ID was already
+    /// assigned in this fake. Nothing is created.
     /// </exception>
     public ulong Member(string username, ulong? id = null, SeededMemberOptions? options = null) =>
         SeedGuard.CreateUserAndMember(_fake, Id, username, id, options);
@@ -266,13 +270,16 @@ public sealed class SeededGuild
     /// <param name="userId">The ID of a user of this fake.</param>
     /// <param name="options">The settings of the member, or <see langword="null"/> for none.</param>
     /// <returns><paramref name="userId"/>.</returns>
-    /// <exception cref="ArgumentException"><see cref="SeededMemberOptions.RoleIds"/> lists <see cref="Id"/> (<c>@everyone</c>).</exception>
+    /// <exception cref="ArgumentException">
+    /// <see cref="SeededMemberOptions.RoleIds"/> lists <see cref="Id"/> (<c>@everyone</c>), or
+    /// <see cref="SeededMemberOptions.InviteCode"/> is empty or given for the bot.
+    /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">The nickname is longer than 32 characters, or the timeout is not more than zero and at most 28 days.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The guild or the user does not exist in this fake, the user is already a member or is banned, a role is not a role of the
-    /// guild or is the managed role of the bot (<see cref="BotRoleId"/>), or a timed out member would have the <c>ADMINISTRATOR</c>
-    /// permission. Nothing is written.
+    /// guild or is the managed role of the bot (<see cref="BotRoleId"/>), a timed out member would have the <c>ADMINISTRATOR</c>
+    /// permission, or the invite code is not a live invite of the guild. Nothing is written.
     /// </exception>
     public ulong Member(ulong userId, SeededMemberOptions? options = null) => SeedGuard.AddMember(_fake, Id, userId, options);
 
@@ -396,6 +403,20 @@ public sealed class SeededGuild
         SeedGuard.RemoveMember(_fake, Id, OwnerId, userId);
         return userId;
     }
+
+    /// <summary>Deletes a live invite of this guild, as a moderator would; the Gateway sends <c>INVITE_DELETE</c>.</summary>
+    /// <remarks>
+    /// The operation of <c>DELETE /invites/{code}</c>, with no REST request. No permission is checked and no ID is allocated; it works in a
+    /// guild without the bot, where nothing is dispatched. A code is unique in a fake and case-sensitive.
+    /// </remarks>
+    /// <param name="code">The code of an invite to a channel of this guild.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="code"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The code is not a live invite of this guild: it does not exist, belongs to another guild, has expired or was used up. Nothing is
+    /// written.
+    /// </exception>
+    public void DeleteInvite(string code) => SeedGuard.DeleteInvite(_fake, Id, code);
 
     /// <summary>
     /// Installs the application in this guild without its bot user, as an administrator who authorizes it with the

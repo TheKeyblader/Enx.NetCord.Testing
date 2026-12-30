@@ -91,15 +91,17 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Creates an invite for a guild channel (<c>POST /channels/{channel_id}/invites</c>), or returns a similar one. Refusals, in order: the
-    /// channel, <see cref="RoutePermissions.CreateInvite"/> in it and its type as <see cref="ListChannelInvites"/>, a target on a channel
+    /// Creates an invite for a guild channel (<c>POST /channels/{channel_id}/invites</c>, and the seed), or returns a similar one. Refusals,
+    /// in order: the channel, <see cref="RoutePermissions.CreateInvite"/> in it and its type as <see cref="ListChannelInvites"/>, an inviter
+    /// who does not exist (<see cref="StateFailureKind.UnknownUser"/>, only reachable by the seed), a target on a channel
     /// that is not a voice or stage channel (<see cref="StateFailureKind.CannotExecuteOnChannelType"/>, hypothesis), a target user who does
     /// not exist (<see cref="StateFailureKind.UnknownUser"/>), then, with <see cref="CreateInviteInput.RoleIds"/>,
     /// <see cref="RoutePermissions.ManageRoles"/> in the guild and every role below the bot's highest one
-    /// (<see cref="StateFailureKind.MissingPermissions"/>). Unless <see cref="CreateInviteInput.Unique"/> is set, a live invite of the same
-    /// channel, inviter and settings that is still usable is returned as it is and nothing is published (hypothesis: Discord's "similar
-    /// invite"). A new invite gets a code derived from an ID of the snowflake generator, so it is deterministic for a given generator, and
-    /// publishes an <see cref="InviteCreated"/>. The clock is read once.
+    /// (<see cref="StateFailureKind.MissingPermissions"/>), then an invite whose <see cref="CreateInviteInput.CreatedAt"/> makes it already
+    /// expired (<see cref="StateFailureKind.InviteAlreadyExpired"/>, seed only). Unless <see cref="CreateInviteInput.Unique"/> is set, a live
+    /// invite of the same channel, inviter and settings that is still usable is returned as it is and nothing is published (hypothesis:
+    /// Discord's "similar invite"). A new invite gets a code derived from an ID of the snowflake generator, so it is deterministic for a
+    /// given generator, and publishes an <see cref="InviteCreated"/>. The clock is read once.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The invite.</param>
@@ -114,6 +116,11 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
+            }
+
+            if (!_users.ContainsKey(input.InviterId))
+            {
+                return new StateFailure(StateFailureKind.UnknownUser, input.InviterId);
             }
 
             if (input.TargetType is not null && ChannelTraits.Of(channel.Kind).Family != ChannelFamily.Voice)
@@ -133,6 +140,12 @@ internal sealed partial class FakeDiscordState
 
             var now = ReadClock();
             PurgeExpiredInvitesUnderLock(now);
+
+            var createdAt = input.CreatedAt?.ToUniversalTime() ?? now;
+            if (InviteEntity.ExpiryOf(createdAt, input.MaxAge) is { } expiresAt && now >= expiresAt)
+            {
+                return new StateFailure(StateFailureKind.InviteAlreadyExpired, channel.Id);
+            }
 
             if (!input.Unique)
             {
@@ -155,10 +168,11 @@ internal sealed partial class FakeDiscordState
                 input.MaxAge,
                 input.MaxUses,
                 input.Temporary,
-                now,
+                createdAt,
                 NextOrdinal()
             )
             {
+                Uses = input.Uses,
                 TargetType = input.TargetType,
                 TargetUserId = input.TargetUserId,
                 TargetApplicationId = input.TargetApplicationId,
@@ -196,15 +210,19 @@ internal sealed partial class FakeDiscordState
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="code">The invite code.</param>
+    /// <param name="expectedGuildId">
+    /// The guild the seed names, whose invites alone it deletes (an invite of another one is unknown), or <see langword="null"/> from REST,
+    /// where the code alone decides.
+    /// </param>
     /// <returns>The invite as it was, or the refusal.</returns>
-    internal StateResult<InviteDetails> DeleteInvite(StateCaller caller, string code)
+    internal StateResult<InviteDetails> DeleteInvite(StateCaller caller, string code, ulong? expectedGuildId = null)
     {
         ArgumentNullException.ThrowIfNull(code);
 
         lock (_gate)
         {
             PurgeExpiredInvitesUnderLock(ReadClock());
-            if (!_invites.TryGetValue(code, out var invite))
+            if (!_invites.TryGetValue(code, out var invite) || (expectedGuildId is { } expected && invite.GuildId != expected))
             {
                 ValidateInviteCaller(caller);
                 return new StateFailure(StateFailureKind.UnknownInvite, 0);
@@ -261,6 +279,47 @@ internal sealed partial class FakeDiscordState
             ChannelFamily.Category or ChannelFamily.Thread => new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channel.Id),
             _ => channel,
         };
+    }
+
+    // The invite a new member joins through, checked after every other refusal of the membership and before any write or allocation: it
+    // must be live and of the guild (amendment 04H of ADR 0004). Without a code there is nothing to check. Call only under the lock.
+    private StateFailure? CheckJoinInviteUnderLock(GuildEntity guild, string? code, DateTimeOffset now, out InviteEntity? invite)
+    {
+        invite = null;
+        if (code is null)
+        {
+            return null;
+        }
+
+        PurgeExpiredInvitesUnderLock(now);
+        if (!_invites.TryGetValue(code, out var found) || found.GuildId != guild.Id)
+        {
+            return new StateFailure(StateFailureKind.UnknownInvite, 0);
+        }
+
+        invite = found;
+        return null;
+    }
+
+    /// <summary>
+    /// Counts one more use of the invite a new member joins through, if any. The use that reaches a nonzero maximum deletes the invite and
+    /// publishes an <see cref="InviteDeleted"/>, before the <see cref="MemberAdded"/> (both hypotheses, UR-230). Call only under the lock, in
+    /// the commit of the membership, with an invite that <see cref="CheckJoinInviteUnderLock"/> accepted.
+    /// </summary>
+    /// <param name="invite">The invite, or <see langword="null"/> for a member who joins without one.</param>
+    private void UseInviteUnderLock(InviteEntity? invite)
+    {
+        if (invite is null)
+        {
+            return;
+        }
+
+        invite.Uses++;
+        if (invite.MaxUses > 0 && invite.Uses >= invite.MaxUses)
+        {
+            _invites.Remove(invite.Code);
+            Publish(new InviteDeleted(NextChangeNumber(), invite.ToSnapshot()));
+        }
     }
 
     // `role_ids` of an invite: the roles need MANAGE_ROLES, and the bot cannot give a role that is not below its highest one (channel.mdx,

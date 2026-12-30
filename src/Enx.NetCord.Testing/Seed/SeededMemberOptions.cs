@@ -29,4 +29,13 @@ public sealed class SeededMemberOptions
     /// <summary>Gets the instant the member joined; <see langword="null"/> for the fake's clock.</summary>
     /// <remarks>Not compared to the clock nor to the user's ID. Stored and returned as the same instant in UTC.</remarks>
     public DateTimeOffset? JoinedAt { get; init; }
+
+    /// <summary>Gets the code of the live invite of the guild the member joins through; <see langword="null"/> for none.</summary>
+    /// <remarks>
+    /// The invite (see <see cref="SeededTextChannel.Invite"/>) is used once more, and the use that reaches its maximum deletes it: the
+    /// Gateway then sends <c>INVITE_DELETE</c> before <c>GUILD_MEMBER_ADD</c>. The membership does not keep the code: neither
+    /// <c>GUILD_MEMBER_ADD</c> nor the member search says which invite it was, so a bot tells it, as with Discord, from the uses of the
+    /// invites. The bot itself does not join this way.
+    /// </remarks>
+    public string? InviteCode { get; init; }
 }
