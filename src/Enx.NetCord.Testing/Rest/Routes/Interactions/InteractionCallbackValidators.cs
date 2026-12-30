@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text.Json;
 using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.State;
+using NetCord;
 
 namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 
@@ -19,7 +20,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 /// <c>50006</c>), choices for 8 (at most 25), a modal for 9; it is ignored for 1, 6, 12 and 13. Message components are judged by
 /// <see cref="ComponentValidation"/> (the structure rules of every route that sends a message) and kept as normalized JSON
 /// (<see cref="MessageComponents"/>); those of a modal are judged by its modal entry point
-/// (<see cref="ComponentValidation.ReadModalComponents"/>) and kept as sent; polls are accepted but not modeled. The message readers are the
+/// (<see cref="ComponentValidation.ReadModalComponents"/>) and kept as sent. The <c>poll</c> of a 4 is read by <see cref="PollValidation"/> and refused
+/// with the <c>EPHEMERAL</c> flag; one the state makes ephemeral is refused there. The message readers are the
 /// ones of the message routes (<see cref="MessageFormReaders"/>, embeds through <see cref="EmbedValidation"/>), with the same rules as the
 /// followups and <c>@original</c> since M2-03: <c>allowed_mentions</c> <c>parse</c> exclusive with its lists, and the <c>title</c> of an
 /// attachment bounded (hypothesis UR-042).
@@ -91,15 +93,19 @@ internal static class InteractionCallbackValidators
                 case InteractionCallbackKind.ChannelMessageWithSource:
                 case InteractionCallbackKind.DeferredChannelMessageWithSource:
                 case InteractionCallbackKind.UpdateMessage:
-                    message = ReadMessage(data, files, callbackType != InteractionCallbackKind.UpdateMessage, scope, out var hasOtherParts);
-                    if (
-                        errors.IsEmpty
-                        && callbackType == InteractionCallbackKind.ChannelMessageWithSource
-                        && IsEmpty(message, hasOtherParts)
-                    )
+                    message = ReadMessage(data, files, callbackType != InteractionCallbackKind.UpdateMessage, scope);
+                    if (callbackType == InteractionCallbackKind.ChannelMessageWithSource)
                     {
-                        error = DiscordError.EmptyMessage();
-                        return false;
+                        if (message.Poll is not null && ((message.Flags ?? 0) & (int)MessageFlags.Ephemeral) != 0)
+                        {
+                            DiscordError.AddEphemeralPoll(scope);
+                        }
+
+                        if (errors.IsEmpty && IsEmpty(message))
+                        {
+                            error = DiscordError.EmptyMessage();
+                            return false;
+                        }
                     }
 
                     break;
@@ -148,18 +154,20 @@ internal static class InteractionCallbackValidators
         return type;
     }
 
-    private static bool IsEmpty(InteractionMessageData message, bool hasOtherParts) =>
-        string.IsNullOrEmpty(message.Content) && message.Embeds is not { Count: > 0 } && message.Attachments.Count == 0 && !hasOtherParts;
+    private static bool IsEmpty(InteractionMessageData message) =>
+        string.IsNullOrEmpty(message.Content)
+        && message.Embeds is not { Count: > 0 }
+        && message.Attachments.Count == 0
+        && !MessageComponents.HasAny(message.Components)
+        && message.Poll is null;
 
     private static InteractionMessageData ReadMessage(
         JsonElement? data,
         IReadOnlyDictionary<int, MultipartPart> files,
         bool creating,
-        FormErrors scope,
-        out bool hasOtherParts
+        FormErrors scope
     )
     {
-        hasOtherParts = false;
         if (data is not { } root)
         {
             return new InteractionMessageData(
@@ -190,14 +198,11 @@ internal static class InteractionCallbackValidators
         // Judged by the structure rules shared with the message routes and the webhooks (M2-05B; type 7 edits a message, 4 and 5 create one), then kept
         // with the message (M2-05): a component interaction is checked against them, and they are shown as Discord answers them.
         var mode = ComponentValidation.ModeOf(flags, creating);
-        var normalized = ComponentValidation.ReadMessageComponents(root, "components", mode, scope, out var components);
-        if (normalized is not null)
-        {
-            hasOtherParts = components.GetArrayLength() > 0;
-        }
+        var normalized = ComponentValidation.ReadMessageComponents(root, "components", mode, scope, out _);
 
-        var hasPoll = root.TryGetProperty("poll", out var poll) && poll.ValueKind == JsonValueKind.Object;
-        hasOtherParts |= hasPoll;
+        // A 7 has no poll in the spec (IncomingWebhookUpdateForInteractionCallbackRequestPartial): it is not even read. That of a 5 is judged as
+        // the rest of its message, then dropped with it by the state.
+        var poll = creating ? PollValidation.ReadPoll(root, scope) : null;
 
         // A response created as Components V2 shows its components only. An update (type 7) is judged by the state with the stored message
         // (MessageComponents.CheckEdited, phase 2), after the interaction itself has been resolved: nothing is judged here for it.
@@ -209,7 +214,7 @@ internal static class InteractionCallbackValidators
                 !string.IsNullOrEmpty(content),
                 embedsPresent && embeds.Count > 0,
                 hasStickers: false,
-                hasPoll
+                poll is not null
             );
         }
 
@@ -225,6 +230,7 @@ internal static class InteractionCallbackValidators
         )
         {
             Components = normalized,
+            Poll = poll,
         };
     }
 

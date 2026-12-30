@@ -30,7 +30,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, input.GuildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, input.GuildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -89,7 +89,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -224,7 +224,7 @@ internal sealed partial class FakeDiscordState
         ulong stickerId
     )
     {
-        var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+        var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied);
         if (!access.TryGetValue(out var guild))
         {
             return access.Failure;

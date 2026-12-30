@@ -9,6 +9,7 @@ using Enx.NetCord.Testing.Rest.Routes.Invites;
 using Enx.NetCord.Testing.Rest.Routes.Members;
 using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.Rest.Routes.Pins;
+using Enx.NetCord.Testing.Rest.Routes.Polls;
 using Enx.NetCord.Testing.Rest.Routes.Reactions;
 using Enx.NetCord.Testing.Rest.Routes.Recipients;
 using Enx.NetCord.Testing.Rest.Routes.Roles;
@@ -40,6 +41,7 @@ internal static class RestRoutes
         .. MemberRoutes.Bindings,
         .. RoleRoutes.Bindings,
         .. PinRoutes.Bindings,
+        .. PollRoutes.Bindings,
         .. TypingRoutes.Bindings,
         .. BanRoutes.Bindings,
         .. RecipientRoutes.Bindings,

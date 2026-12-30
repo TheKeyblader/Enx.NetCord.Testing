@@ -17,7 +17,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -45,7 +45,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied);
             return access.TryGetValue(out var guild)
                 ? MembersWithPresencesUnderLock(SearchMembersUnderLock(guild, query, limit), [])
                 : access.Failure;

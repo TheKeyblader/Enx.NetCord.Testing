@@ -22,7 +22,8 @@
 > `GUILD_MEMBERS_CHUNK`, `VOICE_STATE_UPDATE` et `voice_states` (M3-07) ; présence d'un tiers : `PRESENCE_UPDATE`,
 > `presences` de `GUILD_CREATE` et de `GUILD_MEMBERS_CHUNK` (M3-07C) ; invitations (M3-03F).
 > Emojis et stickers : dans l'objet guilde et les réactions (M4-REST-04A, M4-REST-04), `GUILD_EMOJIS_UPDATE` et
-> `GUILD_STICKERS_UPDATE` (M3-03E). Webhooks : `WEBHOOKS_UPDATE` (M3-03G). API de branchement d'un client que le fake ne
+> `GUILD_STICKERS_UPDATE` (M3-03E). Webhooks : `WEBHOOKS_UPDATE` (M3-03G). Sondages :
+> `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` (M4-REST-06B). API de branchement d'un client que le fake ne
 > construit pas : `Token`, `PublicKey`, `Create…Configuration` (M5-01A). Le reste est marqué
 > « à implémenter (ID) » (dernière section).
 
@@ -64,9 +65,10 @@
 | `ThreadDispatches` | `Dispatch/ThreadDispatches.cs` | `THREAD_CREATE`, `_UPDATE`, `_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE` ; élément de `GUILD_CREATE.threads` (`WriteInGuildCreate`) |
 | `MessageDispatches` | `Dispatch/MessageDispatches.cs` | `MESSAGE_CREATE`/`_UPDATE` (`WriteMessage`), `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK` ; éphémères |
 | `ReactionDispatches` | `Dispatch/ReactionDispatches.cs` | `MESSAGE_REACTION_ADD`/`_REMOVE`/`_REMOVE_ALL`/`_REMOVE_EMOJI` |
+| `PollDispatches` | `Dispatch/PollDispatches.cs` | `MESSAGE_POLL_VOTE_ADD` (`AddOf`), `MESSAGE_POLL_VOTE_REMOVE` (`RemoveOf`) |
 | `UserDispatches` | `Dispatch/UserDispatches.cs` | `USER_UPDATE` |
 | `InteractionDispatches` | `Dispatch/InteractionDispatches.cs` | `INTERACTION_CREATE` (`CreateOf`) |
-| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`, `GuildEmojisUpdatePayload`, `GuildStickersUpdatePayload`, `InviteCreatePayload`, `InviteDeletePayload`, `WebhooksUpdatePayload`, `ThreadDeletePayload`, `VoiceStatePayload`, `GuildMembersChunkPayload`, `PresencePayload` et ses `PresenceUserPayload`, `ActivityPayload`, `ClientStatusPayload`), inscrits dans `GatewayJsonContext` |
+| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, `PollVotePayload` partagé par les deux events de vote, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`, `GuildEmojisUpdatePayload`, `GuildStickersUpdatePayload`, `InviteCreatePayload`, `InviteDeletePayload`, `WebhooksUpdatePayload`, `ThreadDeletePayload`, `VoiceStatePayload`, `GuildMembersChunkPayload`, `PresencePayload` et ses `PresenceUserPayload`, `ActivityPayload`, `ClientStatusPayload`), inscrits dans `GatewayJsonContext` |
 | `DispatchJson` | `Dispatch/DispatchJson.cs` | `CopyProperties` (recopie d'un DTO REST sérialisé, sauf des noms), `Id`, `OptionalId`, `FullMember` (membre avec `user` d'une réaction ou d'une saisie) |
 
 ## Connexion en mémoire
@@ -543,7 +545,7 @@ intents rendus. La pompe appelle `Allows(dispatch, intents)` ; la commande `Disp
 | `MESSAGE_DELETE_BULK` | `GUILD_MESSAGES` | `GUILD_MESSAGES` (jamais émis : la suppression en lot est refusée en DM) |
 | `MESSAGE_REACTION_ADD`, `_REMOVE`, `_REMOVE_ALL`, `_REMOVE_EMOJI` | `GUILD_MESSAGE_REACTIONS` | `DIRECT_MESSAGE_REACTIONS` |
 | `TYPING_START` | `GUILD_MESSAGE_TYPING` | `DIRECT_MESSAGE_TYPING` |
-| `MESSAGE_POLL_VOTE_ADD`, `_REMOVE` † | `GUILD_MESSAGE_POLLS` | `DIRECT_MESSAGE_POLLS` |
+| `MESSAGE_POLL_VOTE_ADD`, `_REMOVE` | `GUILD_MESSAGE_POLLS` | `DIRECT_MESSAGE_POLLS` |
 | `USER_UPDATE`, `APPLICATION_COMMAND_PERMISSIONS_UPDATE`, `INTERACTION_CREATE` et tout event absent | aucun | aucun |
 
 † : event (ou, sur une ligne mixte, le dernier nommé) que le fake ne produit pas encore ; la table le
@@ -580,6 +582,7 @@ le met en file (`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contex
 | `MessageDeleted` | `MESSAGE_DELETE` ; sans guilde si `IsEphemeral` |
 | `MessagesBulkDeleted` | `MESSAGE_DELETE_BULK` |
 | `ReactionAdded`, `ReactionRemoved`, `ReactionsCleared`, `ReactionEmojiCleared` | `MESSAGE_REACTION_ADD`, `_REMOVE`, `_REMOVE_ALL`, `_REMOVE_EMOJI` |
+| `PollVoteAdded`, `PollVoteRemoved` | `MESSAGE_POLL_VOTE_ADD`, `MESSAGE_POLL_VOTE_REMOVE` (« Sondages ») |
 | `ThreadCreated`, `ThreadUpdated`, `ThreadDeleted`, `ThreadMembersUpdated` | `THREAD_CREATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `THREAD_MEMBERS_UPDATE`, parfois deux (« Fils ») ; aucun pour un fil que le bot ne voit pas, sauf son propre retrait (« Fils non vus ») |
 | `UserUpdated` | `USER_UPDATE` (sans guilde) |
 | `GuildUpdated` | `GUILD_UPDATE` (la guilde) |
@@ -1044,38 +1047,44 @@ rôle retiré ou supprimé s'il portait un refus, permissions d'un rôle, dépla
 Tests : `ThreadDispatchTests` (vue, contenu, cache, intent, `RESUME`, shard), `ChannelVisibilityTests` (rang et
 `channel_ids` pour chaque geste).
 
-## Sondages — à implémenter (M4-REST-06B)
+## Sondages
 
 Décision : [ADR 0021](../adr/0021-polls.md), § 8 (proposée). Les faits, la passe des échéances et le silence d'un salon
-non vu sont dans l'état (06A : [`state.md`](state.md), « Sondages ») : ce lot n'écrit que dans `Gateway/` et ses tests.
+non vu sont dans l'état ([`state.md`](state.md), « Sondages ») ; la Gateway ne fait que traduire (`PollDispatches`).
 
 | Fait | Dispatch | `d` |
 | --- | --- | --- |
-| `PollVoteAdded` | `MESSAGE_POLL_VOTE_ADD` | `user_id`, `channel_id`, `message_id`, `answer_id` (entier), `guild_id` omis hors guilde |
-| `PollVoteRemoved` | `MESSAGE_POLL_VOTE_REMOVE` | les mêmes |
+| `PollVoteAdded` | `MESSAGE_POLL_VOTE_ADD` | `user_id`, `channel_id`, `message_id`, `guild_id` (omis hors guilde), `answer_id` (entier) |
+| `PollVoteRemoved` | `MESSAGE_POLL_VOTE_REMOVE` | les mêmes, par le même DTO (`PollVotePayload`) |
 
-- `Gateway/Dispatch/PollDispatches.cs`, un DTO (`PollVotePayload`) dans `GatewayJsonContext`, deux cas dans
-  `GatewayDispatches`. Guilde du dispatch : `GuildId` du fait, donc le shard de la guilde ; shard 0 hors guilde.
-- **Intents** : `EventIntents` a déjà les deux noms (`GUILD_MESSAGE_POLLS` en guilde, `DIRECT_MESSAGE_POLLS` sinon, non
-  privilégiés). Aucune mise en forme par session : `MESSAGE_CONTENT` ne change rien à ces deux events (P20), donc pas de
-  `GatewayDispatch.Shaped`.
-- **Rien à filtrer ici** : un fait d'un salon non vu, ou d'un salon privé sans le bot, n'est pas mis en file par l'état
-  (`ContentChannelOf`). Un vote dans un fil porte l'ID du fil en `channel_id`.
-- **La fin d'un sondage** n'a pas de traduction propre : `MessageEdited` puis `MessageCreated`, déjà traduits.
-  `MessageDispatches` vide déjà `poll` et `embeds` sans `MESSAGE_CONTENT` ; vérifier seulement que le message de type 46
-  et son embed `poll_result` passent par `WriteMessage` sans cas particulier, et que NetCord lit `MessageType.PollResult`.
-- **Projection d'une session neuve** : la passe des échéances tourne dans `ProjectUnderLock` avant la lecture du numéro
-  de changement (06A) ; une session qui s'identifie après une échéance ne reçoit donc ni `MESSAGE_UPDATE` ni
-  `MESSAGE_CREATE` pour elle. Rien à faire dans `Gateway/`, un test le fixe.
+- **Guilde du dispatch** : `GuildId` du fait, donc le shard de la guilde ; shard 0 hors guilde. Un vote dans un fil porte
+  l'ID du fil en `channel_id`.
+- **Un event par réponse votée ou retirée** (documenté), donc par appel de `Vote` ou `RemoveVote` du seed. Aucun
+  `MESSAGE_UPDATE` avec un vote (P20) : les comptes se relisent par REST.
+- **Intents** : `GUILD_MESSAGE_POLLS` en guilde, `DIRECT_MESSAGE_POLLS` sinon, non privilégiés, donc dans les intents par
+  défaut de NetCord. Aucune mise en forme par session : le `d` ne porte que des ID, `MESSAGE_CONTENT` n'y change rien (P20).
+- **Aucun filtre dans la Gateway** : l'état ne met pas en file le vote d'un salon ou d'un fil non vu, ni d'un salon privé
+  sans le bot (`ContentChannelOf`).
+- **La fin d'un sondage** n'a pas de traduction propre : `MessageEdited` puis `MessageCreated`, traduits comme pour tout
+  message. Le message de résultat (type 46, embed `poll_result`) passe par `MessageDispatches.WriteMessage` sans cas
+  particulier ; NetCord y lit `MessageType.PollResult` et `EmbedType.PollResult`, et retrouve guilde et salon dans son
+  cache. Sans `MESSAGE_CONTENT`, le sondage d'un tiers perd `poll` et son résultat ses `embeds` ; `type` et
+  `message_reference` restent.
+- **Échéance** : la passe est paresseuse. Avancer l'horloge puis appeler `FlushAsync` ne dispatche rien ; il faut une
+  opération REST ou un geste du seed entre les deux.
+- **Session neuve** : la passe tourne dans `ProjectUnderLock`, avant la lecture du numéro de changement. Une session qui
+  s'identifie après une échéance ne reçoit donc aucun event pour elle ; une session déjà connectée reçoit les deux.
 - **Ce que le bot voit à l'instant de la passe** décide du dispatch, et la passe précède toute opération de guilde
-  (06A, [`state.md`](state.md), « Où la passe est lancée ») : un sondage échu avant le départ du bot, ou avant qu'il
-  perde la vue du salon, donne ses deux events **avant** `GUILD_DELETE` ou avant ce que la perte de la vue dispatche.
-  Les tests de 06A le fixent par les vrais clients ; ce lot ne les refait pas.
-- **Tests**, avec un vrai `GatewayClient` (`MessagePollVoteAdd`, `MessagePollVoteRemove`) : un event par appel du seed ;
-  avec et sans l'intent, en guilde et en DM ; sans `MESSAGE_CONTENT` ; salon non vu ; fil ; `RESUME` qui rejoue ; fin par
-  `expire`, par l'horloge et par `EndPoll` (`MESSAGE_UPDATE` puis `MESSAGE_CREATE` de type 46). Assertions du journal :
-  `ShouldHaveDispatched("MESSAGE_POLL_VOTE_ADD")` après `FlushAsync`. Parité : `MESSAGE_POLL_VOTE_ADD`,
-  `MESSAGE_POLL_VOTE_REMOVE`, notes de `MESSAGE_CREATE` et `MESSAGE_UPDATE` (`gateway.md` de la parité).
+  ([`state.md`](state.md), « Où la passe est lancée ») : un sondage échu avant le départ du bot, ou avant qu'il perde la
+  vue du salon, donne ses deux events **avant** `GUILD_DELETE` ou avant ce que la perte de la vue dispatche.
+
+Hypothèses P12 et P20 à P22 : [`rest-validation.md`](rest-validation.md), « Sondages » (UR-233). Écart connu : la note
+« salon non vu » d'un `ShouldHaveDispatched…` sans résultat ([`assertions.md`](assertions.md)) ne cite pas encore ces deux
+events.
+
+Tests : `PollDispatchTests` ; `ShardedGatewayClientTests` (trois shards) ; `ChannelVisibilityTests` (salon non vu) ; hors de
+`Gateway/`, `Facade/SeedPrivateChannelGatewayTests` (salon privé sans le bot), `Facade/SeedPollGatewayTests` (guilde sans
+le bot) et `Rest/Polls/PollExpiryTests` (chaque opération qui lance la passe).
 
 ## Barrières
 
@@ -1447,7 +1456,7 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | aucun `CHANNEL_UPDATE` de catégorie pour l'ancienne catégorie, la sortie d'une catégorie, un `parent_id` inchangé, un déplacement par le lot de positions ou la création sous une catégorie | hypothèse : à confirmer | UR-178 |
 | salon non vu : dispatché masqué dans `GUILD_CREATE`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE` (nom, drapeau, un overwrite ; `id`, `type`, `position`, `parent_id` gardés) ; `CHANNEL_UPDATE` complet au retour de la vue, catégorie parente comprise ; interactions en clair | documenté (`channel.mdx`, « Obfuscated Channels » ; `change-log.mdx`) | — |
 | le même : `CHANNEL_UPDATE` masqué à la **perte** de la vue ; valeur des autres champs réduits ; après l'event de la cause, par ID croissant, catégories en dernier | hypothèse : à confirmer | UR-214 |
-| salon non vu : aucun event de message, réaction, pin ou saisie, réponse publique du bot à une interaction comprise ; `VOICE_STATE_UPDATE` et `WEBHOOKS_UPDATE` envoyés | hypothèse : à confirmer | UR-214 |
+| salon non vu : aucun event de message, réaction, vote, pin ou saisie, réponse publique du bot à une interaction comprise ; `VOICE_STATE_UPDATE` et `WEBHOOKS_UPDATE` envoyés | hypothèse : à confirmer | UR-214 |
 | `GUILD_BAN_*` réservés à `BAN_MEMBERS` ou `VIEW_AUDIT_LOG`, `INVITE_*` à `MANAGE_CHANNELS` dans le salon | documenté (`gateway-events.mdx`) ; valeur jugée au moment du fait : hypothèse | UR-210 |
 | op 4 vers un salon plein sans `MOVE_MEMBERS` : ignoré ; sans `CONNECT` : ignoré, sans close | limite documentée (`voice-connections.mdx`) ; le reste : hypothèse | UR-210 |
 | `THREAD_DELETE` réduit à quatre champs ; `newly_created` à la création seule ; `THREAD_MEMBER_UPDATE` au désarchivage ; `member` sans `id` ni `user_id` dans `GUILD_CREATE.threads` ; `THREAD_MEMBERS_UPDATE` du retrait du bot | documenté (`gateway-events.mdx`, `threads.mdx`, `channel.mdx`) | — |
@@ -1458,11 +1467,13 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | fil non vu : aucun event, sauf le retrait du bot ; aucun event de fil à la perte de la vue ; `THREAD_LIST_SYNC` au gain | documenté (`threads.mdx`, « Details about Thread Access and Syncing ») | — |
 | `THREAD_LIST_SYNC` : après les `CHANNEL_UPDATE` ; envoyé sans aucun fil actif ; aussi pour `MANAGE_THREADS` gagné ; `threads` sans `member` | hypothèse : à confirmer | UR-228 |
 | bot ajouté à un fil dont il ne voit pas le parent : aucun event | hypothèse (docs contradictoires) : à confirmer | UR-228 |
+| `MESSAGE_POLL_VOTE_ADD`, `_REMOVE` : champs, intents, un event par réponse votée | documenté (`gateway-events.mdx`, « Message Poll Vote Add », « Message Poll Vote Remove » ; `gateway.mdx`, « List of Intents ») | — |
+| les mêmes : envoyés sans `MESSAGE_CONTENT`, aucun `MESSAGE_UPDATE` pour un vote (P20), tus dans un salon non vu (P21) | hypothèse : à confirmer | UR-233 |
+| fin d'un sondage : un seul `MESSAGE_UPDATE`, puis le `MESSAGE_CREATE` de type 46, par la route comme à l'échéance (P12, P22) | `MESSAGE_UPDATE` documenté (`poll.mdx`) ; unicité, ordre et échéance : hypothèse, à confirmer | UR-233 |
 
 ## À implémenter
 
-- **M4-REST-06B** : `MESSAGE_POLL_VOTE_ADD` et `MESSAGE_POLL_VOTE_REMOVE` ([ADR 0021](../adr/0021-polls.md), § 8) :
-  « Sondages ».
+Rien de décidé n'attend dans la Gateway ; les events non produits sont marqués † dans la table des intents.
 
 ## Tests
 
@@ -1506,6 +1517,8 @@ privilégié désactivé ; hors de `Gateway/`, pour cette réponse d'un tiers : 
 gardé par l'état, et `Rest/Messages/InteractionResponseReplyContentTests`, lectures REST et `160014`), `EventIntentsTests`
 (table comparée à la liste des docs, events non listés, cas du bot lui-même), `ReactionDispatchTests` (dont
 `animated` d'un emoji animé ou non et `name` nul d'un emoji supprimé, bruts et lus par NetCord, `BurstColors` nul d'une réaction normale et `message_author_id` absent pour un message de webhook),
+`PollDispatchTests` (votes en guilde, en DM et dans un fil, forme brute, intents avec et sans `MESSAGE_CONTENT`, fil privé, rejeu ;
+fin par la route, par le seed et à l'échéance ; session neuve après une échéance ; l'exemple de l'ADR 0021),
 `ExpressionDispatchTests` (emojis et stickers : création, modification, suppression et cache, liste vide, formes brutes, intent, guilde sans
 le bot, emoji d'application, modification sans effet, rôle d'un emoji supprimé), `UserDispatchTests`, `GuildDispatchTests`
 (`GUILD_UPDATE` et cache, `features` et seul dispatch d'un `SetFeatures`, emoji créé après `READY` sans `GUILD_EXPRESSIONS`, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé : `GUILD_UPDATE` puis `CHANNEL_DELETE`,

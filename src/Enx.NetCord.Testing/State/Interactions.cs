@@ -407,7 +407,7 @@ internal static class InteractionKind
 /// The message part of a callback 4, 5 or 7 (<c>IncomingWebhookInteractionRequest</c>, <c>IncomingWebhookUpdateForInteractionCallbackRequestPartial</c>),
 /// as validated. For a callback 7 the absent fields stay unchanged (<see cref="ChangeContent"/>, <see cref="Embeds"/> <see langword="null"/>,
 /// <see cref="RetainedAttachments"/> <see langword="null"/>, <see cref="Components"/> <see langword="null"/>). Components are kept as
-/// normalized JSON (<see cref="MessageComponents"/>); polls are accepted but not modeled.
+/// normalized JSON (<see cref="MessageComponents"/>).
 /// </summary>
 /// <param name="Content">The content, or <see langword="null"/>.</param>
 /// <param name="ChangeContent">Whether <c>content</c> was sent (a callback 7 only changes what is sent).</param>
@@ -430,6 +430,9 @@ internal sealed record InteractionMessageData(
 {
     /// <summary>Gets the normalized components, or <see langword="null"/> when <c>components</c> was not sent (or was <c>null</c>).</summary>
     internal JsonElement? Components { get; init; }
+
+    /// <summary>Gets the poll of a callback 4, or <see langword="null"/>. A callback 5 has no message yet and a callback 7 never adds a poll.</summary>
+    internal PollInput? Poll { get; init; }
 }
 
 /// <summary>A choice of a callback 8; <see cref="Value"/> is the detached JSON string or number.</summary>
@@ -527,6 +530,15 @@ internal enum InteractionCallbackRefusal
 
     /// <summary>A callback 7 edits a message of a thread archived since the interaction: <c>50083</c>, as any edit (hypothesis T28).</summary>
     ThreadArchived,
+
+    /// <summary>A callback 7 modifies a message with a poll (ADR 0021, § 3): <c>520003</c>, whatever it sends (hypothesis P3, UR-233).</summary>
+    CannotEditPollMessage,
+
+    /// <summary>
+    /// A callback 4 sends a poll and its message is made ephemeral by the state (<see cref="InteractionSnapshot.ForcesEphemeral"/>): <c>50035</c> on
+    /// <c>data.poll</c>, as when the body has the flag (hypothesis P5, UR-233).
+    /// </summary>
+    EphemeralPoll,
 }
 
 /// <summary>
@@ -650,7 +662,7 @@ internal enum InteractionWebhookRefusal
     /// </summary>
     UnknownMessage,
 
-    /// <summary>An edit would leave the message with no content, embed, attachment, component or poll: 400 <c>50006</c>.</summary>
+    /// <summary>An edit would leave the message with no content, embed, attachment, component or added poll: 400 <c>50006</c>.</summary>
     EmptyMessage,
 
     /// <summary>
@@ -667,14 +679,22 @@ internal enum InteractionWebhookRefusal
 
     /// <summary>An edit of a message, not ephemeral, of a thread archived since the interaction: 400 <c>50083</c> (hypothesis T28).</summary>
     ThreadArchived,
+
+    /// <summary>An edit of a message with a poll (ADR 0021, § 3): 400 <c>520003</c>, whatever it sends (hypothesis P3, UR-233).</summary>
+    CannotEditPollMessage,
+
+    /// <summary>
+    /// A poll would be part of an ephemeral message: a followup the state makes ephemeral, or what completes an ephemeral callback 5: 400
+    /// <c>50035</c> on <c>poll</c> (hypothesis P5, UR-233).
+    /// </summary>
+    EphemeralPoll,
 }
 
 /// <summary>
 /// The message part of a followup (<c>IncomingWebhookRequestPartial</c>) or of an edit through the token (<c>IncomingWebhookUpdateRequestPartial</c>),
 /// as validated. For an edit the absent fields stay unchanged (<see cref="ChangeContent"/>, <see cref="Embeds"/> and
 /// <see cref="RetainedAttachments"/> <see langword="null"/>, <see cref="Components"/> <see langword="null"/>). Components are kept as
-/// normalized JSON (<see cref="MessageComponents"/>); polls are accepted but not modeled: <see cref="HasOtherParts"/> only keeps an edit that
-/// sends components or a poll from being refused as empty.
+/// normalized JSON (<see cref="MessageComponents"/>). The execution of an incoming webhook carries the same part (<see cref="ExecuteWebhookInput"/>).
 /// </summary>
 /// <param name="Content">The content, or <see langword="null"/>.</param>
 /// <param name="ChangeContent">Whether <c>content</c> was sent.</param>
@@ -684,7 +704,6 @@ internal enum InteractionWebhookRefusal
 /// <param name="AllowedMentions">The allowed mentions, or <see langword="null"/> for the default of the message written (<see cref="AllowedMentionsValue"/>).</param>
 /// <param name="Attachments">The uploaded files, in index order.</param>
 /// <param name="RetainedAttachments">The existing attachments to keep (an edit), or <see langword="null"/> when <c>attachments</c> was not sent.</param>
-/// <param name="HasOtherParts">Whether non-empty <c>components</c> or a <c>poll</c> were sent.</param>
 internal sealed record InteractionWebhookMessageInput(
     string? Content,
     bool ChangeContent,
@@ -693,12 +712,17 @@ internal sealed record InteractionWebhookMessageInput(
     IReadOnlyList<EmbedValue>? Embeds,
     AllowedMentionsValue? AllowedMentions,
     IReadOnlyList<NewAttachment> Attachments,
-    IReadOnlyList<RetainedAttachment>? RetainedAttachments,
-    bool HasOtherParts
+    IReadOnlyList<RetainedAttachment>? RetainedAttachments
 )
 {
     /// <summary>Gets the normalized components, or <see langword="null"/> when <c>components</c> was not sent (or was <c>null</c>).</summary>
     internal JsonElement? Components { get; init; }
+
+    /// <summary>
+    /// Gets the poll, or <see langword="null"/>. An edit only adds it when it completes the response of a callback 5 (<c>webhook.mdx</c>, Edit
+    /// Webhook Message); any other edit ignores it (hypothesis P4, UR-233).
+    /// </summary>
+    internal PollInput? Poll { get; init; }
 }
 
 /// <summary>The outcome of a token-scoped route: the message read, created or changed (or deleted, as it was), or the refusal.</summary>

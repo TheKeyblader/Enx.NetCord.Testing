@@ -509,6 +509,24 @@ internal static class FormValidation
         return request.GetQuery(name) is { } raw ? CoerceInteger(raw, raw, name, minimum, maximum, errors) : null;
     }
 
+    /// <summary>
+    /// Reads a route parameter the specification types as an integer (<c>answer_id</c>; the pipeline only reads the snowflakes) with the
+    /// coercion and bounds of <see cref="ReadQueryInteger"/>.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="name">The template parameter name, also the error path.</param>
+    /// <param name="minimum">The inclusive lower bound.</param>
+    /// <param name="maximum">The inclusive upper bound.</param>
+    /// <param name="errors">The collector.</param>
+    /// <returns>The value, or <see langword="null"/> when invalid (an error was then added).</returns>
+    public static int? ReadRouteInteger(FakeRestRequest request, string name, int minimum, int maximum, FormErrors errors)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(errors);
+        var raw = request.RouteParameters[name];
+        return CoerceInteger(raw, raw, name, minimum, maximum, errors);
+    }
+
     /// <summary>Reads an optional snowflake query parameter: absent gives <see langword="null"/>; anything else that is not a snowflake is <c>NUMBER_TYPE_COERCE</c>.</summary>
     /// <param name="request">The request.</param>
     /// <param name="name">The query parameter name, also the error path.</param>

@@ -342,6 +342,26 @@ internal enum StateFailureKind
 
     /// <summary>The channel requires a tag and every tag it has is moderated, for a caller without <c>MANAGE_THREADS</c> (40066).</summary>
     NoTagForNonModerators,
+
+    /// <summary>The poll has ended: no vote and no second end (ADR 0021): 400 <c>520001</c> (the status is a hypothesis).</summary>
+    PollExpired,
+
+    /// <summary>A message with a poll is never modified (ADR 0021, § 3): 400 <c>520003</c> (the status and the scope are hypotheses).</summary>
+    CannotEditPollMessage,
+
+    /// <summary>The message has no poll: 400 <c>520006</c> on its end (the status is a hypothesis); its voters answer <c>10008</c>.</summary>
+    NotAPollMessage,
+
+    /// <summary>The poll has no such answer; <see cref="StateFailure.Limit"/> is its number of answers. Only the seed votes.</summary>
+    UnknownPollAnswer,
+
+    /// <summary>A bot votes: "Apps are not allowed to vote on polls" (<c>poll.mdx</c>). Only the seed votes.</summary>
+    PollVoterIsBot,
+
+    /// <summary>
+    /// The user already voted for another answer of a single-choice poll, the one in <see cref="StateFailure.Index"/>. Only the seed votes.
+    /// </summary>
+    PollSingleAnswer,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>
@@ -351,7 +371,7 @@ internal enum StateFailureKind
 /// <param name="Field">The wire field the refusal concerns when the kind covers several (a guild setting that names a channel), otherwise <see langword="null"/>.</param>
 /// <param name="Index">
 /// The index of the entry of an array of the body the refusal concerns (<c>PATCH /guilds/{guild_id}/channels</c>, the <c>attachments</c> of an
-/// edit), otherwise <see langword="null"/>.
+/// edit), or the answer ID of <see cref="StateFailureKind.PollSingleAnswer"/>, otherwise <see langword="null"/>.
 /// </param>
 /// <param name="Choices">
 /// The values the field may take, ascending, when the message lists them (ADR 0005, amendment 05C, § 5: <c>BASE_TYPE_CHOICES</c> of a channel

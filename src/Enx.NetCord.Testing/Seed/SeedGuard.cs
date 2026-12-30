@@ -68,7 +68,7 @@ internal static class SeedGuard
     /// <returns>The message ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> or <see cref="SeededMessageOptions.ReplyTo"/> is zero.</exception>
-    /// <exception cref="ArgumentException">The components are not a structure Discord accepts, contain <see langword="null"/> or cannot be written by NetCord, they are set by an author who is not the bot, <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content, without components or with stickers, or there are more than three stickers.</exception>
+    /// <exception cref="ArgumentException">The components are not a structure Discord accepts, contain <see langword="null"/> or cannot be written by NetCord, they are set by an author who is not the bot, <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content, without components, with stickers or with a poll, there are more than three stickers, or the poll is not one Discord accepts.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The channel or the author is unknown, the ID was already assigned, the channel already has 250 pinned messages, the replied-to message is not a message of the channel or is a system message, or a sticker is not one the author can send in this channel.</exception>
     public static ulong CreateMessage(
@@ -101,6 +101,12 @@ internal static class SeedGuard
             throw new ArgumentException("A Components V2 message shows only its components: it cannot have stickers.", nameof(options));
         }
 
+        var poll = SeedPolls.Read(options?.Poll);
+        if ((flags & MessageComponents.ComponentsV2Flag) != 0 && poll is not null)
+        {
+            throw new ArgumentException("A Components V2 message shows only its components: it cannot have a poll.", nameof(options));
+        }
+
         fake.ThrowIfDisposed();
 
         var input = new CreateMessageInput(
@@ -111,7 +117,8 @@ internal static class SeedGuard
             Pinned: options?.Pinned ?? false,
             Flags: flags,
             Components: components,
-            StickerIds: stickers.Length > 0 ? stickers : null
+            StickerIds: stickers.Length > 0 ? stickers : null,
+            Poll: poll
         );
         if (replyTo is { } target)
         {
@@ -456,7 +463,8 @@ internal static class SeedGuard
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The channel or the message does not exist in this fake, the message would be left empty, or it is a Components V2 message given a content.
+    /// The channel or the message does not exist in this fake, the message has a poll, it would be left empty, or it is a Components V2 message
+    /// given a content.
     /// </exception>
     public static void EditMessage(FakeDiscord fake, ulong channelId, ulong messageId, string content)
     {
@@ -476,6 +484,74 @@ internal static class SeedGuard
         }
 
         Unwrap(result);
+    }
+
+    /// <summary>Records the vote of a user through the state, as the fixture caller; no REST route votes.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The channel of the message.</param>
+    /// <param name="messageId">The message with the poll.</param>
+    /// <param name="answerId">The answer, 1 for the first one.</param>
+    /// <param name="userId">The voter.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The state refused the vote, or the user already voted for this answer.</exception>
+    public static void AddPollVote(FakeDiscord fake, ulong channelId, ulong messageId, int answerId, ulong userId)
+    {
+        fake.ThrowIfDisposed();
+        var result = fake.State.AddPollVote(StateCaller.Fixture, channelId, messageId, answerId, userId);
+        if (!UnwrapVote(fake, result, messageId, answerId, userId))
+        {
+            throw new InvalidOperationException($"User {userId} has already voted for answer {answerId} of message {messageId}.");
+        }
+    }
+
+    /// <summary>Removes the vote of a user through the state, as the fixture caller; no REST route removes one.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The channel of the message.</param>
+    /// <param name="messageId">The message with the poll.</param>
+    /// <param name="answerId">The answer, 1 for the first one.</param>
+    /// <param name="userId">The voter.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The state refused the removal, or the user has no vote for this answer.</exception>
+    public static void RemovePollVote(FakeDiscord fake, ulong channelId, ulong messageId, int answerId, ulong userId)
+    {
+        fake.ThrowIfDisposed();
+        var result = fake.State.RemovePollVote(StateCaller.Fixture, channelId, messageId, answerId, userId);
+        if (!UnwrapVote(fake, result, messageId, answerId, userId))
+        {
+            throw new InvalidOperationException($"User {userId} has no vote for answer {answerId} of message {messageId}.");
+        }
+    }
+
+    /// <summary>Ends a poll through the state, as the fixture caller: the operation of <c>POST …/polls/{message_id}/expire</c>.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The channel of the message.</param>
+    /// <param name="messageId">The message with the poll.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel or the message does not exist, the message has no poll, or the poll has ended.</exception>
+    public static void EndPoll(FakeDiscord fake, ulong channelId, ulong messageId)
+    {
+        fake.ThrowIfDisposed();
+        Unwrap(fake.State.EndPoll(StateCaller.Fixture, channelId, messageId));
+    }
+
+    // The two refusals of a vote whose description needs what the failure does not carry.
+    private static bool UnwrapVote(FakeDiscord fake, StateResult<bool> result, ulong messageId, int answerId, ulong userId)
+    {
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UnknownPollAnswer)
+        {
+            throw new InvalidOperationException(
+                $"The poll of message {messageId} has no answer {answerId}: its answers are 1 to {result.Failure.Limit}."
+            );
+        }
+
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.PollSingleAnswer)
+        {
+            throw new InvalidOperationException(
+                $"The poll of message {messageId} allows one answer per user: remove the vote of user {userId} for answer {result.Failure.Index} first."
+            );
+        }
+
+        return UnwrapInChannel(fake, result);
     }
 
     /// <summary>Deletes a message through the state, as the fixture caller: the operation of <c>DELETE /channels/{channel_id}/messages/{message_id}</c>.</summary>
@@ -1097,6 +1173,10 @@ internal static class SeedGuard
                 $"Channel {failure.ResourceId} already has {FakeDiscordState.MaxChannelOverwrites} permission overwrites.",
             StateFailureKind.UnknownMember => $"Member {failure.ResourceId} does not exist in this guild of this fake.",
             StateFailureKind.UnknownMessage => $"Message {failure.ResourceId} does not exist in this fake.",
+            StateFailureKind.NotAPollMessage => $"Message {failure.ResourceId} has no poll.",
+            StateFailureKind.PollExpired => $"The poll of message {failure.ResourceId} has ended.",
+            StateFailureKind.PollVoterIsBot => $"User {failure.ResourceId} is a bot: apps cannot vote on polls.",
+            StateFailureKind.CannotEditPollMessage => $"Message {failure.ResourceId} has a poll: a poll message cannot be edited.",
             StateFailureKind.ThreadArchived =>
                 $"Thread {failure.ResourceId} is archived: reopen it first, with a message or with SeededThread.Unarchive.",
             StateFailureKind.EmptyMessage =>

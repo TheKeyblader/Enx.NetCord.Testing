@@ -52,9 +52,18 @@ internal static class MessageContentAccess
     {
         ArgumentNullException.ThrowIfNull(message);
         return message.GuildId is null
-            || message.AuthorId == botId
-            || message.Webhook?.ApplicationId == botId
+            || IsAuthoredBy(message, botId)
             || (message.MentionUserIds.Contains(botId) && (!message.RepliesToInteractionResponse || NamesInContent(message, botId)));
+    }
+
+    /// <summary>Tells whether the app sent a message: the bot itself, or a webhook its application owns.</summary>
+    /// <param name="message">The message.</param>
+    /// <param name="botId">The bot's user ID, which is also the application's.</param>
+    /// <returns><see langword="true"/> for a message of the app.</returns>
+    public static bool IsAuthoredBy(MessageSnapshot message, ulong botId)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        return message.AuthorId == botId || message.Webhook?.ApplicationId == botId;
     }
 
     // The text of a message is its content, or the content of its text displays when it is Components V2.

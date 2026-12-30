@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.State;
+using NetCord;
 
 namespace Enx.NetCord.Testing.Rest.Routes.Webhooks;
 
@@ -93,12 +94,17 @@ internal static class WebhookValidators
         {
             var root = document.RootElement;
             var isApplication = request.State.IsApplicationWebhook(route.WebhookId);
-            var message = ReadMessage(root, files, creating: true, errors, pollReadByExecution: !isApplication);
+            var message = ReadMessage(root, files, creating: true, errors);
             var tts = FormValidation.ReadOptionalBoolean(root, "tts", errors) ?? false;
 
             ExecuteWebhookInput? incoming = null;
             if (isApplication)
             {
+                if (message.Poll is not null && ((message.Flags ?? 0) & (int)MessageFlags.Ephemeral) != 0)
+                {
+                    DiscordError.AddEphemeralPoll(errors);
+                }
+
                 // Not supported by an interaction followup (receiving-and-responding.mdx:477): only their type is read, never their bounds,
                 // so that a value Discord ignores is not refused (ADR 0007, § 5: ignore rather than refuse).
                 _ = FormValidation.ReadNullableString(root, "username", errors, out _);
@@ -120,7 +126,8 @@ internal static class WebhookValidators
                 string.IsNullOrEmpty(message.Content)
                 && message.Embeds is not { Count: > 0 }
                 && message.Attachments.Count == 0
-                && !message.HasOtherParts
+                && !MessageComponents.HasAny(message.Components)
+                && message.Poll is null
             )
             {
                 return DiscordError.EmptyMessage();
@@ -178,14 +185,12 @@ internal static class WebhookValidators
         return new WebhookRoute(webhookId, request.RouteParameters["webhook_token"], messageId);
     }
 
-    // The fields both schemas share: content, embeds, allowed_mentions, components, attachments, poll, flags. An incoming webhook execution
-    // reads and judges its poll itself (WebhookResourceValidators.ReadExecution): only its presence matters here then.
+    // The fields both schemas share: content, embeds, allowed_mentions, components, attachments, poll, flags.
     private static InteractionWebhookMessageInput ReadMessage(
         JsonElement root,
         IReadOnlyDictionary<int, MultipartPart> files,
         bool creating,
-        FormErrors errors,
-        bool pollReadByExecution = false
+        FormErrors errors
     )
     {
         var content = MessageFormReaders.ReadContent(root, errors, out var changeContent);
@@ -199,38 +204,25 @@ internal static class WebhookValidators
         var allowedMentions = MessageFormReaders.ReadAllowedMentions(root, errors, rejectParseWithList: true);
         var attachments = MessageFormReaders.ReadNewAttachments(root, files, errors, out var retained);
 
-        var hasOtherParts = false;
-
         // Judged by the structure rules shared with the message routes and the callback (M2-05B), then kept with the message (M2-05): a component
         // interaction is checked against them.
         var mode = ComponentValidation.ModeOf(flags, creating);
-        var normalized = ComponentValidation.ReadMessageComponents(root, "components", mode, errors, out var components);
-        if (normalized is not null)
-        {
-            hasOtherParts = components.GetArrayLength() > 0;
-        }
+        var normalized = ComponentValidation.ReadMessageComponents(root, "components", mode, errors, out _);
 
-        var hasPoll = pollReadByExecution
-            ? root.TryGetProperty("poll", out var poll) && poll.ValueKind == JsonValueKind.Object
-            : FormValidation.TryReadObject(root, "poll", errors, out _);
-        if (hasPoll)
-        {
-            hasOtherParts = true;
-        }
+        // Judged for an edit too, which rarely keeps it: whether it completes a deferred response is for the state to say.
+        var poll = PollValidation.ReadPoll(root, errors);
 
-        // A followup created as Components V2 shows its components only; an edit is judged by the state with the stored message
-        // (MessageComponents.CheckEdited, phase 2), after the token and the message have been resolved: nothing is judged here for it.
-        if (creating)
-        {
-            ComponentValidation.CheckLegacyFields(
-                errors,
-                mode,
-                !string.IsNullOrEmpty(content),
-                embedsPresent && embeds.Count > 0,
-                hasStickers: false,
-                hasPoll
-            );
-        }
+        // A message created as Components V2 shows its components only. The content and embeds of an edit are judged by the state with the stored
+        // message (MessageComponents.CheckEdited, phase 2), after the token and the message have been resolved. Its poll is judged here when
+        // the body has the flag too, and by the state when only the stored message has it.
+        ComponentValidation.CheckLegacyFields(
+            errors,
+            mode,
+            creating && !string.IsNullOrEmpty(content),
+            creating && embedsPresent && embeds.Count > 0,
+            hasStickers: false,
+            poll is not null
+        );
 
         return new InteractionWebhookMessageInput(
             content,
@@ -240,11 +232,11 @@ internal static class WebhookValidators
             embedsPresent ? embeds : null,
             allowedMentions,
             attachments,
-            retained,
-            hasOtherParts
+            retained
         )
         {
             Components = normalized,
+            Poll = poll,
         };
     }
 }

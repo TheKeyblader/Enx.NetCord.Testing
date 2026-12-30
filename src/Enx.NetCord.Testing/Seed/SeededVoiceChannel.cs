@@ -73,7 +73,8 @@ public sealed class SeededVoiceChannel
     /// <exception cref="ArgumentException">
     /// The components of <paramref name="options"/> are not a structure Discord accepts, contain <see langword="null"/> or cannot be written by NetCord,
     /// they are set by an author who is not the bot, <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content, without
-    /// components or with stickers, or there are more than three stickers.
+    /// components, with stickers or with a <see cref="SeededMessageOptions.Poll"/>, there are more than three stickers, or the poll is not
+    /// one Discord accepts.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
@@ -140,10 +141,34 @@ public sealed class SeededVoiceChannel
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The channel or the message does not exist in this fake (an ephemeral message included), the message would be left empty, or
-    /// it is a Components V2 message given a content. Nothing is written.
+    /// The channel or the message does not exist in this fake (an ephemeral message included), the message has a poll, it would be left
+    /// empty, or it is a Components V2 message given a content. Nothing is written.
     /// </exception>
     public void EditMessage(ulong messageId, string content) => SeedGuard.EditMessage(_fake, Id, messageId, content);
+
+    /// <summary>Makes a user vote for an answer of the poll of a message of this chat, as <see cref="SeededTextChannel.Vote"/>.</summary>
+    /// <param name="messageId">The ID of a message of this channel that has a poll.</param>
+    /// <param name="answerId">The answer, 1 for the first one.</param>
+    /// <param name="userId">The ID of a user of this fake, not a bot.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The state refused the vote, as for a text channel. Nothing is written.</exception>
+    public void Vote(ulong messageId, int answerId, ulong userId) => SeedGuard.AddPollVote(_fake, Id, messageId, answerId, userId);
+
+    /// <summary>Makes a user remove their vote, as <see cref="SeededTextChannel.RemoveVote"/>.</summary>
+    /// <param name="messageId">The ID of a message of this channel that has a poll.</param>
+    /// <param name="answerId">The answer, 1 for the first one.</param>
+    /// <param name="userId">The ID of the voter.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The state refused the removal, as for a text channel. Nothing is written.</exception>
+    public void RemoveVote(ulong messageId, int answerId, ulong userId) => SeedGuard.RemovePollVote(_fake, Id, messageId, answerId, userId);
+
+    /// <summary>Ends the poll of a message of this chat now, as <see cref="SeededTextChannel.EndPoll"/>.</summary>
+    /// <param name="messageId">The ID of a message of this channel that has a poll.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel or the message does not exist in this fake, the message has no poll, or the poll has ended.
+    /// </exception>
+    public void EndPoll(ulong messageId) => SeedGuard.EndPoll(_fake, Id, messageId);
 
     /// <summary>Deletes a message of the chat of this channel, as its author or a moderator other than the bot would.</summary>
     /// <remarks>

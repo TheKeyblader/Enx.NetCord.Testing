@@ -93,6 +93,33 @@ public sealed class InteractionWebhookConformanceTests
         ContractAssert.Conforms(discord, CallbackRoute, ExecuteRoute, EditMessageRoute);
     }
 
+    // M4-REST-06C: the polls of a response, of a followup and of the result of either, and the refusal to edit one.
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity(ExecuteRoute)]
+    [Parity(EditOriginalRoute)]
+    [Parity("520003")]
+    public async Task SendResponseAsync_AndFollowupWithAPoll_ConformAndRefuseAnEdit()
+    {
+        var poll = new MessagePollProperties(
+            new MessagePollMediaProperties { Text = "Best?" },
+            [new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "A" })]
+        );
+        var (discord, interaction) = await RespondAsync(
+            InteractionCallback.Message(new InteractionMessageProperties { Content = "Vote", Poll = poll })
+        );
+        await using var _ = discord;
+
+        var followup = await interaction.SendFollowupMessageAsync(new InteractionMessageProperties { Poll = poll }, cancellationToken: Ct);
+        var refused = await Assert.ThrowsAsync<RestException>(() =>
+            interaction.ModifyResponseAsync(m => m.Content = "new", cancellationToken: Ct)
+        );
+
+        Assert.NotNull(followup.Poll);
+        Assert.Equal(520003, refused.Error!.Code);
+        ContractAssert.Conforms(discord, CallbackRoute, ExecuteRoute, EditOriginalRoute);
+    }
+
     [Fact]
     [Parity(ExecuteRoute)]
     [Parity("10015")]

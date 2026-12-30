@@ -495,7 +495,7 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
 - **Appels.** Toujours avec les métadonnées : `JsonSerializer.SerializeToUtf8Bytes(valeur,
   FakeDiscordJsonContext.Default.<Type>)`. `RestResult.Ok` et `RestResult.Json` prennent un
   `JsonTypeInfo<T>` ; `DiscordError.ToJson`, `RestPipeline` (429), `InteractionWire.Serialize` et
-  `FakeDiscordInteractions.ToRestMessage` font de même. Pas de `Serialize(value)` sans métadonnées,
+  `RestMessageProjection.ToRestMessage` font de même. Pas de `Serialize(value)` sans métadonnées,
   de resolver réflexif, ni de génériques construits à l'exécution.
 - **DTO.** Classes `internal sealed` (un enregistrement pour `FieldError`), propriétés PascalCase
   `required … { get; init; }` quand le champ est requis, `[JsonPropertyName("snake_case")]` à
@@ -546,8 +546,8 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   variable `MessageResponse` initialisée par un `new()` au type déduit. Les appelants
   directs de `ToResponse`, hors de `Rest/`, ne sont pas des réponses au bot ou ont leur propre règle :
   les dispatchs Gateway (`MessageDispatches`, filtrés par session), le payload d'interaction (`InteractionWire`,
-  message et `referenced_message` écrits en entier : hypothèse, UR-128) et `FakeDiscordInteractions.ToRestMessage`
-  (la photographie `InteractionResult` que lit le test, non le bot).
+  message et `referenced_message` écrits en entier : hypothèse, UR-128) et `RestMessageProjection.ToRestMessage`
+  (les photographies `InteractionResult` et `ChannelMessages` que lit le test, non le bot).
 - **Trois états** (absent, `null`, valeur). Une propriété nullable ne suffit pas : on enveloppe.
   `ReferencedMessageResponse(MessageResponse? Message)` : la propriété `referenced_message` est omise
   si l'enveloppe est `null`, écrite `null` si `Message` l'est (cible supprimée).
@@ -582,7 +582,7 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   et `channel` sont les objets partiels `InviteGuildResponse` et `InviteChannelResponse` (propriétés requises de la
   spec écrites, `features` de la guilde).
 - **Ce que NetCord relit.** Le fake écrit son JSON ; le vrai client le lit avec son propre contexte
-  (`Discord.SerializerOptions`). `FakeDiscordInteractions.ToRestMessage` sérialise un
+  (`Discord.SerializerOptions`). `RestMessageProjection.ToRestMessage` sérialise un
   `MessageResponse` puis le relit en `JsonMessage` pour construire un `RestMessage` qui garde le client
   du fake ; l'exécution directe d'une interaction relit les octets du payload en `JsonInteraction`
   ([`interactions.md`](interactions.md)). Aucune sous-classe de `JsonMessage`, aucun accès à l'interne

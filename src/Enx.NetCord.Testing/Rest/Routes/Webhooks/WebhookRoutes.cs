@@ -171,6 +171,8 @@ internal static class WebhookRoutes
             InteractionWebhookRefusal.FollowupLimitReached => DiscordError.FollowupLimitReached(),
             InteractionWebhookRefusal.UnknownMessage => DiscordError.UnknownMessage(),
             InteractionWebhookRefusal.ThreadArchived => DiscordError.ThreadArchived(),
+            InteractionWebhookRefusal.CannotEditPollMessage => DiscordError.CannotEditPollMessage(),
+            InteractionWebhookRefusal.EphemeralPoll => DiscordError.EphemeralPoll(),
             InteractionWebhookRefusal.EmptyMessage => DiscordError.EmptyMessage(),
             InteractionWebhookRefusal.InvalidComponents => DiscordError.InvalidMessageComponents(
                 components ?? throw new ArgumentNullException(nameof(components), "An InvalidComponents refusal carries its detail.")

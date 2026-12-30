@@ -120,6 +120,9 @@ public sealed class RouteScopeArchitectureTests
         ["GET /channels/{channel_id}/messages/pins"] = RoutePermissions.None,
         ["PUT /channels/{channel_id}/messages/pins/{message_id}"] = RequiredPermissions.All(global::NetCord.Permissions.PinMessages),
         ["DELETE /channels/{channel_id}/messages/pins/{message_id}"] = RequiredPermissions.All(global::NetCord.Permissions.PinMessages),
+        // Ending a poll takes nothing but being its author (ADR 0021, § 5), and reading its voters nothing (§ 7) (hypotheses, UR-233).
+        ["GET /channels/{channel_id}/polls/{message_id}/answers/{answer_id}"] = RoutePermissions.None,
+        ["POST /channels/{channel_id}/polls/{message_id}/expire"] = RoutePermissions.None,
         // Hypothesis: the docs cite no permission for the typing indicator (ADR 0019).
         ["POST /channels/{channel_id}/typing"] = RequiredPermissions.All(global::NetCord.Permissions.SendMessages),
         // MANAGE_ROLES for `permission_overwrites`, and the bits of each overwrite, are judged by the operation (channel.mdx, guild.mdx).

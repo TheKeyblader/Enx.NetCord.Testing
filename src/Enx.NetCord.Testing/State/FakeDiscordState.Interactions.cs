@@ -560,7 +560,8 @@ internal sealed partial class FakeDiscordState
     /// A message of a callback 4 or 5 is authored by the bot. An ephemeral one is kept apart from the channel: the channel routes do not know it,
     /// it does not move <c>last_message_id</c>, and its <see cref="MessageCreated"/> fact carries the <c>EPHEMERAL</c> flag for the Gateway to
     /// shape (M3-03, ADR 0007, amendment 07B, § 2). In a thread archived since the interaction, one that is not ephemeral unarchives it first
-    /// (<see cref="ThreadUpdated"/>), and a callback 7 is refused. Callbacks 1, 6, 8, 9 and 12 acknowledge without a fact: no Discord event matches them.
+    /// (<see cref="ThreadUpdated"/>), and a callback 7 is refused. A message with a poll takes no callback 7, wherever it is. Callbacks 1, 6, 8, 9
+    /// and 12 acknowledge without a fact: no Discord event matches them.
     /// </remarks>
     /// <param name="input">The validated response.</param>
     /// <returns>The outcome.</returns>
@@ -582,7 +583,7 @@ internal sealed partial class FakeDiscordState
 
             // Before the response writes in a due thread, or returns a message that shows one.
             DateTimeOffset? instant = now;
-            ArchiveDueThreadsOfChannelUnderLock(interaction.Snapshot.ChannelId, ref instant);
+            RunDeadlinesOfChannelUnderLock(interaction.Snapshot.ChannelId, ref instant);
 
             var snapshot = interaction.Snapshot;
             var elapsed = now - snapshot.CreatedAt;
@@ -637,7 +638,8 @@ internal sealed partial class FakeDiscordState
     /// Takes a detached picture of what an interaction produced, in one step: its accepted response, the original response in its current
     /// state (ephemeral included, as the invoking user sees it; <see langword="null"/> once it left with its channel), the modal, the choices
     /// and every refused initial response. For the interaction controls and tests, never for a handler of <c>Rest/</c>.
-    /// Not a pure read: in a guild, the due threads are archived first, and may publish <see cref="ThreadUpdated"/> facts.
+    /// Not a pure read: the due polls end first, publishing their facts, and in a guild the due threads are archived, which may publish
+    /// <see cref="ThreadUpdated"/> facts.
     /// </summary>
     /// <param name="interactionId">The interaction ID.</param>
     /// <returns>The picture, or <see langword="null"/> when this fake never created the interaction.</returns>
@@ -666,7 +668,7 @@ internal sealed partial class FakeDiscordState
 
             // The messages of the picture may show a thread.
             DateTimeOffset? now = null;
-            ArchiveDueThreadsOfChannelUnderLock(interaction.Snapshot.ChannelId, ref now);
+            RunDeadlinesOfChannelUnderLock(interaction.Snapshot.ChannelId, ref now);
 
             MessageSnapshot? response = null;
             if (interaction.ResponseMessageId is { } messageId && FindInteractionMessageUnderLock(messageId) is { } message)
@@ -923,6 +925,12 @@ internal sealed partial class FakeDiscordState
         var requested = ResponseFlags(interaction.Snapshot, data?.Flags);
         var flags = deferred ? LoadingFlag | (requested & EphemeralFlag) : requested;
         var ephemeral = (flags & EphemeralFlag) != 0;
+        var poll = deferred ? null : data?.Poll;
+        if (ephemeral && poll is not null)
+        {
+            // The flag of the body was judged with its form: here it is forced (InteractionSnapshot.ForcesEphemeral).
+            return Refuse(interaction, input, InteractionCallbackRefusal.EphemeralPoll, elapsed);
+        }
 
         var id = ResolveNewId(null, now);
         _assigned.Add(id);
@@ -938,6 +946,7 @@ internal sealed partial class FakeDiscordState
             Components = deferred
                 ? MessageComponents.Empty
                 : CompleteComponents(data?.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
+            Poll = poll is null ? null : CreatePoll(poll, now),
             Reference = ResponseReference(interaction.Snapshot, channel),
             Interaction = MessageInteractionUnderLock(interaction.Snapshot, botId, originalResponseMessageId: null),
         };
@@ -995,6 +1004,12 @@ internal sealed partial class FakeDiscordState
 
         var ephemeral = (message.Flags & EphemeralFlag) != 0;
         var deferred = input.Type == InteractionCallbackKind.DeferredUpdateMessage;
+        if (!deferred && message.Poll is not null)
+        {
+            // Whatever the 7 sends, and before the state of the thread (ADR 0021, § 3). A 6 modifies nothing: the edit that follows is refused.
+            return Refuse(interaction, input, InteractionCallbackRefusal.CannotEditPollMessage, elapsed);
+        }
+
         if (!deferred && input.Message is not null && IsInArchivedThreadUnderLock(message))
         {
             // As the edit of a channel message; a 6, or a 7 without data, writes nothing.
@@ -1015,8 +1030,7 @@ internal sealed partial class FakeDiscordState
                 sent.Components,
                 sent.ChangeContent ? sent.Content ?? string.Empty : message.Content,
                 sent.Embeds?.Count ?? message.Embeds.Count,
-                message.Stickers.Length > 0,
-                message.Poll is not null
+                message.Stickers.Length > 0
             )
                 is { } componentsRefusal
         )
@@ -1094,9 +1108,9 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Whether a callback 7 would leave the message with no content, embed, attachment, component, sticker or poll, as the edits through the token
+    /// Whether a callback 7 would leave the message with no content, embed, attachment, component or sticker, as the edits through the token
     /// and the channel routes are refused (<c>50006</c>). An update that changes none of them is never refused, nor is one of a message with
-    /// stickers or a poll, which a callback cannot remove.
+    /// stickers, which a callback cannot remove. The update of a message that has a poll was refused before.
     /// Every message has a list of components (<c>[]</c> when none); an update that sends none keeps the stored ones, as
     /// <see cref="MessageComponents.HasAny"/> reads them.
     /// </summary>
@@ -1108,8 +1122,7 @@ internal sealed partial class FakeDiscordState
             || update.RetainedAttachments is not null
             || update.Attachments.Count > 0
             || update.Components is not null;
-        // A message with a poll is never emptied: the poll cannot be edited, so it still shows it.
-        if (!touches || message.Stickers.Length > 0 || message.Poll is not null)
+        if (!touches || message.Stickers.Length > 0)
         {
             return false;
         }
@@ -1257,8 +1270,8 @@ internal sealed partial class FakeDiscordState
         return (channel, guild, new InteractionPlace(InteractionContextOf(channel), owners));
     }
 
-    // An interaction in a guild first archives the threads that are due, like any operation there: its channel, the channels of its options
-    // and the messages it resolves may show one.
+    // An interaction first runs what is due, like any operation on a channel: its channel, the channels of its options and the messages it
+    // resolves may show a poll or a thread.
     private (ChannelEntity Channel, GuildEntity? Guild) FindInteractionChannelUnderLock(ulong channelId)
     {
         if (!_channels.TryGetValue(channelId, out var channel))
@@ -1267,7 +1280,7 @@ internal sealed partial class FakeDiscordState
         }
 
         DateTimeOffset? now = null;
-        ArchiveDueThreadsOfChannelUnderLock(channelId, ref now);
+        RunDeadlinesOfChannelUnderLock(channelId, ref now);
         return (channel, channel.GuildId is { } guildId ? _guilds[guildId] : null);
     }
 
@@ -1476,8 +1489,8 @@ internal sealed partial class FakeDiscordState
     /// Projects the guild of an interaction as the bot's Gateway cache knows it (M2-10): the <see cref="GuildProjection"/> a
     /// <c>GUILD_CREATE</c> of this guild is written from (ADR 0009, § 5), taken in one go under the lock. The direct path calls
     /// it at execution, once the interaction is created, never under the lock of that commit (NetCord's cache is not tied to the payload).
-    /// Not a pure read: like every projection it first archives the threads of the guild that are due, and may publish
-    /// <see cref="ThreadUpdated"/> facts.
+    /// Not a pure read: like every projection it first runs what is due (the end of the polls, the archival of the threads of the guild), and
+    /// may publish the facts of both.
     /// </summary>
     /// <param name="guildId">The guild of the interaction.</param>
     /// <returns>The complete guild, or <see langword="null"/> when the guild is gone or the bot is no longer one of its members.</returns>
@@ -1491,7 +1504,7 @@ internal sealed partial class FakeDiscordState
             }
 
             DateTimeOffset? now = null;
-            ArchiveDueThreadsUnderLock(guild, ref now);
+            RunDeadlinesUnderLock(guild, ref now);
             return ProjectGuildUnderLock(guild, botId);
         }
     }
