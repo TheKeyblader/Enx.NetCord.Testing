@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Scenarios;
 
@@ -45,9 +46,59 @@ public sealed class PollRunTests
         Assert.DoesNotContain(plan.Select(null), step => step.OnRequest);
         var selection = plan.Selection(["0.connect", "3", "4"]);
         Assert.Equal(
-            ["3.0", "3.e", "3.a", "4.0", "4.w", "4.c", "3.v", "3.w", "3", "3.t", "3.f", "4"],
+            ["3.0", "3.a", "4.0", "4.w", "4.c", "3.e", "3.b0", "3.b", "3.v", "3.w", "3", "3.t", "3.f", "4"],
             selection.Steps.Where(step => step.OnRequest).Select(step => step.Number)
         );
+    }
+
+    private static readonly string[] NaturalEndSelection = ["0.connect", "3", "4"];
+
+    // The fake writes six fields: the emoji ID is the last one.
+    [Fact]
+    public async Task Run_Ur233_TheNaturalEndWithSixFields_EveryRequestMatches()
+    {
+        var run = await ThreadRun.PlayAsync("UR-233", steps: NaturalEndSelection);
+
+        Assert.Equal(["3.v"], run.Asked);
+        Assert.Equal(
+            [],
+            run.Plan.Steps.Where(step => step.Trigger == StepTrigger.Rest && step.OnRequest)
+                .Select(step => step.Number)
+                .Where(number => run.RestVerdict(number) != "match")
+        );
+        Assert.Equal("match", run.WindowVerdict("3"));
+    }
+
+    [Fact]
+    public async Task Run_Ur233_TheNaturalEndWithEightFields_TheAlternativeIsNamed()
+    {
+        PlanReplica? seen = null;
+        var run = await ThreadRun.PlayAsync("UR-233", steps: NaturalEndSelection, arrange: replica =>
+        {
+            seen = replica;
+            replica.Rewrites["3.f"] = body =>
+            {
+                var fields = body[0]!["embeds"]![0]!["fields"]!.AsArray();
+                fields.Add(new JsonObject { ["name"] = "victor_answer_emoji_name", ["value"] = seen.IdOf("{emojiName3e}") });
+                fields.Add(new JsonObject { ["name"] = "victor_answer_emoji_animated", ["value"] = "true" });
+            };
+        });
+
+        Assert.Equal("the name and the animation are written", (string?)run.Fixture.Expectations("3.f").Single()["alternative"]);
+    }
+
+    // Without the emoji, only the vote and the fields of the emoji are lost: the plain poll ends and is read all the same.
+    [Fact]
+    public async Task Run_Ur233_TheNaturalEndWithoutTheEmoji_ThePlainPollIsStillRead()
+    {
+        var run = await ThreadRun.PlayAsync("UR-233", steps: NaturalEndSelection, arrange: replica =>
+            replica.Overrides["3.e"] = Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""")
+        );
+
+        Assert.Empty(run.Asked);
+        Assert.All("3.b0,3.b,3.f".Split(','), step => Assert.DoesNotContain(step, run.Sent));
+        Assert.All("3.a,3,3.t,4".Split(','), step => Assert.Equal("match", run.RestVerdict(step)));
+        Assert.Equal("match", run.WindowVerdict("3"));
     }
 
     // Without Create Expressions the emoji is not created: nothing that carries it is sent, the unknown ID still is.

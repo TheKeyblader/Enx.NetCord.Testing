@@ -1471,7 +1471,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-088 | 6 (`NotAutomated`) ; 8.k hors geste passé ou expiré (1 geste) ; 7.b et 7.c si 7.a ne crée pas ; 7.f, 8.e et 8.k sans leurs invitations ; 8.a ou 8.f si le réglage n'était pas posé ; 8.c sans 8.a `match`, 8.h sans 8.f `match` | aucun connu, jamais observé : les attendus sont l'hypothèse du point |
 | UR-216 | aucun `NotAutomated` ; hors geste passé ou expiré (8 gestes) ; 3.d si 3.c2 ne lit pas `VIEW_AUDIT_LOG` ; 4.d si 4.c ne lit pas `MANAGE_GUILD` ; 2.g sans 2.f, 2.h sans la position lue en 2.f, 2.j sans 2.i, 2.k sans 2.i, 4.e sans 4.c, 2.n, 2.o, 2.p, 2.r, 2.on et 2.back sans 2.m ; tout ce qui suit 0.b si elle n'est pas `match` | aucun connu, jamais observé : les attendus sont le fake (HI1 à HI4) |
 | UR-104 | aucun | aucun connu, jamais observé. 6 (`{"emoji":{}}`) attend le refus `BASE_TYPE_REQUIRED` ; « an empty emoji object counts as an emoji » est l'hypothèse écrite dans le point |
-| UR-233 | 2, 7.b, 10.e (`NotAutomated`) ; 3 et 4 sans `--steps` ; hors geste passé ou expiré (14 gestes) ; 6.n et 6.s sans Community ; 12, 12.r et 12.w (et 3.a à 3.f) sans *Create Expressions* | aucun connu, jamais observé : les attendus sont ceux de l'ADR 0021 (P1 à P23). Une relance de 3 et 4 : `--steps 0.connect,3,4` |
+| UR-233 | 2, 7.b, 10.e (`NotAutomated`) ; 3 et 4 sans `--steps` ; hors geste passé ou expiré (14 gestes) ; 6.n et 6.s sans Community ; 12, 12.r, 12.w, 3.b0, 3.b, 3.v et 3.f sans *Create Expressions* | aucun connu, jamais observé : les attendus sont ceux de l'ADR 0021 (P1 à P23). Une relance de 3 et 4 : `--steps 0.connect,3,4` |
 | UR-230 | 0.n si `$Second` n'a pas de pseudo, 0.r*n* au-delà de ses rôles (captures impossibles) ; hors geste passé ou expiré (8 gestes) ; sans `Guilds:G5`, les étapes de 3 qui écrivent l'emoji de `$G5` (3.q et 3.s restent) | aucun connu, jamais observé : attendus des amendements 04S et 04H de l'ADR 0004 et 19B de l'ADR 0019. 1.close passé retient 1.d à 1.m (`Confirm`) ; confirmé sans avoir fermé les DM, 1.e le montre (accepté) et 1.d à 1.m sont à écarter ; 3.d et ce qui en dépend si le bot est administrateur ou porte un autre rôle |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
@@ -2314,12 +2314,15 @@ texte absent.
   completes name and animated ». 12.u (`id` inexistant, la sentinelle) et 12.w (`name` faux) nomment
   les refus `520004`, `10014` et `50035`. `name` est capturé à la création : le journal l'écrit donc
   `{emojiName120}` quand Discord le complète.
-- **Message de résultat de cet emoji** : aucun geste de plus. La réponse `a` du sondage naturel 3.a
-  porte un second emoji (3.e, `OnRequest`), `$Operator` la vote déjà (3.v), et 3.f compte les champs
-  de l'embed (six pour le fake, huit si `victor_answer_emoji_name` et `_animated` sont écrits), dont
-  les noms sont dans les observations de 3.f et 3.t.
-- **Sans *Create Expressions*** (403 à 12.0 ou 3.e) : 12, 12.r et 12.w ne partent pas, ni 3.a, 3.v,
-  3, 3.t et 3.f ; 12.u et 4 partent.
+- **Message de résultat de cet emoji** : aucun geste de plus. À côté du sondage naturel simple (3.a,
+  sans vote, lu par 3 et 3.t), un second sondage (3.b), dans son propre salon (3.b0), porte sur sa
+  réponse `a` un second emoji (3.e) ; `$Operator` la vote (3.v) et 3.f lit les noms des champs de
+  l'embed dans l'ordre de la table de `message.mdx` : `fields[5]` `victor_answer_emoji_id` puis rien
+  pour le fake ; `victor_answer_emoji_name` (avec le vrai nom) et `_animated` en alternative nommée ;
+  sinon « another order or shape », que le relevé tranche.
+- **Attente** : le titre de 3.w, affiché avant l'attente, annonce les 62 minutes.
+- **Sans *Create Expressions*** (403 à 12.0 ou 3.e) : 12, 12.r et 12.w ne partent pas, ni 3.b0, 3.b,
+  3.v et 3.f ; 12.u, 3, 3.t et 4 partent.
 - **Hypothèses sans étape** (ADR 0021, `rest-validation.md`, « Sondages ») : P10 (`expire` sans
   permission ni refus dans un fil archivé ou verrouillé), P16 (message de résultat dans un fil), P18
   (votant parti, message supprimé) et la seconde moitié de P15 (résultat du sondage d'une
