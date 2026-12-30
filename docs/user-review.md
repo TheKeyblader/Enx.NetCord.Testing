@@ -2676,7 +2676,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 ### UR-234 — Fichiers admis par un `FileUpload` : `file_types` (`test-manuel`, complète UR-195)
 
 - **Statut** : Ouvert
-- **Origine** : PAR-INT-HTTP-03 (`3258aaf3`), PAR-INT-11 (`c42b7ff7`)
+- **Origine** : PAR-INT-HTTP-03 (`3258aaf3`), PAR-INT-11 (`c42b7ff7`), PAR-INT-13 (`c43297bb`)
 - **Concerne** : `interaction:5`, `component:19`, `option:11` ; tests `ModalSubmitTests`, `CommandRegistryValidationTests`, `CommandFileTypesTests`
 - **Hypothèse / décision** : seule l'extension du nom compte, sans tenir compte de la casse (documenté) ; une extension composée est comparée à la fin du nom ; une liste vide accepte tout fichier. Les groupes `image`, `video` et `audio` sont recopiés des docs, qui préviennent qu'ils changeront (« Do not hardcode ») : à comparer à chaque synchro. Le fake lève une exception, car le client Discord ne laisserait pas soumettre le fichier.
 - **Procédure** : afficher un modal avec chacune de ces listes, puis tenter les fichiers : `[".pdf"]` avec `a.PDF`, `a.txt` et un `.txt` renommé en `.pdf` ; `[".tar.gz"]` avec `a.tar.gz` ; `[]` avec n'importe quel fichier ; `["image"]` avec `a.heic`. Puis enregistrer une commande à option `ATTACHMENT` avec `["Image"]`, `["pdf"]`, `[""]`, `[".pdf",".PDF"]`, et enfin `[".PDF"]` : relever statut, champ et casse rendue (PAR-INT-13).
@@ -2733,7 +2733,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 ### UR-229 — Seed : DM refusés, invitations, emojis d'une autre guilde (`décision`)
 
 - **Statut** : Ouvert
-- **Origine** : lot ADR-SEED (`bb96c01e`, `388cd86a`, `58dbd615`) ; amendements 04S et 04H de l'ADR 0004, 19B de l'ADR 0019 ; rien n'est encore implémenté
+- **Origine** : lot ADR-SEED (`bb96c01e`, `388cd86a`, `58dbd615`) ; amendements 04S et 04H de l'ADR 0004, 19B de l'ADR 0019 ; 04S livré par M1-06K, le reste à implémenter
 - **Concerne** : `Seed.SetAcceptsDirectMessages`, `channel.Invite`, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite`, contenu des messages
 - **Hypothèse / décision** : (1) refuser les DM se règle par utilisateur, par un geste (`Seed.SetAcceptsDirectMessages(userId, false)`) ; l'ouverture du DM réussit, l'envoi rend 403 `50007`. (2) `general.Invite(inviterId, options)` rend le code ; un membre entre par `InviteCode`, ce qui compte une utilisation. (3) Sans `USE_EXTERNAL_EMOJIS`, l'emoji d'une autre guilde devient `:nom:` dans le texte, sans refus.
 - **Alternatives** : (1) réglage par guilde, comme sur Discord, ou option à la création ; (2) `guild.Invite(...)`, ou compteur réglé à la main ; (3) refuser le message, ou ne rien juger.
