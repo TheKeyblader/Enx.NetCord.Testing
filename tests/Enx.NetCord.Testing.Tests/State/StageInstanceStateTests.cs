@@ -90,6 +90,7 @@ public sealed class StageInstanceStateTests
         var f = Create();
         var id = Event(f);
         Update(f, id, Status(GuildScheduledEventStatus.Active)).ValueOrThrow();
+        var stageId = f.State.GetStageInstance(StateCaller.Fixture, f.StageId).ValueOrThrow().Id;
         using var subscription = f.State.SubscribeGateway();
 
         if (delete)
@@ -101,9 +102,15 @@ public sealed class StageInstanceStateTests
             Update(f, id, Status(GuildScheduledEventStatus.Completed)).ValueOrThrow();
         }
 
+        var changes = Drain(subscription);
         Assert.Equal(
             [typeof(StageInstanceDeleted), delete ? typeof(ScheduledEventDeleted) : typeof(ScheduledEventUpdated)],
-            Drain(subscription).Select(change => change.GetType())
+            changes.Select(change => change.GetType())
+        );
+        // A deleted active event is told as it was, with the stage it takes with it; a completed one has none left (SE14).
+        Assert.Equal(
+            delete ? stageId : null,
+            delete ? ((ScheduledEventDeleted)changes[1]).Event.EntityId : ((ScheduledEventUpdated)changes[1]).Event.EntityId
         );
         Assert.Equal(StateFailureKind.UnknownStageInstance, Stage(f));
     }
@@ -293,7 +300,7 @@ public sealed class StageInstanceStateTests
         var f = Create();
         var active = Event(f);
         var pending = Event(f, name: "Later");
-        Open(f, active);
+        var stageId = Open(f, active).Id;
         f.State.JoinVoiceChannel(StateCaller.Fixture, f.StageId, f.UserId, default(VoiceSelfFlags)).ValueOrThrow();
         using var subscription = f.State.SubscribeGateway();
 
@@ -311,8 +318,8 @@ public sealed class StageInstanceStateTests
             changes.Select(change => change.GetType())
         );
         Assert.Equal(
-            [(active, GuildScheduledEventStatus.Active), (pending, GuildScheduledEventStatus.Scheduled)],
-            changes.OfType<ScheduledEventDeleted>().Select(change => (change.Event.Id, change.Event.Status))
+            [(active, GuildScheduledEventStatus.Active, (ulong?)stageId), (pending, GuildScheduledEventStatus.Scheduled, null)],
+            changes.OfType<ScheduledEventDeleted>().Select(change => (change.Event.Id, change.Event.Status, change.Event.EntityId))
         );
     }
 
