@@ -349,6 +349,8 @@ Implémentation :
 - [x] MP-ALIGN-07B — Fait (merge MP-ALIGN-07B, commits `da540396`, `93131d93` ; APPROVE ; lancement en MP-RUN-02B) — Passer en ancienne réponse l'attendu « current fake » d'UR-019 étape 9 — discord-prober — PAR-REST-07B
 - [x] DOC-COMMUNITY-01 — Fait (merge DOC-COMMUNITY-01, commits `7c151fd3`, `20b0b9cf`, `ef05a86` ; APPROVE ; UR-216, UR-230, UR-237) — Guide 07 : le bot ne peut pas supprimer le salon des règles ni celui des mises à jour d'une communauté (`50074`) ; rôles donnés par une invitation (M4-REST-03F, 03G) — docs-writer, test-engineer — M4-REST-10B, M4-REST-03G
 - [x] M4-REST-07A — Fait (merge M4-REST-07A, commits `c6467aa7`, `4152c37b`, `e22686ab`, `2ed1dc3e` ; APPROVE en seconde revue ; UR-238, UR-239, UR-241) — ADR 0022 : événements planifiés (état, passe des échéances, six routes, seed) — rest-implementer — M4-ADR-22, M4-REST-06A
+- [x] M4-ADR-23 — Fait (merge M4-ADR-23, commits `0108fb50`, `2d3a2edd`, `ecba6df4`, `dfb8d282` ; APPROVE en troisième revue ; UR-242 à UR-245) — ADR 0023 : journal d'audit (entrées tirées des mutations, raison, lecture, `GUILD_AUDIT_LOG_ENTRY_CREATE`, découpage de M4-REST-08) — architect — M1-REST-06
+- [x] DOC-ARCH-04 — Fait (merge M4-ADR-23, commit `946beeee` ; APPROVE) — `architecture.md` : M4-REST-10B livré (`50074`), à retirer de « restent à implémenter » (« State ») ; à joindre aux prochains lots livrés (ADR 0022) — architect — M4-REST-10B
 
 ## M5 — Hosting
 

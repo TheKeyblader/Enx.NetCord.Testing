@@ -2645,6 +2645,42 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-245 — Journal d'audit : ordre de l'event et clés de `changes` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-23, ADR 0023 ; hypothèses AL13, AL14, AL18 de `docs/technical/rest-validation.md`
+- **Concerne** : `GUILD_AUDIT_LOG_ENTRY_CREATE` (M4-REST-08C), `changes` (M4-REST-08B, 08D)
+- **Procédure** : 1. capture Gateway d'un ban et d'une expulsion ; 2. relever les clés de `changes` à la création, à la modification et à la suppression d'un salon et d'un rôle, puis pour un pseudo, un timeout et un overwrite ; 3. faire bloquer par une règle d'auto-modération le message d'un compte de test.
+- **Résultat attendu** : 1. l'event du journal après `GUILD_BAN_ADD` et `GUILD_MEMBER_REMOVE` ; 2. clés du tableau de `docs/technical/state.md`, « Journal d'audit » ; 3. `user_id` = `target_id` = ce membre.
+- **Réponse** : _(à remplir)_
+
+### UR-244 — Journal d'audit : cibles, silences et fusion (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-23, ADR 0023 ; hypothèses AL5 à AL11, AL16, AL17, AL19, AL20 de `docs/technical/rest-validation.md`
+- **Concerne** : entrées écrites par les mutations (M4-REST-08A à 08F)
+- **Procédure** : 1. supprimer deux messages du même auteur à 10 s d'écart, puis un troisième après 6 min ; 2. relever `target_id` des actions 26, 72, 73, 74 et 83 à 85 ; 3. pseudo et rôle dans un même `PATCH` ; 4. `PATCH` de `roles` qui donne un rôle et en retire un autre, puis un qui en donne deux ; 5. `bulk-ban` de deux utilisateurs ; 6. message supprimé par son auteur, puis ban répété ; 7. `PATCH` puis `DELETE` d'un webhook par son jeton, avec et sans `Authorization`.
+- **Résultat attendu** : 1. une entrée, `count` 2, puis une seconde entrée ; 2. cible de 83 à 85 : l'ID de la scène ; 3. deux entrées, 24 puis 25 ; 4. une seule entrée 25 par requête, avec `$add` et `$remove`, puis `$add` à deux rôles (une phrase des docs, « only one change », peut faire attendre une entrée par rôle) ; 5. deux entrées ; 6. aucune ; 7. aucune.
+- **Réponse** : _(à remplir)_
+
+### UR-243 — Journal d'audit : lecture et raison (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-23, ADR 0023 ; hypothèses AL1 à AL4, AL12 de `docs/technical/rest-validation.md`
+- **Concerne** : `GET /guilds/{guild_id}/audit-logs`, `X-Audit-Log-Reason` (M4-REST-08A)
+- **Procédure** : 1. lire sans *View Audit Log* ; 2. `action_type=9999`, puis `limit=0` ; 3. `before` et `after` ensemble ; 4. raison de 513 caractères sur une expulsion, sur un `GET`, puis sur une écriture non journalisée ; 5. raison sur le `DELETE` du message d'autrui ; 6. relever les huit listes après un ban.
+- **Résultat attendu** : 1. 403 `50013` ; 2. 400 `50035` ; 3. `before` seul compte ; 4. 400 `50035` sur `reason`, 200, 400 ; 5. raison présente dans l'entrée ; 6. huit listes toujours présentes.
+- **Réponse** : _(à remplir)_
+
+### UR-242 — Journal d'audit : API et limites (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-23, ADR 0023 (« Proposée »)
+- **Concerne** : `Ban`, `RemoveMember`, `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`, `SetMemberMute`, `SetMemberDeaf`, `DeleteInvite`, `DeleteMessage` ; M4-REST-08A à 08F
+- **Hypothèse / décision** : 1. neuf gestes du seed prennent `moderatorId` et `reason`, facultatifs ; un geste sans modérateur n'écrit aucune entrée, alors que Discord en écrit une. Un modérateur qui agit sur lui-même écrit une entrée, sauf départ et message supprimé par son auteur. 2. Le test lit le journal par `GetGuildAuditLogAsync` et l'event : ni lecteur `discord.AuditLog`, ni assertion dédiée. 3. Suppressions répétées réunies en une entrée pendant cinq minutes (durée rapportée par des tiers) ; rétention de 45 jours appliquée à la lecture. 4. `changes` tirés des champs que le fake garde ; actions 21, 28, 41, 80 à 82, 121, 130 et suivantes jamais produites. 5. Raison de plus de 512 caractères refusée sur toute écriture du bot. 6. Un bot connecté avec *Guild Moderation* reçoit un event de plus par geste journalisé : un test qui compte les events peut changer.
+- **Alternative** : propriétaire de la guilde pour auteur par défaut ; une portée `ActingAs(membre)`.
+- **Réponse** : _(à remplir)_
+
 ### UR-241 — Auto-modération : refus et déclenchement (`test-manuel`)
 
 - **Statut** : Ouvert
