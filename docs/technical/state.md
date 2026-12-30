@@ -3049,7 +3049,7 @@ internal StateResult<ulong?> TriggerAutoModerationRule(StateCaller caller, ulong
    | --- | --- | --- |
    | 1 | aucune | `AutoModerationActionExecuted`, sans `MessageId` |
    | 2 | message d'alerte dans `ChannelId` de l'action (forme ci-dessous), par `IndexMessageUnderLock` | `MessageCreated`, puis l'exécution avec `AlertSystemMessageId` ; **rien** si le salon n'existe plus |
-   | 3 | `CommunicationDisabledUntil` = `now` + `DurationSeconds` | `MemberUpdated`, puis l'exécution ; **rien** pour le propriétaire et un administrateur (ADR 0019, § 4) |
+   | 3 | `CommunicationDisabledUntil` = `now` + `DurationSeconds`, même si un timeout plus long court (AM12) | `MemberUpdated`, puis l'exécution ; **rien** pour le propriétaire et un administrateur (ADR 0019, § 4) |
    | 4 | aucune | aucun |
 
    `MessageId` est celui du message créé au pas 5, absent s'il est bloqué.

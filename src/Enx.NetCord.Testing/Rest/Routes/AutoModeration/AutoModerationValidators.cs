@@ -154,6 +154,15 @@ internal static class AutoModerationValidators
             DiscordError.AddInvalidAutoModerationEventType(errors);
         }
 
+        // The spec requires the metadata of the keyword preset and member profile rules at their creation.
+        if (
+            triggerType is AutoModerationRuleTriggerType.KeywordPreset or AutoModerationRuleTriggerType.UserProfile
+            && (!root.TryGetProperty("trigger_metadata", out var toRequire) || toRequire.ValueKind == JsonValueKind.Null)
+        )
+        {
+            FormValidation.AddRequired(errors, "trigger_metadata");
+        }
+
         var metadata = FormValidation.TryReadObject(root, "trigger_metadata", errors, out var sentMetadata)
             ? ReadMetadata(sentMetadata, triggerType, errors.Scope("trigger_metadata"))
             : null;

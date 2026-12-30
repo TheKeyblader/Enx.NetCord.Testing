@@ -114,16 +114,27 @@ public sealed class AutoModerationStateTests
         Assert.Equal(message, ((AutoModerationActionExecuted)changes[2]).MessageId);
     }
 
-    [Fact]
-    public void Trigger_ADeletedAlertChannelOrATimeoutOfTheOwner_PublishNoFactForTheAction()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Trigger_ADeletedAlertChannelOrATimeoutOfTheOwnerOrAnAdministrator_PublishNoFactForTheAction(bool administrator)
     {
         var f = Create();
         var rule = Rule(f, Input(actions: [new(AutoModerationActionType.BlockMessage), Alert(f), Timeout()]));
         f.State.DeleteChannel(StateCaller.Fixture, f.AlertId).ValueOrThrow();
-        var owner = f.State.GetGuild(StateCaller.Fixture, f.GuildId).ValueOrThrow().OwnerId;
+        var author = f.State.GetGuild(StateCaller.Fixture, f.GuildId).ValueOrThrow().OwnerId;
+        if (administrator)
+        {
+            var admin = new CreateRoleInput(f.GuildId, "admin", Permissions: (ulong)Permissions.Administrator);
+            var role = f.State.CreateRole(StateCaller.Fixture, admin).ValueOrThrow().Id;
+            f.State.AddMemberRole(StateCaller.Fixture, f.GuildId, f.UserId, role).ValueOrThrow();
+            Assert.NotEqual(f.UserId, author);
+            author = f.UserId;
+        }
+
         using var subscription = f.State.SubscribeGateway();
 
-        Trigger(f, rule, authorId: owner).ValueOrThrow();
+        Trigger(f, rule, authorId: author).ValueOrThrow();
 
         var executed = Assert.IsType<AutoModerationActionExecuted>(Assert.Single(Drain(subscription)));
         Assert.Equal(AutoModerationActionType.BlockMessage, executed.Action.Type);

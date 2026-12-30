@@ -193,7 +193,15 @@ public sealed class AutoModerationRuleRouteTests
     [InlineData("""{"name":"x","event_type":3,"trigger_type":1,"actions":[{"type":1}]}""", "event_type ENUM_TYPE_COERCE")]
     [InlineData("""{"name":"x","event_type":1,"trigger_type":2,"actions":[{"type":1}]}""", "trigger_type ENUM_TYPE_COERCE")]
     [InlineData("""{"name":"x","event_type":2,"trigger_type":1,"actions":[{"type":1}]}""", "event_type AUTO_MODERATION_INVALID")]
-    [InlineData("""{"name":"x","event_type":1,"trigger_type":6,"actions":[{"type":1}]}""", "event_type AUTO_MODERATION_INVALID")]
+    [InlineData("""{"name":"x","event_type":1,"trigger_type":4,"actions":[{"type":1}]}""", "trigger_metadata BASE_TYPE_REQUIRED")]
+    [InlineData(
+        """{"name":"x","event_type":2,"trigger_type":6,"actions":[{"type":4}],"trigger_metadata":null}""",
+        "trigger_metadata BASE_TYPE_REQUIRED"
+    )]
+    [InlineData(
+        """{"name":"x","event_type":1,"trigger_type":6,"actions":[{"type":1}],"trigger_metadata":{}}""",
+        "event_type AUTO_MODERATION_INVALID"
+    )]
     [InlineData("""{"name":"x","event_type":1,"trigger_type":1,"actions":[]}""", "actions BASE_TYPE_BAD_LENGTH")]
     [InlineData(
         """{"name":"x","event_type":1,"trigger_type":1,"actions":[{"type":1},{"type":1},{"type":1},{"type":1},{"type":1},{"type":1}]}""",

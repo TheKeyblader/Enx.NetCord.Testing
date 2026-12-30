@@ -69,6 +69,22 @@ public sealed class SeedAutoModerationTests
         Assert.Throws<ArgumentException>(() =>
             c.Guild.AutoModerationRule(new("x", AutoModerationRuleEventType.MessageSend, AutoModerationRuleTriggerType.Spam, [Timeout()]))
         );
+        foreach (var type in new[] { AutoModerationRuleTriggerType.KeywordPreset, AutoModerationRuleTriggerType.UserProfile })
+        {
+            var profile = type == AutoModerationRuleTriggerType.UserProfile;
+            var refused = Assert.Throws<ArgumentException>(() =>
+                c.Guild.AutoModerationRule(
+                    new(
+                        "x",
+                        profile ? AutoModerationRuleEventType.UserUpdate : AutoModerationRuleEventType.MessageSend,
+                        type,
+                        [new(profile ? AutoModerationActionType.BlockUserInteraction : AutoModerationActionType.BlockMessage)]
+                    )
+                )
+            );
+            Assert.Contains("trigger_metadata: BASE_TYPE_REQUIRED", refused.Message, StringComparison.Ordinal);
+        }
+
         Assert.Throws<InvalidOperationException>(() => c.Guild.AutoModerationRule(Rule(Block()), stranger));
         Assert.Throws<InvalidOperationException>(() => c.Guild.AutoModerationRule(Rule(Block()), id: c.General.Id));
         Assert.Equal(
@@ -182,6 +198,7 @@ public sealed class SeedAutoModerationTests
             )
             {
                 Enabled = true,
+                TriggerMetadata = new(),
             }
         );
         var exemptRole = Rule(Block());
