@@ -333,6 +333,7 @@ Implémentation :
 - [x] M4-T-06 — Fait (merge M4-T-06, commits `12e93034`, `8edaf54c`, `711503c9` ; APPROVE ; UR-233, suite en PAR-POLL-01) — Conformité de l'objet sondage et du message de type 46 — test-engineer — M4-REST-06A
 - [x] PAR-ERR-POLL — Fait (merge M4-T-06, commits `8e6f4bdf`, `4839f552`, `5c764aee` ; CHANGES_REQUESTED, un MAJOR, puis APPROVE ; `520002` et `520004` restent ⬜) — `errors.md` : `520001`, `520003`, `520006` ; ➖ justifiés de `520000`, `520002`, `520004` — parity-auditor — M4-ADR-21
 - [x] M4-REST-03D — Fait (merge M4-REST-03D, commits `ffca9be1`, `2e507e6d`, `4709fb1e`, `be09f5a7` ; APPROVE, MINOR traité ; UR-229, UR-230 ; suites en M4-REST-03E et 03F) — Amendement 04H : `channel.Invite`, `InviteCode`, épuisement, `DeleteInvite` — rest-implementer — M4-ADR-04H
+- [x] M4-REST-03E — Fait (merge M4-REST-03E, commits `3b3624ad`, `0633f955`, `ba605f51`, `7c2c8883` ; APPROVE ; UR-230) — Amendement 04H : `INVITE_CREATE.uses` toujours 0 dans la traduction, avec son test ; joindre `gateway.md`, « Sondages » : retirer « Écart connu : la note « salon non vu »… » (livré par M4-REST-06D) ; `parity/gateway.md` : `INVITE_CREATE` émis par `channel.Invite`, `INVITE_DELETE` par `guild.DeleteInvite` et à l'épuisement, avant `GUILD_MEMBER_ADD` (UR-230), retirer « Manque : épuisement… » ; `technical/gateway.md`, « Invitations » — gateway-implementer — M4-REST-03D
 
 ## M5 — Hosting
 
