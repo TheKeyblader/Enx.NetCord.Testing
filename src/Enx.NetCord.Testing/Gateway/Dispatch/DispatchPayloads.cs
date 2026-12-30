@@ -353,7 +353,7 @@ internal sealed class InviteCreatePayload
     [JsonPropertyName("temporary")]
     public required bool Temporary { get; init; }
 
-    /// <summary>Gets how many times the invite was used; always 0 for a new invite.</summary>
+    /// <summary>Gets how many times the invite was used: always 0 in this event (docs).</summary>
     [JsonPropertyName("uses")]
     public required int Uses { get; init; }
 
