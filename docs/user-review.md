@@ -2734,9 +2734,10 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 ### UR-229 — Seed : DM refusés, invitations, emojis d'une autre guilde (`décision`)
 
 - **Statut** : Ouvert
-- **Origine** : lot ADR-SEED (`bb96c01e`, `388cd86a`, `58dbd615`) ; amendements 04S et 04H de l'ADR 0004, 19B de l'ADR 0019 ; 04S livré par M1-06K, le reste à implémenter
+- **Origine** : lot ADR-SEED (`bb96c01e`, `388cd86a`, `58dbd615`) ; amendements 04S et 04H de l'ADR 0004, 19B de l'ADR 0019 ; 04S livré par M1-06K, 04H par M4-REST-03D et 03E, 19B en cours (PAR-PERM-06A)
 - **Concerne** : `Seed.SetAcceptsDirectMessages`, `channel.Invite`, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite`, contenu des messages
 - **Hypothèse / décision** : (1) refuser les DM se règle par utilisateur, par un geste (`Seed.SetAcceptsDirectMessages(userId, false)`) ; l'ouverture du DM réussit, l'envoi rend 403 `50007`. (2) `general.Invite(inviterId, options)` rend le code ; un membre entre par `InviteCode`, ce qui compte une utilisation. (3) Sans `USE_EXTERNAL_EMOJIS`, l'emoji d'une autre guilde devient `:nom:` dans le texte, sans refus.
+- **Limite connue** : un membre entré par `InviteCode` ne garde pas la source de son adhésion ; `GuildUserInfo.SourceInviteCode` (`SearchGuildUsersAsync`) reste `null`, alors que Discord le remplit. L'amendement 04H l'écarte ; si ton bot s'en sert, dis-le (M4-REST-03H).
 - **Alternatives** : (1) réglage par guilde, comme sur Discord, ou option à la création ; (2) `guild.Invite(...)`, ou compteur réglé à la main ; (3) refuser le message, ou ne rien juger.
 - **Réponse** : _(à remplir)_
 
