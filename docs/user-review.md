@@ -2687,7 +2687,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Origine** : M4-REST-10B (`78c55d70`) et PAR-REST-07B (`2472bd80`) ; ADR 0018 § 6
 - **Concerne** : `DELETE /channels/{channel_id}`, `50074`, `50086` ; tests `CommunityRequiredChannelTests`
 - **Hypothèse / décision** : dans une guilde `COMMUNITY`, supprimer le salon des règles ou des mises à jour rend 400 `50074`, jugé après `50001` et `50013`. Le seed n'y est pas soumis. `50086` n'est pas produit : les docs donnent le code et son message, sans la requête qui le déclenche.
-- **Procédure** : sur une guilde de test `COMMUNITY` : 1. avec *Manage Channels*, supprimer le salon des règles, puis celui des mises à jour ; 2. recommencer sans cette permission ; 3. convertir le salon des règles en salon d'annonces ; 4. donner un salon vocal à `rules_channel_id`. Relever le statut HTTP de `50074`, et toute requête qui rend `50086`. 5. sur n'importe quelle guilde, `PATCH` d'un membre dont l'ID d'utilisateur n'existe pas, avec un corps JSON illisible (`{`) (PAR-REST-07B, suite d'UR-019).
+- **Procédure** : sur une guilde de test `COMMUNITY` : 1. avec *Manage Channels*, supprimer le salon des règles, puis celui des mises à jour ; 2. recommencer sans cette permission ; 3. convertir le salon des règles en salon d'annonces ; 4. donner un salon vocal à `rules_channel_id`. Relever le statut HTTP de `50074`, et toute requête qui rend `50086`. 5. sur n'importe quelle guilde, `PATCH` d'un membre dont l'ID d'utilisateur n'existe pas, avec un corps JSON illisible (`{`) (PAR-REST-07B ; couvert par `run UR-019`, étape 9.b).
 - **Résultat attendu** : 1. 400 `50074` ; 2. 403 `50013` ; 3. conversion acceptée ; 4. 400 `50035` ; 5. 404 `10013`, et non 400 `50109`.
 - **Réponse** : _(à remplir)_
 
