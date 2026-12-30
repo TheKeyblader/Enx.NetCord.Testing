@@ -4001,9 +4001,9 @@ REST 41) et la note de [`gateway.md`](gateway.md), « Invitations ».
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (poignées de salon, code rendu, `InviteCode` d'un membre, `DeleteInvite` sur la guilde) | décision à valider | à attribuer |
-| la dernière utilisation supprime l'invitation et envoie `INVITE_DELETE` | hypothèse (rapports de tiers, docs muettes) | à attribuer |
-| `INVITE_DELETE` avant `GUILD_MEMBER_ADD` | hypothèse | à attribuer |
+| forme de l'API (poignées de salon, code rendu, `InviteCode` d'un membre, `DeleteInvite` sur la guilde) | décision à valider | UR-229 |
+| la dernière utilisation supprime l'invitation et envoie `INVITE_DELETE` | hypothèse (rapports de tiers, docs muettes) | UR-230 |
+| `INVITE_DELETE` avant `GUILD_MEMBER_ADD` | hypothèse | UR-230 |
 | `uses` d'`INVITE_CREATE` vaut toujours 0, même pour une invitation seedée déjà utilisée | documenté (`gateway-events.mdx`, « Invites ») | — |
 | `CreatedAt` postérieur à l'horloge accepté | décision | — |
 | l'adhésion ne garde pas l'invitation : `source_invite_code` reste `null` | décision (source d'adhésion non modélisée) | — |
