@@ -2800,6 +2800,275 @@ NetCord), `Rest/Polls/PollVotersRouteTests`, `PollExpireRouteTests` et `PollExpi
 « Où la passe est lancée »), `Rest/Messages/PollMessageTests` (`520003`), `Rest/Threads/ForumPostPollTests`,
 `Architecture/OperationResolverTests`, et `PollsConformanceTests` (projet de conformité).
 
+## Événements planifiés, stages et auto-modération — à implémenter (M4-REST-07A à 07C)
+
+Décision : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md) (proposée). Rien n'est livré. Trois lots
+écrivent ici, l'un après l'autre : **07A** (événements), **07B** (stage instances), **07C** (auto-modération). Routes,
+corps, refus et hypothèses SE1 à SE17, SI1 à SI10, AM1 à AM12 : [`rest-validation.md`](rest-validation.md), section de
+même nom ; dispatchs (07D, 07E) : [`gateway.md`](gateway.md), section de même nom. Chaque lot récrit sa partie telle
+que livrée et retire sa ligne de « À implémenter ».
+
+### Événements : modèle (07A)
+
+`State/ScheduledEvents.cs` (entité, instantané, faits) et `FakeDiscordState.ScheduledEvents.cs` (opérations).
+
+- **`ScheduledEventEntity`** : `Id`, `GuildId`, `ChannelId` (nul pour un externe), `CreatorId`, `Name`, `Description`,
+  `EntityType` (1, 2, 3), `Location` (externe seulement), `StartsAt`, `EndsAt`, `Status` (1 à 4), `ImageHash`,
+  `Subscribers` (`SortedSet<ulong>`). Ni `privacy_level` (toujours 2 au rendu), ni récurrence, ni `entity_id`
+  (rendu `null`, SE14).
+- **Rangement** : `_scheduledEvents` (par ID, pour le fake entier) et, par guilde, l'ensemble trié de ses ID. Un
+  événement terminé y reste (SE2).
+- **Échéances** : `_dueScheduledEvents`, un `SortedSet<(DateTimeOffset Due, ulong EventId)>` qui ne nomme que les
+  événements **externes** `SCHEDULED` (`Due` = `StartsAt`) ou `ACTIVE` (`Due` = `EndsAt`). Une seule fonction y écrit,
+  `TrackScheduledEventUnderLock(entity)`, appelée après toute écriture de `Status`, `StartsAt`, `EndsAt` ou
+  `EntityType` : elle retire l'entrée de l'événement puis la remet s'il y a lieu. Un événement de stage ou vocal n'y
+  entre jamais (ADR 0022, § 2).
+- **Invariants par type**, jugés à la création et après toute modification : stage ⇒ salon de type 13 de la guilde ;
+  vocal ⇒ salon de type 2 ; externe ⇒ `ChannelId` nul, `Location` de 1 à 100 caractères, `EndsAt` non nul. `EndsAt`,
+  quand il existe, est strictement après `StartsAt`.
+- **Événement vu** : `IsScheduledEventSeenUnderLock(entity)` = externe, ou `IsViewedUnderLock` de son salon. C'est la
+  seule question, pour les lectures de l'appelant `Bot`, la projection et le silence des faits.
+- **Instantané** `ScheduledEventSnapshot` : les champs de l'entité, `Creator` (`UserSnapshot`) et `UserCount`. Les
+  faits le portent ; le rendu choisit d'écrire `user_count` ou non.
+
+### Événements : opérations (07A)
+
+```csharp
+internal StateResult<ScheduledEventSnapshot> CreateScheduledEvent(StateCaller caller, ulong guildId, ScheduledEventInput input);
+internal StateResult<ScheduledEventSnapshot> UpdateScheduledEvent(StateCaller caller, ulong guildId, ulong eventId, ScheduledEventUpdate update);
+internal StateResult<ScheduledEventSnapshot> DeleteScheduledEvent(StateCaller caller, ulong guildId, ulong eventId);
+internal StateResult<ScheduledEventSnapshot> GetScheduledEvent(StateCaller caller, ulong guildId, ulong eventId);
+internal StateResult<ImmutableArray<ScheduledEventSnapshot>> ListScheduledEvents(StateCaller caller, ulong guildId);
+internal StateResult<ImmutableArray<ScheduledEventSubscriber>> ListScheduledEventUsers(
+    StateCaller caller, ulong guildId, ulong eventId, ulong? before, ulong? after, int limit);
+internal StateResult<bool> AddScheduledEventUser(StateCaller caller, ulong guildId, ulong eventId, ulong userId);    // seed
+internal StateResult<bool> RemoveScheduledEventUser(StateCaller caller, ulong guildId, ulong eventId, ulong userId); // seed
+```
+
+Toutes commencent par `ResolveOperationGuildUnderLock` (donc la passe), puis cherchent l'événement **dans cette guilde**
+(`UnknownScheduledEvent`). Ordre des refus qui suivent, le même pour toutes ; `Fixture` saute les lignes « Bot » :
+
+| Rang | Refus | Opérations |
+| --- | --- | --- |
+| 1 | Bot : événement non vu ⇒ `MissingAccess` | lire, modifier, supprimer, inscrits |
+| 2 | Bot : permissions sur l'événement **tel qu'il est** ⇒ `MissingPermissions` (table de `rest-validation.md`) ; son salon existe toujours, un salon supprimé emportant ses événements | modifier, supprimer |
+| 3 | `Status` 3 ou 4 ⇒ `ScheduledEventFinished` | modifier, inscrire, désinscrire |
+| 4 | **salon d'arrivée**, quand le type d'arrivée est stage ou vocal : absent, ou `"channel_id": null` explicite ⇒ `ScheduledEventFieldRequired` (`channel_id`) ; inconnu ou d'une autre guilde ⇒ `UnknownChannel` ; d'un type qui n'est pas celui de l'événement ⇒ `CannotExecuteOnChannelType`. **Aucun `MissingAccess` ici** : un salon que le bot ne voit pas, ou vocal sans `CONNECT`, est résolu comme un autre | créer ; modifier quand le type ou le salon change |
+| 5 | Bot : permissions **à l'arrivée** ⇒ `MissingPermissions` : dans le salon résolu au rang 4, dans la guilde pour un externe. C'est ici que répond un salon d'arrivée non vu ou sans `CONNECT` : `VIEW_CHANNEL` et `CONNECT` y manquent, donc `50013` et non `50001` | créer ; modifier quand le type ou le salon change |
+| 6 | forme : autres invariants par type, dates, transition de statut, champ figé d'un événement `ACTIVE` ⇒ un `StateFailureKind` par cas, rendu en `50035` (noms, chemins et codes dans `rest-validation.md`, « Corps ») | créer, modifier |
+| 7 | 100 événements `SCHEDULED` ou `ACTIVE` dans la guilde ⇒ `TooManyScheduledEvents` | créer |
+| 8 | début d'un événement de stage dont le salon a déjà une scène ⇒ `StageCreationFailed` | modifier (`status` 2) |
+
+- **Le salon avant ses permissions** (rangs 4 et 5). Type et salon d'arrivée = ceux du corps, sinon ceux de
+  l'événement. Une permission ne se lit jamais dans un salon qui n'est pas résolu : un `channel_id` absent, inconnu,
+  d'une autre guilde ou du mauvais type répond son refus du rang 4 **avant** tout `50013` de l'arrivée, à la création
+  comme au `PATCH`. Un bot sans `CREATE_EVENTS` qui crée dans un salon inconnu reçoit donc `10003`.
+- **Créateur** : l'appelant `Bot` ; pour `Fixture`, `input.CreatorId`, qui doit être membre de la guilde
+  (`UnknownUser`, `UnknownMember`). Le début dans le passé n'est refusé qu'à `Bot` : le seed doit pouvoir poser un
+  événement « dont l'heure est passée » (un externe ainsi seedé est démarré par la passe de l'opération suivante,
+  même avec l'horloge figée).
+- **Transitions** (`ChangeStatusUnderLock`, seule fonction qui écrit `Status`, appelée par `UpdateScheduledEvent`, la
+  passe et les opérations de stage) : 1 → 2, 2 → 3, 1 → 4. Elle appelle `TrackScheduledEventUnderLock` et, à partir de
+  07B, ouvre ou ferme la scène (« Stage instances »). **Le statut courant redemandé** dépend de l'appelant, et
+  `UpdateScheduledEvent` le juge avant de l'appeler : `Bot`, accepté, le statut ne change pas (SE7) ; `Fixture`,
+  refusé (`InvalidScheduledEventTransition`), un geste du seed sans effet devant lever sans rien écrire.
+- **Modification acceptée** : `ScheduledEventUpdated`, même sans changement (SE10), donc aussi pour le `PATCH` d'un
+  bot qui redemande le statut courant. **Suppression** : tout statut ; l'entrée d'échéance part ;
+  `ScheduledEventDeleted`.
+- **Inscrits.** `AddScheduledEventUser` : `UnknownUser`, `UnknownMember`, bot (le bot du fake compris) ⇒ refus propre ;
+  déjà inscrit ⇒ `false`, rien d'écrit ; sinon `ScheduledEventUserAdded`. `RemoveScheduledEventUser` : `UnknownUser`
+  seulement (l'inscrit peut avoir quitté la guilde) ; absent ⇒ `false` ; sinon `ScheduledEventUserRemoved`. Le départ,
+  l'expulsion ou le ban d'un membre ne touche à aucune inscription (ADR 0022, § 3).
+  `ListScheduledEventUsers` : ID d'utilisateur croissant ; `before` l'emporte sur `after` et rend les `limit` plus
+  grands ID inférieurs, en ordre croissant ; `ScheduledEventSubscriber(User, Member?)`, `Member` nul pour qui n'est
+  plus membre.
+- **`ListScheduledEvents`** : `SCHEDULED` et `ACTIVE`, par ID croissant ; pour `Bot`, les seuls événements vus.
+  `GetScheduledEvent` rend aussi un événement terminé.
+- **Salon supprimé** : `DeleteChannel` appelle `DeleteScheduledEventsOfChannelUnderLock` à côté de
+  `DeleteInvitesOfChannelUnderLock`, **avant** `RemoveChannelUnderLock` : un `ScheduledEventDeleted` par événement du
+  salon, terminés compris, par ID croissant, jugés sur la vue d'avant (SE11). Elle retire les entités elle-même et
+  **ne passe pas par la fermeture liée** de `DeleteScheduledEvent` : aucun statut ne change, la scène n'est pas fermée
+  par là. Ordre complet : `InviteDeleted`, `ScheduledEventDeleted`, (07B) `StageInstanceDeleted`, `GuildUpdated`,
+  `ChannelDeleted`, `VoiceStateUpdated`. **Exception à SI6** : ici l'événement part avant la scène, les deux étant
+  emportés par le salon sans que l'un entraîne l'autre.
+- **Faits** : `ScheduledEventCreated`, `ScheduledEventUpdated`, `ScheduledEventDeleted` (`Number`, `GuildId`,
+  l'instantané) ; `ScheduledEventUserAdded`, `ScheduledEventUserRemoved` (`Number`, `GuildId`, `EventId`, `UserId`,
+  `ChannelId` de l'événement). Aucun contexte Gateway à joindre.
+- **Silence** : `IsWithheldFromBotUnderLock` tait les cinq faits d'un événement dont `ChannelId` est non nul et le salon
+  non vu, jugé à la publication. Rien n'est rattrapé quand la vue change : pas de suivi `BotViewCommit` à ouvrir, les
+  opérations d'événement ne changent la vue d'aucun salon.
+- **Projection** : `GuildProjection.ScheduledEvents`, ce que `ListScheduledEvents` rend au bot.
+
+### Événements : la passe (07A)
+
+`StartAndEndDueScheduledEventsUnderLock(ref DateTimeOffset? now)`, appelée par `RunDeadlinesUnderLock` **après**
+`EndDuePollsUnderLock` et avant l'archivage des fils, avec la même garde que les sondages (rien tant qu'un
+`BotViewCommit` est ouvert). Rien, sans lire l'horloge, si `_dueScheduledEvents` est vide ; sinon `now ??=
+ReadClock()`, puis tant que le minimum a `Due <= now` : `ChangeStatusUnderLock` vers 2 (l'entrée revient avec `EndsAt`)
+ou vers 3. Donc par échéance puis par ID, et un événement dont le début et la fin sont passés donne deux
+`ScheduledEventUpdated` de suite. La passe n'alloue aucun ID : la règle « un seul instant par opération » ne s'y ajoute
+pas.
+
+- Aucun point d'entrée nouveau : toutes les opérations des trois familles résolvent leur guilde ou leur salon par les
+  résolveurs d'opération. Lignes à ajouter au tableau de « Où la passe est lancée », avec leur test
+  (`Rest/ScheduledEvents/ScheduledEventDeadlineTests`) : les six routes d'événements (entrée 2 : `GET` montre `status`
+  2 puis 3) ; un geste du seed (`guild.SubscribeToScheduledEvent` après l'heure : l'événement est déjà actif) ;
+  `ProjectUnderLock` (une session neuve voit l'événement `ACTIVE` dans `GUILD_CREATE`, sans event) ; le départ du bot
+  (`GUILD_SCHEDULED_EVENT_UPDATE` avant `GUILD_DELETE`).
+- `Architecture/OperationResolverTests` : `StartAndEndDueScheduledEventsUnderLock(` n'apparaît que dans
+  `RunDeadlinesUnderLock`.
+- **M4-REST-03B** (`GetInvite`, sans résolveur) devra lancer `RunDeadlinesUnderLock(null, …)` avant de lire le statut
+  de l'événement qu'il rend.
+- Écart avec l'ADR 0003, celui de l'ADR 0021 : une lecture peut publier, et un refus suit parfois un commit.
+
+### Stage instances (07B)
+
+`State/StageInstances.cs` et `FakeDiscordState.StageInstances.cs`. `_stageInstances`, par **ID de salon** :
+`StageInstanceEntity` (`Id`, `GuildId`, `ChannelId`, `Topic`, `PrivacyLevel`, `ScheduledEventId`).
+`discoverable_disabled` est rendu `false`.
+
+```csharp
+internal StateResult<StageInstanceSnapshot> CreateStageInstance(StateCaller caller, StageInstanceInput input);
+internal StateResult<StageInstanceSnapshot> GetStageInstance(StateCaller caller, ulong channelId);
+internal StateResult<StageInstanceSnapshot> UpdateStageInstance(StateCaller caller, ulong channelId, string? topic, int? privacyLevel);
+internal StateResult<StageInstanceSnapshot> DeleteStageInstance(StateCaller caller, ulong channelId);
+```
+
+- **Ordre**, pour les quatre : `ResolveOperationChannelUnderLock` (`UnknownChannel`, `MissingAccess`) ; pour créer, un
+  salon qui n'est pas de type 13 ⇒ `CannotExecuteOnChannelType` ; Bot, sauf pour lire : modérateur de scène
+  (`MANAGE_CHANNELS`, `MUTE_MEMBERS` et `MOVE_MEMBERS` dans le salon) ⇒ `MissingPermissions` ; puis
+  `StageAlreadyOpen` (créer) ou `UnknownStageInstance` (les trois autres, salon d'un autre type compris).
+- **`guild_scheduled_event_id` à la création** : événement absent de la guilde ⇒ `UnknownScheduledEvent` ; qui n'est pas
+  l'événement de stage `SCHEDULED` de ce salon ⇒ `InvalidStageScheduledEvent` ; sinon la scène est créée **puis**
+  `ChangeStatusUnderLock` le démarre, sans rouvrir de scène.
+- **Lien** (ADR 0022, § 4), tout dans `ChangeStatusUnderLock` et `DeleteScheduledEvent` :
+  - 1 → 2 d'un événement de stage : scène déjà ouverte ⇒ `StageCreationFailed`, rien d'écrit ; sinon scène créée,
+    `Topic` = le nom de l'événement (les 120 premiers caractères), `PrivacyLevel` 2, `ScheduledEventId` posé ;
+  - 2 → 3, ou `DeleteScheduledEvent` d'un événement `ACTIVE` : la scène qui le nomme est fermée ;
+  - `DeleteStageInstance` d'une scène liée : l'événement passe à 3.
+  - Un seul commit ; **le fait de la scène d'abord**, puis celui de l'événement (SI6).
+- **Salon supprimé** : `DeleteStageInstanceOfChannelUnderLock`, après `DeleteScheduledEventsOfChannelUnderLock` et
+  avant `RemoveChannelUnderLock`. L'événement lié est déjà retiré : la scène part sans changement de statut, et son
+  fait **suit** ceux des événements, à l'inverse de SI6 (« Événements : opérations », « Salon supprimé »).
+- **Rien d'autre ne ferme une scène** : ni le salon vide, ni l'absence d'orateur. Aucune opération de stage ne lit ni
+  n'écrit `_voiceStates` ; `Suppress` reste celui de « États vocaux ». Aucune n'écrit de message : les messages
+  système de stage (types 27, 28, 29, 31) sont hors périmètre (ADR 0022, § 10 ; SI10).
+- **Faits** : `StageInstanceCreated`, `StageInstanceUpdated` (tout `PATCH` accepté), `StageInstanceDeleted` (`Number`,
+  `GuildId`, l'instantané). **Jamais tus** par la vue du salon (SI8). `GuildProjection.StageInstances` : toutes les
+  scènes de la guilde, par ID.
+
+### Auto-modération (07C)
+
+`State/AutoModeration.cs` et `FakeDiscordState.AutoModeration.cs`. `_autoModerationRules` par ID, et par guilde
+l'ensemble trié de ses ID. `AutoModerationRuleEntity` : `Id`, `GuildId`, `CreatorId`, `Name`, `EventType`,
+`TriggerType`, `TriggerMetadata` (une valeur : `KeywordFilter`, `RegexPatterns`, `AllowList`, `Presets`,
+`MentionTotalLimit`, `MentionRaidProtectionEnabled`), `Actions` (`Type`, `ChannelId`, `DurationSeconds`,
+`CustomMessage`), `Enabled`, `ExemptRoles`, `ExemptChannels`. **Aucune `Regex` n'est construite**, aucun joker lu.
+
+- **Opérations** : `CreateAutoModerationRule`, `GetAutoModerationRule`, `ListAutoModerationRules` (par ID),
+  `UpdateAutoModerationRule`, `DeleteAutoModerationRule`, toutes par `ResolveOperationGuildUnderLock` puis la règle
+  **dans cette guilde** (`UnknownAutoModerationRule`). `MANAGE_GUILD` est déclarée par la liaison et rejugée ici.
+- **Refus de l'état**, dans l'ordre : Bot, une action `TIMEOUT` envoyée sans `MODERATE_MEMBERS` ⇒ `MissingPermissions` ;
+  salon d'alerte qui n'est pas un salon à messages de la guilde ⇒ `InvalidAutoModerationAlertChannel` (`Index` :
+  l'action) ; à la création, limite du type (6 pour `KEYWORD`, 1 pour chaque autre) ⇒ `TooManyAutoModerationRules`
+  (`Limit`). Rôles et salons exemptés ne sont pas cherchés, et rien n'est
+  nettoyé quand un rôle ou un salon disparaît (AM6).
+- **Faits** : `AutoModerationRuleCreated`, `…Updated`, `…Deleted` (`Number`, `GuildId`, l'instantané), et
+  `AutoModerationActionExecuted` (`Number`, `GuildId`, `Action`, `RuleId`, `RuleTriggerType`, `UserId`, `ChannelId`,
+  `MessageId?`, `AlertSystemMessageId?`, `Content`, `MatchedKeyword?`, `MatchedContent?`). Les quatre sont **réservés** :
+  `IsWithheldFromBotUnderLock` les tait quand le bot n'a pas `MANAGE_GUILD` dans la guilde au moment du fait (« Events
+  réservés » ; retirer la phrase qui l'annonce). Rien dans `GuildProjection`.
+
+**Déclenchement** (seed seulement) :
+
+```csharp
+internal StateResult<ulong?> TriggerAutoModerationRule(StateCaller caller, ulong channelId, AutoModerationTrigger trigger);
+// AutoModerationTrigger(RuleId, AuthorId, Content, MatchedKeyword, MatchedContent)
+```
+
+1. `ResolveOperationChannelUnderLock` ; salon de guilde qui porte des messages, sinon `CannotExecuteOnChannelType`.
+2. Règle de **cette** guilde (`UnknownAutoModerationRule`) ; `Enabled` ; `EventType` 1 : refus propres sinon.
+3. Auteur : `UnknownUser`, `UnknownMember`, bot ⇒ refus propre. Exemptions de la règle : un rôle de l'auteur dans
+   `ExemptRoles`, ou le salon (le parent, pour un fil) dans `ExemptChannels` ⇒ refus propre. L'exemption des membres
+   qui ont `MANAGE_GUILD`, que les docs développeur ne disent pas, n'est pas appliquée (AM12).
+4. **Le message est jugé même s'il est bloqué**, avant toute écriture : ce que `CreateMessage` refuse à cet auteur
+   dans ce salon pour `Fixture` (`MayActIn`) est refusé ici de la même façon, que la règle ait ou non une action
+   `BLOCK_MESSAGE`. Un contenu nul ou vide est une `ArgumentException` propre au geste (« Seed »), levée avant
+   l'opération ; sa longueur n'est pas contrôlée, comme pour les autres gestes du seed. Un fil archivé n'est pas un
+   refus : `CreateMessage` le désarchive, donc seulement quand le message est créé (pas 5). Puis tous les ID
+   nécessaires sont alloués (message, alerte).
+5. Sans action `BLOCK_MESSAGE` : le message est créé par le chemin de `CreateMessage` du seed (mêmes effets dans un
+   fil), `MessageCreated`. Avec : rien n'est créé, le résultat est `null`.
+6. Puis chaque action, par `Type` croissant, l'ordre du tableau départageant :
+
+   | Type | Écriture | Faits |
+   | --- | --- | --- |
+   | 1 | aucune | `AutoModerationActionExecuted`, sans `MessageId` |
+   | 2 | message d'alerte dans `ChannelId` de l'action (forme ci-dessous), par `IndexMessageUnderLock` | `MessageCreated`, puis l'exécution avec `AlertSystemMessageId` ; **rien** si le salon n'existe plus |
+   | 3 | `CommunicationDisabledUntil` = `now` + `DurationSeconds` | `MemberUpdated`, puis l'exécution ; **rien** pour le propriétaire et un administrateur (ADR 0019, § 4) |
+   | 4 | aucune | aucun |
+
+   `MessageId` est celui du message créé au pas 5, absent s'il est bloqué.
+- **Message d'alerte** (AM11, forme rapportée par des tiers) : type 24, auteur le membre, `content` vide, `flags` 0, un
+  embed de `type` `auto_moderation_message`, `description` = le contenu, `fields` (`name`, `value` en chaîne, `inline`
+  faux) : `rule_name`, `channel_id`, puis s'ils ont une valeur `keyword`, `keyword_matched_content` et
+  `flagged_message_id`. Hors de `IsUserMessageType` ; supprimable (`message.mdx`). Le fait du message suit les règles
+  des messages : tu dans un salon d'alerte non vu, alors que l'exécution, elle, ne dépend que de `MANAGE_GUILD`.
+- Le geste ne compare jamais `Content` à la règle, et rien d'autre ne déclenche une règle : `CreateMessage`,
+  `EditMessage` et `UpdateGuildMember` ne lisent pas `_autoModerationRules`.
+
+### Seed (07A à 07C)
+
+API : ADR 0022, « API publique proposée ». Chaque geste est une ligne qui délègue à `SeedGuard`, dans l'ordre de tous
+les autres (arguments, `fake.ThrowIfDisposed()`, opération avec `Fixture`, refus traduit). `ArgumentException` avant
+toute écriture : nom vide ou de plus de 100 caractères, description de plus de 1000, lieu vide ou de plus de 100, `end`
+qui ne suit pas `start`, sujet vide ou de plus de 120, `content` nul ou vide de `TriggerAutoModeration` (règle bloquante
+comprise), ID nul.
+
+| Geste | Opération | Lot |
+| --- | --- | --- |
+| `guild.ScheduledEvent(name, creatorId, location, start, end, …)` | `CreateScheduledEvent`, type 3 | 07A |
+| `voice.ScheduledEvent(name, creatorId, start, end, …)` | `CreateScheduledEvent`, type 1 dans un stage, 2 sinon | 07A |
+| `guild.SubscribeToScheduledEvent`, `UnsubscribeFromScheduledEvent` | `AddScheduledEventUser`, `RemoveScheduledEventUser` | 07A |
+| `guild.StartScheduledEvent`, `EndScheduledEvent`, `CancelScheduledEvent` | `UpdateScheduledEvent` avec `Fixture`, `status` 2, 3, 4 seul : le statut courant y est refusé, rien n'est publié | 07A |
+| `guild.DeleteScheduledEvent` | `DeleteScheduledEvent` | 07A |
+| `stage.OpenStage(topic, id)`, `stage.CloseStage()` | `CreateStageInstance`, `DeleteStageInstance` | 07B |
+| `guild.AutoModerationRule(rule, creatorId, id)` | `CreateAutoModerationRule` | 07C |
+| `channel.TriggerAutoModeration(…)` (`SeededTextChannel`, `SeededVoiceChannel`, `SeededThread`) | `TriggerAutoModerationRule` | 07C |
+
+- **`AutoModerationRule`** (`Seed/SeedAutoModeration.cs`, sur le modèle de `SeedPolls`) : le seed écrit lui-même le
+  corps de la route, par un `Utf8JsonWriter`, à partir des propriétés **publiques** d'`AutoModerationRuleProperties`,
+  puis le fait lire par le validateur de la route : mêmes bornes, sans réflexion. Toute erreur de champ ⇒
+  `ArgumentException` nommée `rule`. `creatorId` nul : le propriétaire de la guilde.
+- **Refus** (`InvalidOperationException`, rien d'écrit par le geste ; la passe qui le précède a pu courir) :
+
+  | Geste | Refus de l'état | Message |
+  | --- | --- | --- |
+  | tous | `UnknownChannel`, `UnknownUser`, `UnknownMember` | description générique de `Unwrap` |
+  | gestes d'événement | `UnknownScheduledEvent` | « Guild {guildId} has no scheduled event {eventId}. » |
+  | `ScheduledEvent` | `TooManyScheduledEvents` | « Guild {guildId} already has 100 scheduled events that are scheduled or active. » |
+  | `StartScheduledEvent`, `EndScheduledEvent`, `CancelScheduledEvent` | `InvalidScheduledEventTransition` (statut courant compris) et `ScheduledEventFinished`, **même message** | « Scheduled event {id} is {status}: only a scheduled event can start. » ; « …only an active event can end. » ; « …only a scheduled event can be canceled. » |
+  | `StartScheduledEvent` | `StageCreationFailed` | « Channel {channelId} already has an open stage: close it before starting scheduled event {id}. » |
+  | `SubscribeToScheduledEvent`, `UnsubscribeFromScheduledEvent` | `ScheduledEventFinished` | « Scheduled event {id} is {status}: its subscriptions no longer change. » |
+  | `SubscribeToScheduledEvent` | inscrit bot | « User {userId} is a bot: apps cannot subscribe to scheduled events. » |
+  | `SubscribeToScheduledEvent` | déjà inscrit (`false`) | « User {userId} is already subscribed to scheduled event {id}. » |
+  | `UnsubscribeFromScheduledEvent` | non inscrit (`false`) | « User {userId} is not subscribed to scheduled event {id}. » |
+  | `OpenStage` | salon vocal | « Channel {id} is not a stage channel. » |
+  | `OpenStage` | `StageAlreadyOpen` | « Channel {id} already has an open stage. » |
+  | `CloseStage` | `UnknownStageInstance` | « Channel {id} has no open stage. » |
+  | `AutoModerationRule` | limite du type | « Guild {guildId} already has {n} auto moderation rules of trigger type {type}: the maximum is {max}. » |
+  | `TriggerAutoModeration` | `UnknownAutoModerationRule` | « Guild {guildId} has no auto moderation rule {ruleId}. » |
+  | `TriggerAutoModeration` | règle désactivée | « Auto moderation rule {ruleId} is disabled: enable it before triggering it. » |
+  | `TriggerAutoModeration` | `event_type` 2 | « Auto moderation rule {ruleId} applies to member profiles, not to messages. » |
+  | `TriggerAutoModeration` | auteur bot | « User {userId} is a bot: only the message of a user triggers an auto moderation rule. » |
+  | `TriggerAutoModeration` | rôle ou salon exempté | « Rule {ruleId} exempts role {roleId} of user {userId}. » ; « Rule {ruleId} exempts channel {channelId}. » |
+
+- Guilde sans le bot : les gestes passent, rien n'est dispatché. Rien dans `Recorded.Requests`.
+- Tests attendus : `State/ScheduledEventStateTests` (statuts, passe, ordre des échéances, horloge non lue sans
+  échéance, invariant de `_dueScheduledEvents`, 100), `State/StageInstanceStateTests` (lien dans les deux sens, salon
+  supprimé), `State/AutoModerationStateTests` (chaque ligne du tableau des actions), et dans `Facade/` un fichier
+  d'API publique et un fichier Gateway par famille.
+
 ## Emojis et stickers
 
 Décision : [ADR 0017](../adr/0017-custom-emojis-and-stickers.md). Les réponses REST des refus (statut, code,
@@ -4518,6 +4787,7 @@ Aucun ne change une décision.
 
 | ID | Quoi |
 | --- | --- |
+| M4-REST-07A, 07B, 07C | ADR 0022 : événements planifiés, stage instances, règles d'auto-modération et leur déclenchement (« Événements planifiés, stages et auto-modération ») |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 
 ## Tests

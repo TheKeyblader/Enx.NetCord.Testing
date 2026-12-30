@@ -1755,6 +1755,217 @@ Toutes sont à confirmer (UR-233). « tiers » : comportement rapporté par des 
 
 Déjà suivies ailleurs : les bornes du `poll` (UR-104), le 403 `50013` de `SEND_POLLS` (HM5, UR-213).
 
+## Événements planifiés, stages et auto-modération — à implémenter (M4-REST-07A à 07C)
+
+Décision : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md) (proposée). Rien n'est livré. Modèle,
+opérations, passe des échéances et seed : [`state.md`](state.md), section de même nom. Code attendu :
+`Rest/Routes/ScheduledEvents/` (07A), `Rest/Routes/StageInstances/` (07B), `Rest/Routes/AutoModeration/` (07C), chacun
+avec ses routes, ses validateurs et son rendu, sur le modèle de `Rest/Routes/Polls/`.
+
+### Portée et ordre
+
+- **Événements et règles** : sous-ressources de guilde (`RouteScope.Guild`, rang 5 bis : le corps est jugé avant
+  l'accès). `guild_scheduled_event_id` et `rule_id`, Snowflakes du chemin, sont jugés au rang 3 avec `guild_id`. Profil
+  d'accès : celui des sous-ressources non observées (403 `50001` sans le bot ; « Hypothèses et observations » de
+  `state.md`).
+- **Stage** : aucune portée, les routes ne sont ni sous `/channels` ni sous `/guilds`. `channel_id` du chemin est lu
+  par le validateur (`NUMBER_TYPE_COERCE`), l'accès au salon par l'opération (rang 7).
+- **Rang 7**, pour les événements et les règles : accès à la guilde ; existence de la cible (`10070`, règle inconnue) ;
+  événement non vu (`50001`) ; permissions (`50013`) ; règles métier (SE3). Pour un événement, le salon d'arrivée est
+  résolu avant les permissions qui s'y lisent (ci-dessous). **Les stages ont leur ordre** (SI3) : accès au salon,
+  modérateur (`50013`), puis seulement `150006` ou `10067`.
+
+### Routes
+
+| Route | Forme | État, dans l'ordre | Succès |
+| --- | --- | --- | --- |
+| `GET /guilds/{guild_id}/scheduled-events` | `with_user_count` (`ReadQueryBoolean`) | `ListScheduledEvents` | 200, tableau par ID ; `SCHEDULED` et `ACTIVE` vus |
+| `POST /guilds/{guild_id}/scheduled-events` | corps ci-dessous | `CreateScheduledEvent` : salon (`50035` s'il manque, `10003`, `50024`) ; `50013` ; `50035` de l'état ; `30038` | **200** (spec), l'événement |
+| `GET …/scheduled-events/{guild_scheduled_event_id}` | `with_user_count` | `GetScheduledEvent` : `10070` ; `50001` | 200 ; rend aussi un événement terminé |
+| `PATCH …/scheduled-events/{guild_scheduled_event_id}` | corps ci-dessous, tout facultatif | `UpdateScheduledEvent` : `10070` ; `50001` ; `50013` (événement tel qu'il est) ; `180000` ; si le type ou le salon change : salon d'arrivée (`50035` s'il manque, `10003`, `50024`), puis `50013` (à l'arrivée) ; `50035` de l'état ; `180002` | 200 |
+| `DELETE …/scheduled-events/{guild_scheduled_event_id}` | — | `DeleteScheduledEvent` : `10070` ; `50001` ; `50013` | 204 |
+| `GET …/scheduled-events/{guild_scheduled_event_id}/users` | `limit` 1 à 100, 100 par défaut ; `with_member` ; `before`, `after` (`ReadQuerySnowflake`) ; un seul `50035` | `ListScheduledEventUsers` : `10070` ; `50001` | 200, tableau, ID d'utilisateur croissant |
+| `POST /stage-instances` | `channel_id` requis ; `topic` requis, 1 à 120 ; `privacy_level` 1 ou 2 ; `guild_scheduled_event_id` Snowflake ; `send_start_notification` booléen, lu et sans effet | `CreateStageInstance` : `10003` ; `50001` ; `50024` ; `50013` ; `150006` ; `10070` ; `50035` de l'état | 200 |
+| `GET /stage-instances/{channel_id}` | — | `GetStageInstance` : `10003` ; `50001` ; `10067` | 200 |
+| `PATCH /stage-instances/{channel_id}` | `topic` 1 à 120 ; `privacy_level` 1 ou 2 | `UpdateStageInstance` : `10003` ; `50001` ; `50013` ; `10067` | 200 |
+| `DELETE /stage-instances/{channel_id}` | — | `DeleteStageInstance` : les mêmes | 204 |
+| `GET /guilds/{guild_id}/auto-moderation/rules` | — | `ListAutoModerationRules` | 200, tableau par ID |
+| `POST /guilds/{guild_id}/auto-moderation/rules` | corps ci-dessous | `CreateAutoModerationRule` : `50013` (`TIMEOUT`) ; `50035` de l'état | 200 |
+| `GET …/auto-moderation/rules/{rule_id}` | — | règle inconnue (AM1) | 200 |
+| `PATCH …/auto-moderation/rules/{rule_id}` | corps ci-dessous, tout facultatif ; `trigger_type` ignoré | règle inconnue ; `50013` ; `50035` de l'état | 200 |
+| `DELETE …/auto-moderation/rules/{rule_id}` | — | règle inconnue | 204 |
+
+NetCord : `GetGuildScheduledEventsAsync` envoie toujours `with_user_count=` ; `GetGuildScheduledEventUsersAsync` pagine
+par `after`, par lots de 100, avec `with_member=`, et s'arrête à une page incomplète. `X-Audit-Log-Reason` est accepté
+sur les routes d'écriture, rien n'est stocké.
+
+### Corps
+
+**Événement** (`ScheduledEventValidators`, phase 1). À la création, `name`, `scheduled_start_time`, `privacy_level` et
+`entity_type` sont requis (`BASE_TYPE_REQUIRED`).
+
+| Champ | Lecteur | Règle |
+| --- | --- | --- |
+| `name` | chaîne | 1 à 100 (`BASE_TYPE_BAD_LENGTH`) |
+| `description` | chaîne, nullable | 1 à 1000 ; `null` l'efface |
+| `image` | `GuildValidators.ReadImage` | data URI ; seul le hash est gardé |
+| `scheduled_start_time`, `scheduled_end_time` | lecteur ISO 8601 de `FormValidation` (`DATE_TIME_TYPE_PARSE`) | `scheduled_end_time` nullable |
+| `privacy_level` | `ReadEnumeration` (2) | hors énumération ⇒ `BASE_TYPE_CHOICES` |
+| `entity_type` | `ReadEnumeration` (1, 2, 3) | — |
+| `status` (`PATCH`) | `ReadEnumeration` (1 à 4), nullable | la transition est jugée par l'état |
+| `channel_id` | Snowflake, nullable ; **trois états** au `PATCH` (absent, `null`, valeur), que le validateur garde distincts | — |
+| `entity_metadata` | objet, nullable | `location` : chaîne de 1 à 100 |
+| `recurrence_rule` | **non lu** | ignoré, même mal formé (ADR 0022, § 1) |
+
+`50035` de l'état : un `StateFailureKind` par cas, comme `InvalidChannelTopic`, que `DiscordError` rend en erreur de
+champ (`StateFailure.Field` nomme le champ quand plusieurs partagent le refus). Le `channel_id` qui manque à un
+événement de stage ou vocal est jugé **avant** les permissions de l'arrivée, avec le salon (`state.md`, rang 4) ; tous
+les autres cas les suivent :
+
+| `StateFailureKind` | Cas | Champ | Code, message |
+| --- | --- | --- | --- |
+| `ScheduledEventFieldRequired` | stage ou vocal sans `channel_id`, `"channel_id": null` explicite compris (rang 4) ; externe sans `entity_metadata.location` ou sans `scheduled_end_time` ; `PATCH` qui passe à l'externe **sans la clé** `channel_id` (SE17) | le champ absent | `BASE_TYPE_REQUIRED`, « This field is required » |
+| `ScheduledEventChannelNotAllowed` | externe avec un `channel_id` non nul, à la création comme au `PATCH` | `channel_id` | inventé (SE8) |
+| `ScheduledEventStartInPast` | début dans le passé (`Bot`, création, ou `PATCH` qui change le début) | `scheduled_start_time` | `GUILD_SCHEDULED_EVENT_SCHEDULE_PAST`, « Cannot schedule event in the past. » (SE6) |
+| `ScheduledEventEndBeforeStart` | fin qui ne suit pas le début | `scheduled_end_time` | `GUILD_SCHEDULED_EVENT_SCHEDULE_INVALID`, « Cannot schedule event to end before it starts. » (SE6) |
+| `InvalidScheduledEventTransition` | transition de statut hors des trois permises | `status` | inventé (SE7) |
+| `ScheduledEventFieldFrozen` | `entity_type`, `channel_id` ou `scheduled_start_time` changé sur un événement `ACTIVE` | le champ | inventé (SE9) |
+| `InvalidStageScheduledEvent` | `guild_scheduled_event_id` d'une scène qui ne nomme pas l'événement de stage `SCHEDULED` du salon | `guild_scheduled_event_id` | inventé (SI4) |
+
+Un code « inventé » est à écrire `GUILD_SCHEDULED_EVENT_INVALID` (ou `AUTO_MODERATION_INVALID` pour les règles), avec
+un message qui dit le cas : la sonde donnera le vrai.
+
+**Passage à l'externe** (docs, « Modify Guild Scheduled Event » : « `channel_id` is required and must be set to
+null », « `entity_metadata` with a `location` field must be provided », « `scheduled_end_time` must be provided »). Un
+`PATCH` dont `entity_type` devient 3 doit donc porter `"channel_id": null` : sans la clé, `BASE_TYPE_REQUIRED` sur
+`channel_id` ; avec un ID, `ScheduledEventChannelNotAllowed`. Le fake ne remet **pas** le salon à `null` de lui-même
+(SE17). Le lieu et la fin sont exigés du corps ou, à défaut, de l'événement, qui n'en a pas tant qu'il n'est pas
+externe. `entity_metadata` est ignoré tant que le type d'arrivée n'est pas externe (documenté).
+
+**NetCord ne sait pas faire cette conversion** : `GuildScheduledEventOptions.ChannelId` est écrit en
+`WhenWritingNull`, donc jamais `null`. `ModifyGuildScheduledEventAsync` vers `External` échoue contre le fake comme,
+d'après les docs, contre Discord : c'est voulu, le test du bot doit le montrer. Un événement externe passe par une
+création. Si la sonde montre que Discord accepte la clé absente (SE17), la règle se retourne ici, sans autre effet.
+
+**Règle** (`AutoModerationValidators.ReadRule`, phase 1, partagé avec le seed). À la création, `name`, `event_type`,
+`trigger_type` et `actions` sont requis.
+
+| Champ | Règle |
+| --- | --- |
+| `name` | 1 à 100 |
+| `event_type` | 1, 2 ; `trigger_type` 6 ⇔ `event_type` 2 (AM4) |
+| `trigger_type` | 1, 3, 4, 5, 6 ; absent du `PATCH` |
+| `trigger_metadata` | objet, nullable ; par type : 1 et 6 : `keyword_filter` ≤ 1000 chaînes de 1 à 60, `regex_patterns` ≤ 10 de 1 à 260, `allow_list` ≤ 100 de 1 à 60 ; 4 : `presets` (1, 2, 3, uniques), `allow_list` ≤ 1000 chaînes de 1 à 60 ; 5 : `mention_total_limit` 0 à 50, `mention_raid_protection_enabled` ; 3 : rien. **Chaque clé est nullable** (`null` = absente) et une clé d'un autre type est ignorée, quelle que soit sa valeur. **Aucun contrôle de syntaxe** des jokers ni des regex |
+| `actions` | 1 à 5 objets ; `type` 1 à 4 ; `metadata` objet, nullable, absent admis pour 1 et 4, **chaque clé nullable** et une clé étrangère au type de l'action ignorée ; 1 : `custom_message` ≤ 300 (AM3) ; 2 : `channel_id` requis, non `null` ; 3 : `duration_seconds` requis, non `null`, 0 à 2419200, et `trigger_type` 1 ou 5 seulement (AM4) ; 4 : rien |
+| `enabled` | booléen ; faux par défaut |
+| `exempt_roles`, `exempt_channels` | Snowflakes uniques, 20 et 50 au plus |
+
+NetCord sérialise **toutes** les clés de `trigger_metadata` (`AutoModerationRuleTriggerMetadataProperties`) et de
+`metadata` (`AutoModerationActionMetadataProperties`), `null` compris : une action `BLOCK_MESSAGE` arrive avec
+`channel_id` et `duration_seconds` à `null`. D'où la règle « nullable, étrangère ignorée » ci-dessus ; la refuser
+casserait tout appel de NetCord. Conflits spec ↔ docs (AM3) : la spec rend `actions` facultatif et nullable à la
+création et `duration_seconds` nullable, les docs exigent `actions` et donnent une durée à `TIMEOUT` ; le fake suit
+les docs sur ces deux points.
+
+`50035` de l'état : `InvalidAutoModerationAlertChannel`, salon d'alerte qui n'est pas un salon à messages de la guilde
+(`actions.N.metadata.channel_id`, inventé, AM6) ; `TooManyAutoModerationRules`, limite de règles du type
+(`trigger_type`, inventé, AM2).
+
+### Rendu
+
+- **Événement** : `id`, `guild_id`, `channel_id`, `creator_id`, `creator` (`UserWire`), `name`, `description`,
+  `scheduled_start_time`, `scheduled_end_time`, `privacy_level` (2), `status`, `entity_type`, `entity_id` (`null`),
+  `entity_metadata` (`{"location": …}` pour un externe, `null` sinon), `image`, `recurrence_rule` (`null`),
+  `guild_scheduled_event_exceptions` (`[]`, exigé par la spec), et `user_count` quand la route le demande.
+- **Inscrit** : `guild_scheduled_event_id`, `user_id`, `user`, `response` (1 : la spec exige ces deux champs que les
+  docs ne citent pas), et `member` avec `with_member=true` s'il est encore membre.
+- **Scène** : `id`, `guild_id`, `channel_id`, `topic`, `privacy_level`, `discoverable_disabled` (`false`),
+  `guild_scheduled_event_id` (nullable).
+- **Règle** : `id`, `guild_id`, `creator_id`, `name`, `event_type`, `trigger_type`, `trigger_metadata` (les clés du
+  type, toujours présentes : tableaux vides, `mention_total_limit` 0 ; `{}` pour le type 3), `actions` (`type`,
+  `metadata`, `{}` sans valeur), `enabled`, `exempt_roles`, `exempt_channels`.
+
+### Erreurs nouvelles
+
+| `StateFailureKind` | `DiscordError` | Réponse |
+| --- | --- | --- |
+| `UnknownStageInstance` | `UnknownStageInstance()` | 404 `10067` « Unknown Stage Instance » |
+| `UnknownScheduledEvent` | `UnknownGuildScheduledEvent()` | 404 `10070` « Unknown Guild Scheduled Event » |
+| `TooManyScheduledEvents` | `MaximumGuildScheduledEvents()` | 400 `30038` « Maximum number of uncompleted guild scheduled events reached (100) » |
+| `StageAlreadyOpen` | `StageAlreadyOpen()` | 400 `150006` « The Stage is already open » |
+| `ScheduledEventFinished` | `CannotUpdateFinishedEvent()` | 400 `180000` « Cannot update a finished event » |
+| `StageCreationFailed` | `FailedToCreateStageForEvent()` | 400 `180002` « Failed to create stage needed for stage event » |
+| `UnknownAutoModerationRule` | `UnknownAutoModerationRule()` | 404, code `0`, « 404: Not Found » (AM1 : aucun code documenté) |
+
+Textes : table de `opcodes-and-status-codes.mdx` ; statuts : hypothèses (SE1, SI1). **Non produits**, à noter ➖ dans
+`errors.md` avec cette raison : `10071` (aucune route n'adresse un inscrit), `20031`, `200000`, `200001`, `240000` (le
+fake ne juge aucun contenu ; un test injecte `200000` par `discord.Rest.Intercept`).
+
+### Permissions
+
+Lignes à verser dans « Permission par route » par le lot qui les livre. Appelant `Bot` ; tout refus est un 403 `50013`.
+
+| Lot | Route | Déclarée | Dans l'opération |
+| --- | --- | --- | --- |
+| 07A | `GET …/scheduled-events` | — | événements non vus omis |
+| 07A | `GET …/scheduled-events/{id}`, `…/users` | — | événement non vu ⇒ 403 `50001` |
+| 07A | `POST …/scheduled-events` | — | `CREATE_EVENTS`, plus les permissions du type |
+| 07A | `PATCH`, `DELETE …/scheduled-events/{id}` | — | `MANAGE_EVENTS`, ou `CREATE_EVENTS` si le bot est le créateur ; plus les permissions du type, d'avant et d'après quand le type ou le salon change |
+| 07B | `GET /stage-instances/{channel_id}` | sans portée | salon accessible ⇒ sinon 403 `50001` |
+| 07B | `POST`, `PATCH`, `DELETE /stage-instances…` | sans portée | salon accessible, puis `MANAGE_CHANNELS`, `MUTE_MEMBERS` et `MOVE_MEMBERS` dans le salon |
+| 07C | les cinq routes de règles | `MANAGE_GUILD` | action `TIMEOUT` envoyée : `MODERATE_MEMBERS` dans la guilde |
+
+Permissions du type (docs, « Permissions Requirements ») : stage, celles du modérateur de scène dans le salon ; vocal,
+`VIEW_CHANNEL` et `CONNECT` dans le salon ; externe, aucune de plus. Pour un événement de stage ou vocal,
+`CREATE_EVENTS` et `MANAGE_EVENTS` sont lues **dans le salon** (overwrites compris) ; pour un externe, dans la guilde.
+
+### Hypothèses
+
+Toutes sont à confirmer (points à attribuer). « tiers » : rapporté par des tiers ou de mémoire, jamais observé par ce
+dépôt. Les lignes de parité restent 🟡 « à confirmer » tant que le point n'est pas tranché.
+
+| | Règle retenue | Source |
+| --- | --- | --- |
+| SE1 | statuts : 404 `10070` (événement inconnu ou d'une autre guilde), 400 `30038`, 400 `180000` | codes documentés ; statuts : hypothèse |
+| SE2 | un événement `COMPLETED` ou `CANCELED` est gardé : lisible par son ID avec ses inscrits, absent de la liste et de `GUILD_CREATE`, supprimable (204) ; tout `PATCH`, même vide, répond `180000` | docs : « Once status is set to COMPLETED or CANCELED, the status can no longer be updated » ; le reste : hypothèse |
+| SE3 | ordre : `10070`, `50001` (non vu), `50013` (événement tel qu'il est), `180000`, salon d'arrivée (`50035` s'il manque, `10003`, `50024`), `50013` (à l'arrivée), `50035` de l'état, `30038`, `180002` ; à la création, le salon précède donc toute permission. Un salon d'arrivée que le bot ne voit pas, ou vocal sans `CONNECT`, ne répond pas `50001` : il est résolu, puis refusé en `50013` | hypothèse |
+| SE4 | un événement dont le bot ne voit pas le salon : omis de la liste, 403 `50001` par son ID (non `10070`), aucun event | docs : lire demande `VIEW_CHANNEL` ; code et silence : hypothèse |
+| SE5 | permissions : une seule manquante ⇒ 403 `50013`, `VIEW_CHANNEL` et `CONNECT` d'un événement vocal compris ; `CREATE_EVENTS` et `MANAGE_EVENTS` lues dans le salon ; type ou salon changé : jugées avant et après | permissions et lieu du calcul documentés (« The computed permissions for the user in the `channel_id` associated with the event ») ; statut et double jugement : hypothèse |
+| SE6 | début dans le passé et fin avant le début ⇒ 400 `50035`, codes de champ `GUILD_SCHEDULED_EVENT_SCHEDULE_PAST` et `GUILD_SCHEDULED_EVENT_SCHEDULE_INVALID` | tiers |
+| SE7 | transition hors de 1 → 2, 2 → 3, 1 → 4 ⇒ 400 `50035` sur `status`, code et texte inventés ; le statut courant redemandé par le bot est accepté (les gestes du seed, eux, le refusent) | transitions documentées ; forme du refus : hypothèse |
+| SE8 | `channel_id` inconnu ou d'une autre guilde ⇒ 404 `10003` ; d'un type qui n'est pas celui de l'événement ⇒ 400 `50024` ; champ requis par le type absent ⇒ `50035` `BASE_TYPE_REQUIRED` ; externe avec `channel_id` ⇒ `50035` inventé | exigences documentées ; codes : hypothèse |
+| SE9 | sur un événement `ACTIVE`, `entity_type`, `channel_id` et `scheduled_start_time` ne changent plus (400 `50035`) ; le reste se modifie | hypothèse (docs muettes) |
+| SE10 | tout `PATCH` accepté donne un `GUILD_SCHEDULED_EVENT_UPDATE`, même sans changement | hypothèse, celle observée pour les salons (UR-010) |
+| SE11 | supprimer un salon supprime ses événements, terminés compris : un `GUILD_SCHEDULED_EVENT_DELETE` chacun, avant `CHANNEL_DELETE` | hypothèse |
+| SE12 | un événement externe passe `ACTIVE` puis `COMPLETED` à ses heures, par un `GUILD_SCHEDULED_EVENT_UPDATE` chaque fois ; un événement de stage ou vocal ne démarre jamais seul | automatismes de l'externe documentés (« Guild Scheduled Event Status Update Automation ») ; pour un stage ou un vocal, **déduction** : la section ne leur donne aucun début automatique ; les events : hypothèse |
+| SE13 | inscrits : survivent au départ du membre ; liste par ID d'utilisateur croissant, `before` l'emporte ; `member` seulement avec `with_member` et pour qui est encore membre ; liste d'un événement terminé servie | docs pour l'ordre et `before` ; le reste : hypothèse |
+| SE14 | `user_count` rendu par les deux seules routes qui le demandent, jamais par la Gateway ; `creator` toujours rendu ; `entity_id` toujours `null` ; `image` : un hash | docs (`user_count` « if with_user_count ») ; le reste : hypothèse |
+| SE15 | `GUILD_SCHEDULED_EVENT_USER_ADD` et `_REMOVE` suivent la visibilité de l'événement ; une inscription ne donne pas de `GUILD_SCHEDULED_EVENT_UPDATE` | hypothèse |
+| SE16 | `GET …/scheduled-events` et `guild_scheduled_events` de `GUILD_CREATE` ne rendent que `SCHEDULED` et `ACTIVE` | hypothèse |
+| SE17 | `PATCH` qui passe à l'externe : sans la clé `channel_id` ⇒ 400 `50035` `BASE_TYPE_REQUIRED` ; avec `"channel_id": null`, accepté ; le salon n'est jamais remis à `null` d'office | docs (« `channel_id` is required and must be set to null ») ; forme du refus : hypothèse. NetCord n'envoie jamais ce `null` |
+| SI1 | statuts : 404 `10067`, 400 `150006`, 400 `180002` | codes documentés ; statuts : hypothèse |
+| SI2 | salon inconnu ⇒ 404 `10003` ; salon sans scène, ou d'un autre type, ⇒ 404 `10067` (`GET`, `PATCH`, `DELETE`) ; `POST` sur un salon qui n'est pas un stage ⇒ 400 `50024` | hypothèse |
+| SI3 | ordre : accès au salon (`50001`, `CONNECT` compris comme pour toute route de salon vocal), modérateur (`50013`), puis `150006` ou `10067` ; lire ne demande que l'accès | modérateur documenté ; ordre et accès : hypothèse |
+| SI4 | `guild_scheduled_event_id` à la création : inconnu ⇒ 404 `10070` ; autre que l'événement de stage `SCHEDULED` du salon ⇒ 400 `50035` inventé ; valide, il **démarre** l'événement | docs : « The guild scheduled event associated with this Stage instance » ; le reste : hypothèse |
+| SI5 | démarrer un événement de stage crée la scène : sujet = nom de l'événement, `privacy_level` 2 ; scène déjà ouverte ⇒ `180002` | `180002` documenté, sans cas ; le reste : hypothèse |
+| SI6 | fermer la scène termine l'événement lié ; terminer ou supprimer l'événement ferme la scène ; l'event de la scène précède celui de l'événement. **Exception** : à la suppression du salon, les `GUILD_SCHEDULED_EVENT_DELETE` précèdent `STAGE_INSTANCE_DELETE` (SE11, SI9) | hypothèse |
+| SI7 | `privacy_level` 1 (déprécié) accepté et rendu ; `send_start_notification` sans effet, `MENTION_EVERYONE` non jugée | spec pour l'énumération ; écart assumé pour la notification |
+| SI8 | `STAGE_INSTANCE_*` et `stage_instances` de `GUILD_CREATE` ne dépendent pas de la vue du salon | hypothèse, celle des états vocaux (UR-214) |
+| SI9 | ouvrir ou fermer une scène ne change aucun état vocal ; à la suppression du salon, `STAGE_INSTANCE_DELETE` suit les `GUILD_SCHEDULED_EVENT_DELETE` et précède `CHANNEL_DELETE` ; tout `PATCH` accepté est annoncé | hypothèse (UR-144 pour `suppress`) |
+| SI10 | aucun message système de stage n'est écrit : ni `STAGE_START` (27) à l'ouverture, ni `STAGE_END` (28) à la fermeture, ni `STAGE_SPEAKER` (29), ni `STAGE_TOPIC` (31) au changement de sujet | types documentés (`message.mdx`), sans dire quand ni où ils sont postés : hors périmètre (ADR 0022, § 10), écart à mesurer |
+| AM1 | règle inconnue, ou d'une autre guilde ⇒ 404, code `0` | aucun code documenté ; à lire sur le vrai Discord |
+| AM2 | septième règle `KEYWORD`, ou deuxième d'un autre type ⇒ 400 `50035` sur `trigger_type`, code et texte inventés | limites documentées (« Trigger Types ») ; forme : hypothèse |
+| AM3 | `custom_message` jusqu'à 300 caractères (spec) et non 150 (docs) ; `duration_seconds` de 0 à 2419200 ; `mention_total_limit` de 0 à 50 ; `actions` requis à la création et `duration_seconds` requis pour `TIMEOUT` (docs), bien que la spec les rende facultatifs ou nullables ; toute autre clé de `metadata` et de `trigger_metadata` nullable | conflits spec ↔ docs : la borne large est retenue comme pour `max_age` (UR-088), l'exigence des docs pour les champs requis |
+| AM4 | `TIMEOUT` hors des déclencheurs 1 et 5, `trigger_type` 6 sans `event_type` 2 (et l'inverse) ⇒ 400 `50035`, codes inventés ; aucune autre combinaison n'est refusée | compatibilités documentées ; forme : hypothèse |
+| AM5 | action `TIMEOUT` sans `MODERATE_MEMBERS` ⇒ 403 `50013`, à la création et à tout `PATCH` qui envoie `actions` | permission documentée ; statut et portée : hypothèse |
+| AM6 | salon d'alerte hors de la guilde ou sans messages ⇒ 400 `50035` inventé ; rôles et salons exemptés non cherchés ; rien n'est nettoyé à la suppression d'un rôle ou d'un salon | hypothèse |
+| AM7 | `trigger_type` d'un `PATCH` ignoré ; clé de `trigger_metadata` d'un autre type ignorée ; une regex invalide est **acceptée** (Discord la refuse sans doute : écart assumé, ADR 0022, § 5) | docs (`trigger_type` absent du `PATCH`) ; le reste : hypothèse |
+| AM8 | rendu : les clés de `trigger_metadata` du type toujours présentes ; `metadata` d'une action sans valeur = `{}` | spec (champs requis des réponses) ; détail : hypothèse |
+| AM9 | les quatre events exigent `MANAGE_GUILD`, jugée au moment du fait | documenté (`auto-moderation.mdx`, `gateway-events.mdx`) |
+| AM10 | un `AUTO_MODERATION_ACTION_EXECUTION` par action exécutée, par type d'action croissant ; `message_id` absent d'un message bloqué ; `alert_system_message_id` pour l'action 2 seule ; sans `MESSAGE_CONTENT`, `content` et `matched_content` sont des chaînes vides | champs documentés ; ordre et chaîne vide : hypothèse |
+| AM11 | alerte : message de type 24, d'auteur le membre, un embed `auto_moderation_message` (`description` = le contenu ; champs `rule_name`, `channel_id`, `keyword`, `keyword_matched_content`, `flagged_message_id`) | type 24 documenté ; forme : tiers |
+| AM12 | effets d'un déclenchement : `MESSAGE_CREATE` du message non bloqué avant les exécutions ; timeout par `GUILD_MEMBER_UPDATE`, sauté pour le propriétaire et un administrateur ; les membres qui ont `MANAGE_GUILD` ne sont pas exemptés ; un bot ne déclenche rien | hypothèse |
+
 ## Permissions
 
 Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). Livrées : les lignes « 05A » (accès au salon, liste des
@@ -2070,4 +2281,6 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
 | PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
+| M4-REST-07A, 07B, 07C | ADR 0022 : quinze routes, leurs corps, sept erreurs et les lignes de « Permission par route » (« Événements planifiés, stages et auto-modération ») |
+| M4-REST-03B | `guild_scheduled_event` de `GET /invites/{code}` : rendu quand `guild_scheduled_event_id` nomme un événement `SCHEDULED` ou `ACTIVE` de la guilde de l'invitation, omis sans erreur sinon (ADR 0022, § 7) ; après 07A |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
