@@ -257,6 +257,8 @@ discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{general.Id}/messages"
   d'échec liste les messages du salon et les requêtes refusées.
 - `Sent` ne porte ni les messages des tiers, ni les messages système, ni une réponse différée encore en
   attente. Ils sont dans `All`.
+- `Sent` contient aussi les réponses publiques d'interaction, les messages des webhooks de l'application et
+  un message du bot posé par le seed (qui peut fausser un `ShouldHaveSentOnce()` sans filtre).
 
 Si le handler se suspend vraiment (base de données, appel HTTP), `FlushAsync` ne l'attend pas. Attendez
 alors le message avec `WaitForAsync`, et passez-lui le jeton du test : il n'a aucun minuteur. Avec le même
@@ -290,8 +292,11 @@ Que lire ?
 | ce que contient le salon, et le handler n'attend que le fake | `FlushAsync`, puis `discord.Messages.In` : l'échec est immédiat |
 | la même chose, avec un handler qui se suspend | `discord.Messages.WaitForAsync` |
 | la requête elle-même (corps, route), ou une tentative refusée | `discord.Recorded` |
-| « le bot n'a rien envoyé, dans aucun salon » | `discord.Recorded.ShouldNotHaveRequested("POST /channels/{channel_id}/messages")` |
+| « le bot n'a envoyé aucun message par la route de salon (une commande texte, par exemple) » | `discord.Recorded.ShouldNotHaveRequested("POST /channels/{channel_id}/messages")` |
 | une réponse éphémère (elle n'est dans aucun salon) | l'`InteractionResult` |
+
+Les réponses d'interaction, les followups et les webhooks ont leurs propres routes : cette assertion ne les
+voit pas.
 
 Une réponse envoyée ailleurs (DM, fil) se lit dans ce salon-là. Ni les permissions ni les intents du bot
 ne limitent cette lecture. Détail : [`assertions.md`](../technical/assertions.md) (« Messages d'un salon »).

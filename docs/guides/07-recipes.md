@@ -688,7 +688,7 @@ discord.Recorded.GatewayFrames.ShouldHaveDispatchedOnce("MESSAGE_UPDATE");
 
 ### Ce qui est refusé
 
-- **Modifier un message à sondage** : `520003`, quels que soient le corps et l'auteur. Un bouton de ce
+- **Modifier un message à sondage** : `520003`, quel que soit l'auteur, même pour un corps valide. Un bouton de ce
   message ne peut donc pas répondre par `InteractionCallback.ModifyMessage`. Le geste `EditMessage` du seed
   lève.
 - **Un sondage éphémère** : `50035`, l'interaction n'a pas de réponse.
