@@ -296,6 +296,11 @@ Pièges et conventions de test :
   sondage à choix unique : `RemoveVote` avant de voter autrement. La fin (`EndPoll`, route `expire`, échéance) dispatche un
   `MESSAGE_UPDATE` puis un `MESSAGE_CREATE` de type 46. L'échéance est paresseuse, comme l'archivage d'un fil : après
   `clock.Advance(…)`, une opération REST ou du seed **avant** `FlushAsync`. Modèle : `PollDispatchTests`.
+- **Événement planifié et scène** : les gestes `ScheduledEvent`, `StartScheduledEvent`, `SubscribeToScheduledEvent`… dispatchent
+  `GUILD_SCHEDULED_EVENT_*` sous `GuildScheduledEvents`, `OpenStage` et `CloseStage` `STAGE_INSTANCE_*` sous `Guilds`, inclus
+  dans les intents par défaut de NetCord. Démarrer ou terminer un événement de stage donne deux dispatchs, la scène d'abord ;
+  dans un salon non vu, celui de la scène seul : ne les suppose jamais par paires. Échéance d'un événement externe
+  paresseuse, comme celle d'un sondage. Modèles : `ScheduledEventDispatchTests`, `StageInstanceDispatchTests`.
 - **Présence d'un tiers** : `discord.Seed.SetPresence(userId, UserStatusType.Online, new() { Activities = …, Platforms = … })`,
   avec `GatewayIntents.GuildPresences` (absent des intents par défaut de NetCord) ; une présence identique ne dispatche rien,
   et l'arrivée d'un membre en ligne non plus. `presence.User` n'a que son `Id`.
