@@ -65,7 +65,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-REST-10C — `ROLE_ICONS`, `ENHANCED_ROLE_COLORS`, stickers Lottie avec `VERIFIED`/`PARTNERED` (ADR 0018 § 6) — rest-implementer — M4-REST-10, MP-UR176
 - [ ] M4-REST-10D — `features` appliqué par `PATCH /guilds/{guild_id}` (les quatre modifiables), preview d'une guilde `DISCOVERABLE` par un non-membre — rest-implementer — M4-REST-10, MP-UR176
 - [~] (docs-writer, test-engineer ; en relecture) DOC-COMMUNITY-01 — Guide 07 : le bot ne peut pas supprimer le salon des règles ni celui des mises à jour d'une communauté (`50074`) ; rôles donnés par une invitation (M4-REST-03F, 03G) — docs-writer, test-engineer — M4-REST-10B, M4-REST-03G
-- [~] (discord-prober ; en relecture) MP-ALIGN-07B — Passer en ancienne réponse l'attendu « current fake » d'UR-019 étape 9 — discord-prober — PAR-REST-07B
+- [~] (discord-prober ; APPROVE, corrections en cours) MP-ALIGN-07B — Passer en ancienne réponse l'attendu « current fake » d'UR-019 étape 9 — discord-prober — PAR-REST-07B
 - [ ] PAR-ERR-APP — Commandes et emojis d'une application étrangère : `403 50001` d'un côté, `10002`/`20012` de l'autre ; aligner après observation d'UR-048 1.a — rest-implementer — MP-RUN (UR-048)
 - [ ] M4-ADR-10-ACC — Passer l'ADR 0018 à « Acceptée » (seul le statut change) après la réponse à UR-172 à UR-175 — architect — réponse de l'utilisateur
 - [ ] M4-CDN-01 — CDN fake servant les pièces jointes (messages et interactions : `InteractionEntity.Attachments`, URL `ephemeral-attachments` fictives depuis M2-01) — rest-implementer — M2-01, M1-REST-03D
