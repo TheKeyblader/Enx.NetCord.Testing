@@ -32,11 +32,11 @@ public sealed class CommandFileTypesTests
         FakeDiscord discord,
         RestClient rest,
         string route,
+        ulong guild,
         ApplicationCommandOptionProperties[] options
     )
     {
         var application = discord.ApplicationId;
-        var guild = discord.Seed.Guild("Test").Id;
         switch (route)
         {
             case Create:
@@ -76,7 +76,8 @@ public sealed class CommandFileTypesTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var write = await WriteAsync(discord, rest, route, [Attachment(".png", "pdf")]);
+        var guild = discord.Seed.Guild("Test").Id;
+        var write = await WriteAsync(discord, rest, route, guild, [Attachment(".png", "pdf")]);
 
         var exception = await Assert.ThrowsAsync<RestException>(write);
 
@@ -88,10 +89,13 @@ public sealed class CommandFileTypesTests
         var error = Assert.Single(FieldErrors(exception, path));
         Assert.Equal("FILE_TYPE_INVALID", error.Code);
         Assert.Equal("Value must be one of ('image', 'video', 'audio') or a dot-prefixed extension.", error.Message);
-        // Nothing was written: no command, or the one the PATCH targeted without its new options.
-        var commands = await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct);
-        Assert.All(commands, command => Assert.Empty(command.Options ?? []));
-        Assert.Equal(route == Patch ? 1 : 0, commands.Count);
+        // Nothing was written in either scope: no command, or the one the PATCH targeted without its new options.
+        var global = await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct);
+        Assert.All(global, command => Assert.Empty(command.Options ?? []));
+        Assert.Equal(route == Patch ? 1 : 0, global.Count);
+        var local = await rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, guild, cancellationToken: Ct);
+        Assert.All(local, command => Assert.Empty(command.Options ?? []));
+        Assert.Equal(route == GuildPatch ? 1 : 0, local.Count);
     }
 
     [Theory]

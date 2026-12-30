@@ -2115,7 +2115,8 @@ comportement des messages de webhook (UR-187).
 - **`CreateMessage(caller, CreateMessageInput)`** (`FakeDiscordState.Messages.cs`). Ordre : accès au salon ;
   salon sans discussion (catégorie, forum, media : un post est un fil) ⇒ `CannotSendInNonTextChannel` (`50008`),
   **pour tout appelant, seed compris** ; auteur inconnu (`UnknownUser`) ; participant
-  d'un salon privé (`NotChannelRecipient`) ; nonce imposé (`EnforceNonce`) : le message du même auteur créé avec
+  d'un salon privé (`NotChannelRecipient`) ; destinataire du DM qui refuse les messages du bot, pour l'appelant `Bot`
+  (`CannotSendMessagesToUser`, `50007` : « DM refusés par un utilisateur ») ; nonce imposé (`EnforceNonce`) : le message du même auteur créé avec
   le même nonce depuis moins de 5 minutes est rendu sans rien écrire (le nonce est par auteur, le doublon peut
   vivre dans un autre salon ; la comparaison porte sur le texte, `123` et `"123"` sont le même nonce ; la valeur
   rendue porte le nonce **de la seconde requête**, dans son type, sans changer l'entité : observé, UR-129) ;

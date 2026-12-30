@@ -83,6 +83,7 @@ public sealed class DirectMessageRefusalTests
     [Fact]
     [Parity(SendRoute)]
     [Parity("50035")]
+    [Parity("50006")]
     public async Task SendMessageAsync_InvalidBodyToAUserWhoRefuses_IsJudgedBeforeTheRefusal()
     {
         await using var discord = FakeDiscord.Create();

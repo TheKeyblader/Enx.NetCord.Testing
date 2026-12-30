@@ -1078,8 +1078,7 @@ bornes de la spec sont jugées (`name` 1 à 32, `description` 100 au plus). `nul
 | `channel_types` | `BASE_TYPE_CHOICES` (types de la spec et 16 : `FormValidation.CommandChannelTypes`, **sans** 6 ni 21 de l'énumération observée du `type` d'un salon, hypothèse non alignée), `BASE_TYPE_ARRAY_UNIQUE` |
 | `file_types` (option `ATTACHMENT`) | `FormValidation.ReadFileTypes`, la règle d'un téléversement d'un modal (« Lecteurs communs »), à `options.N.file_types[.I]`, sous-commande et groupe compris (`options.N.options.M.…`) |
 
-Une option ne garde que les champs de son type ; les autres sont lus puis écartés, et le `file_types` d'un autre type
-n'est pas lu. Les codes du `file_types` d'une commande et la casse des noms de groupe sont des hypothèses (UR-234). La
+Une option ne garde que les champs de son type ; les champs propres à un autre type ne sont pas lus. Les codes du `file_types` d'une commande et la casse des noms de groupe sont des hypothèses (UR-234). La
 documentation dit les extensions « normalized to lowercase » (`reference.mdx`, « File Type Filtering ») ; le fake rend
 les valeurs telles qu'envoyées.
 
