@@ -94,9 +94,10 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   M4-REST-07A à 07C : `ScheduledEvent` sur la guilde et sur un salon vocal ou stage, inscriptions, début, fin et
   annulation par des gestes de la guilde ; `OpenStage` et `CloseStage` ; `guild.AutoModerationRule`, écrite avec le type
   de NetCord, et `TriggerAutoModeration`, seul moyen de déclencher une règle),
-  [ADR 0023](adr/0023-audit-log.md), « API publique proposée » (proposée, à implémenter par M4-REST-08A et 08B :
-  `moderatorId` et `reason` facultatifs sur `Ban`, `RemoveMember`, `SetMemberRoles`, `SetMemberNickname`,
-  `SetMemberTimeout` et `DeleteMessage` ; un geste n'écrit une entrée du journal d'audit que s'il nomme son auteur).
+  [ADR 0023](adr/0023-audit-log.md), « API publique proposée » (proposée, à implémenter par M4-REST-08A, 08B et
+  08E : `moderatorId` et `reason` facultatifs sur `Ban`, `RemoveMember`, `SetMemberRoles`, `SetMemberNickname`,
+  `SetMemberTimeout`, `SetMemberMute`, `SetMemberDeaf`, `DeleteInvite` et `DeleteMessage` ; un geste n'écrit une entrée
+  du journal d'audit que s'il nomme son auteur).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 

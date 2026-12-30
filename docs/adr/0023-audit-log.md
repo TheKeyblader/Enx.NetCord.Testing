@@ -8,7 +8,7 @@
   geste du seed, geste sans auteur muet, fusion des entrées, étendue de `changes`, hypothèses à sonder
 
 > Cette ADR porte la décision. Modèle interne, table des actions par opération, clés de `changes`, ordre des refus, forme
-> du rendu et statut de chaque hypothèse (AL1 à AL19) : [`state.md`](../technical/state.md),
+> du rendu et statut de chaque hypothèse (AL1 à AL20) : [`state.md`](../technical/state.md),
 > [`rest-validation.md`](../technical/rest-validation.md) et [`gateway.md`](../technical/gateway.md), « Journal d'audit »
 > ([ADR 0016](0016-documentation-governance.md)).
 
@@ -34,7 +34,7 @@ et la mention « supports the `X-Audit-Log-Reason` header » de chaque ressource
 - **NetCord** : `RestClient.GetGuildAuditLogAsync` pagine par `before`, par lots de 100 ; `RestAuditLogEntry.User` lit
   `Data.Users[UserId]` et **lève** si l'auteur manque à `users` ; chaque liste devient un dictionnaire par ID (ni `null`,
   ni doublon). `GatewayClient.GuildAuditLogEntryCreate` rend un `AuditLogEntry`. `RestRequestProperties.AuditLogReason`
-  est encodé par `Uri.EscapeDataString`. `AuditLogEvent` ignore les types 16, 33, 130 à 132, 192 et 193.
+  est encodé par `Uri.EscapeDataString`. `AuditLogEvent` ignore les types 16, 33, 130 à 132, 146, 192 et 193.
 - **Le dépôt** : un fait (`StateChange`, ADR 0003) porte l'état **après** la mutation, jamais l'auteur ni l'état d'avant ;
   le même fait sert à plusieurs causes (`MemberRemoved` : départ, expulsion, ban ; `MessageDeleted` : auteur, modérateur,
   purge) et une cause en publie plusieurs (un rôle supprimé : un `MemberUpdated` par membre). Les gestes du seed
@@ -44,28 +44,24 @@ et la mention « supports the `X-Audit-Log-Reason` header » de chaque ressource
 
 ### Option A — entrées dérivées des faits publiés
 
-Une traduction centrale, dans `Publish`, comme celle de la Gateway. Aucune opération n'est touchée.
-
-Rejetée : un fait dit un **effet**, une entrée dit une **cause**. Il faudrait ajouter à chaque fait l'auteur, la raison,
-l'état d'avant et la cause (pour qu'un ban ne donne pas aussi une expulsion et une suppression de message par message
-purgé) : toutes les opérations seraient touchées quand même, et la règle serait dispersée dans les faits.
+Une traduction centrale, dans `Publish`, comme celle de la Gateway, sans toucher aux opérations. Rejetée : un fait dit
+un **effet**, une entrée dit une **cause**. Il faudrait ajouter à chaque fait l'auteur, la raison, l'état d'avant et la
+cause (pour qu'un ban ne donne pas aussi une expulsion et une suppression par message purgé) : toutes les opérations
+seraient touchées quand même, et la règle serait dispersée dans les faits.
 
 ### Option B — l'opération écrit son entrée ; auteur et raison hors des signatures (retenue)
 
-Chaque opération journalisée appelle **une** fonction de l'état à son commit, avec l'action, la cible et l'avant/après
+Chaque opération journalisée appelle l'enregistreur de l'état dans son commit, avec l'action, la cible et l'avant/après
 qu'elle a déjà en main. L'auteur et la raison ne sont pas des paramètres : ils suivent le flot d'exécution, posés par le
 pipeline REST autour du handler et par le geste du seed qui nomme son auteur. `changes` se calcule par comparaison de
 deux snapshots.
 
-### Option C — auteur et raison en paramètres de chaque opération
+### Options C et D — auteur et raison en paramètres ; entrées écrites par le test
 
-Explicite, mais environ cinquante signatures et leurs deux cents appels changent pour deux valeurs que seule la fin de
-l'opération lit. Rejetée pour son coût, sans gain de fidélité.
-
-### Option D — le test écrit lui-même les entrées
-
-`guild.AuditLogEntry(action, userId, targetId, reason)`, sans lien avec les mutations. Rejetée : la raison d'un ban du
-bot ne s'y retrouverait pas, et un geste et son entrée pourraient se contredire.
+C : explicite, mais environ cinquante signatures et leurs deux cents appels changent pour deux valeurs que seule la fin
+de l'opération lit ; rejetée pour son coût, sans gain de fidélité. D : `guild.AuditLogEntry(action, userId, …)`, sans
+lien avec les mutations ; rejetée, car la raison d'un ban du bot ne s'y retrouverait pas, et un geste et son entrée
+pourraient se contredire.
 
 ## Décision
 
@@ -75,11 +71,15 @@ bot ne s'y retrouverait pas, et un geste et son entrée pourraient se contredire
 
 - **Une entrée s'écrit quand une opération a un auteur et a changé quelque chose.** Sans auteur, ou sans effet, rien.
 - **L'auteur et la raison** forment une origine attachée au flot d'exécution (comme la marque de flot de l'amendement
-  09D) : le pipeline REST la pose autour du handler quand l'appelant est le bot (son ID, la raison de l'en-tête) ; un
-  geste du seed la pose quand il nomme son auteur (§ 8). Les routes à jeton (webhook, interaction) n'en ont pas.
-- **L'opération** appelle l'enregistreur une fois, sous le verrou, après ses écritures : l'entrée fait partie du commit.
-  Son ID vient du générateur de Snowflakes, donc l'ordre des ID est celui des entrées.
-- **Ce qui manque au code** : toutes les opérations journalisées prennent une ligne, livrées famille par famille (§ 9) ;
+  09D) : le pipeline REST la pose autour du handler pour une requête d'écriture du bot (son ID, la raison de
+  l'en-tête) ; un geste du seed la pose quand il nomme son auteur (§ 8).
+- **Deux exclusions** : une route dont le chemin porte un jeton (webhook, interaction) n'en reçoit pas, même quand le
+  client y joint le jeton du bot, ce que fait toujours NetCord ; la passe des échéances la suspend, car ce que l'horloge
+  fait n'a pas d'auteur, même pendant la requête qui le constate.
+- **L'opération** prépare ses entrées après ses refus et avant sa première écriture (fusion, ID du générateur de
+  Snowflakes : tout ce qui peut lever), puis les enregistre après ses faits. L'entrée fait partie du commit, l'ordre
+  des ID est celui des entrées, et un ID réservé peut rester inutilisé (ADR 0003).
+- **Ce qui manque au code** : toutes les opérations journalisées prennent ces deux appels, famille par famille (§ 9) ;
   celles qui modifient prennent en plus le snapshot d'avant. Aucune signature d'opération ne change, aucun handler
   non plus. Une opération pas encore équipée n'écrit rien : la limite est déclarée dans sa ligne de parité.
 - *Rejetés* : l'option A ; une entrée écrite hors du commit (un lecteur verrait le ban sans son entrée).
@@ -88,14 +88,14 @@ bot ne s'y retrouverait pas, et un geste et son entrée pourraient se contredire
 
 | Niveau | Actions | `changes` et `options` |
 | --- | --- | --- |
-| documenté clé par clé | membres (20, 22, 23, 24, 25, 26, 27), messages (72 à 75), overwrites (13 à 15) | ce que disent les tables « Optional Audit Entry Info » et « Audit Log Change Exceptions » : `$add` et `$remove`, `count`, `channel_id`, `message_id`, `id`, `type`, `role_name` ; aucun `changes` là où la table des actions ne nomme pas d'objet |
-| comparaison des champs stockés | guilde (1), salons (10 à 12), rôles (30 à 32), invitations (40, 42), webhooks (50 à 52), emojis (60 à 62), stickers (90 à 92), fils (110 à 112), scènes (83 à 85), événements (100 à 102), règles (140 à 142) | une clé par champ de l'objet documenté que le fake stocke : à la création, chaque champ non nul en `new_value` ; à la suppression, en `old_value` ; à la modification, les seuls champs qui diffèrent |
+| documenté | `options` de 13 à 15, 26, 27, 72 à 75 et 143 à 145 ; `changes` de 25 ; absence de `changes` de 20, 22, 23, 26, 27, 72 à 75 | les tables « Optional Audit Entry Info » et « Audit Log Change Exceptions » : `count`, `channel_id`, `message_id`, `id`, `type`, `role_name`, `$add`, `$remove` ; aucun `changes` là où la table des actions ne nomme pas d'objet |
+| champs de l'objet, clés **supposées** | `changes` de 24 (`nick`, `communication_disabled_until`, `mute`, `deaf`) et de 13 à 15 (`id`, `type`, `allow`, `deny`) ; guilde (1), salons (10 à 12), rôles (30 à 32), invitations (40, 42), webhooks (50 à 52), emojis (60 à 62), stickers (90 à 92), fils (110 à 112), scènes (83 à 85), événements (100 à 102), règles (140 à 142) | une clé par champ de l'objet documenté que le fake stocke : à la création, chaque champ non nul en `new_value` ; à la suppression, en `old_value` ; à la modification, les seuls champs qui diffèrent |
 | compteur seul | positions (16, 33) | `count`, sans `changes` |
 | jamais produit | 21, 28, 41, 80 à 82, 121, 130 à 132, 146, 150 et suivants | le fake n'a pas le geste, ou personne ne peut le faire par REST |
 
 - Une modification dont `changes` serait vide n'écrit pas d'entrée.
-- Les valeurs ont la forme JSON du champ de l'objet (Snowflake et permissions en chaîne). Les clés réellement émises par
-  Discord au deuxième niveau ne sont pas documentées : c'est une hypothèse, **notée dans chaque ligne de parité**.
+- Les valeurs ont la forme JSON du champ de l'objet (Snowflake et permissions en chaîne). Les clés du deuxième niveau
+  ne sont pas documentées : c'est une hypothèse, **notée dans chaque ligne de parité**.
 - *Rejeté* : un `changes` vide partout (le bot qui journalise « ancien nom, nouveau nom » ne se testerait pas).
 
 ### 3. Auteur, silences et fusion
@@ -106,7 +106,9 @@ bot ne s'y retrouverait pas, et un geste et son entrée pourraient se contredire
   invitations et webhooks d'un salon supprimé, membres d'un rôle supprimé) ; ce que l'horloge fait seule (archivage,
   expiration, échéance d'un événement) ; un ban répété ; tout ce qui se passe hors d'une guilde.
 - **Un `PATCH` de membre** donne une entrée par nature de changement : `MEMBER_UPDATE` (pseudo, timeout, `mute`,
-  `deaf`), `MEMBER_ROLE_UPDATE`, `MEMBER_MOVE` ou `MEMBER_DISCONNECT`. Un ban en masse, une entrée par banni.
+  `deaf`), `MEMBER_MOVE` ou `MEMBER_DISCONNECT`, et une `MEMBER_ROLE_UPDATE` **par rôle** donné ou retiré : les docs
+  lui donnent « only one change: a member is either added or removed from a specific role » (hypothèse pour plusieurs
+  rôles). Un ban en masse, une entrée par banni. *Rejeté* : `$add` et `$remove` réunis, que cette phrase contredit.
 - **Fusion** (documentée pour `MESSAGE_DELETE`, `MESSAGE_BULK_DELETE`, `MEMBER_MOVE`, `MEMBER_DISCONNECT` et les deux
   actions de positions) : une action du même auteur, sur la même cible et dans le même salon, moins de **cinq minutes**
   d'horloge après la création de l'entrée, ajoute à son `count` au lieu d'en créer une. L'entrée garde son ID et sa
@@ -120,7 +122,8 @@ bot ne s'y retrouverait pas, et un geste et son entrée pourraient se contredire
 - L'en-tête `X-Audit-Log-Reason`, décodé de son encodage URL (déjà fait par le pipeline), devient `reason` de l'entrée.
   Vide ou fait d'espaces : pas de raison.
 - **Plus de 512 caractères** après décodage : 400 `50035` sur `reason`, au rang de la validation du corps, avant toute
-  écriture (forme du refus : hypothèse). Jugé sur toute requête du bot qui porte l'en-tête.
+  écriture (forme du refus : hypothèse). Jugé sur les seules requêtes qui reçoivent une origine (§ 1) : ni un `GET`,
+  ni une route à jeton.
 - **Routes** : la raison est prise par toute route dont l'opération écrit une entrée, que les docs la citent ou non
   (`DELETE` d'un message : hypothèse) ; ailleurs elle est sans effet.
 - Le champ `reason` d'un corps ou d'une query, retiré en v10 (`change-log.mdx`), est ignoré comme toute clé inconnue.
@@ -129,27 +132,24 @@ bot ne s'y retrouverait pas, et un geste et son entrée pourraient se contredire
 ### 5. Lecture REST
 
 - `GET /guilds/{guild_id}/audit-logs` : sous-ressource de guilde, `VIEW_AUDIT_LOG` déclarée par la liaison (403 `50013`).
-- **Filtres** : `user_id`, `action_type`, `target_id` (spec seule), `before`, `after`, `limit` de 1 à 100, 50 par
-  défaut. Ordre documenté : ID décroissant, croissant avec `after` ; `before` et `after` ensemble : `before` seul compte
-  (hypothèse).
+- **Filtres** : `user_id`, `action_type`, `target_id` (spec seule), `before`, `after`, `limit` de 1 à 100 (50). Ordre
+  documenté : ID décroissant, croissant avec `after` ; les deux ensemble : `before` seul compte (hypothèse).
 - **Objets liés** : les huit listes sont toujours présentes. `users` contient l'auteur et l'utilisateur visé de chaque
   entrée rendue, sans doublon (NetCord lève sinon) ; `webhooks`, `threads`, `guild_scheduled_events` et
   `auto_moderation_rules`, les objets visés qui existent encore ; `integrations` et `application_commands` restent
   vides, le fake n'ayant ni intégration ni entrée de permissions de commande.
-- *Rejeté* : rendre `users` vide et laisser `RestAuditLogEntry.User` lever.
 
 ### 6. Rétention
 
-Simulée, à la lecture : une entrée créée depuis plus de 45 jours d'horloge n'est plus rendue. Aucun fait, aucun event,
-aucun minuteur ; avec l'horloge par défaut rien n'expire. *Rejeté* : garder tout (documenté, et le filtre tient en une
-ligne) ; une passe d'échéances (rien à annoncer).
+Simulée, à la lecture : une entrée créée depuis plus de 45 jours d'horloge n'est plus rendue. Aucun fait, aucun
+minuteur ; avec l'horloge par défaut rien n'expire. *Rejeté* : tout rendre ; une passe d'échéances (rien à annoncer).
 
 ### 7. Gateway
 
 - Un fait par entrée **créée**, jamais pour une fusion (documenté) ; `GUILD_AUDIT_LOG_ENTRY_CREATE` porte l'entrée et
   `guild_id`, sous l'intent `GUILD_MODERATION` déjà dans la table.
 - **Réservé** au bot qui a `VIEW_AUDIT_LOG` au moment du fait (documenté ; jugé dans l'état, ADR 0019, § 7).
-- **Ordre** : le fait de l'entrée est le dernier de son opération, donc l'event suit ceux du geste (hypothèse).
+- **Ordre** : après les faits du geste, avant ceux que le suivi de la vue ajoute en fin de commit (hypothèse).
 - L'entrée est déjà lisible par REST quand l'event principal part : Discord, lui, peut tarder. Un bot qui lit le
   journal dans son handler de `GUILD_MEMBER_REMOVE` réussit toujours contre le fake.
 
@@ -157,10 +157,10 @@ ligne) ; une passe d'échéances (rien à annoncer).
 
 - **Un geste écrit une entrée quand il nomme son auteur.** Ceux qui le nomment déjà l'écrivent toujours : `Pin`
   (`MESSAGE_PIN`), `Invite` (`INVITE_CREATE`), le créateur d'un événement (ADR 0022).
-- Six gestes prennent `moderatorId` et `reason`, facultatifs : `Ban`, `RemoveMember`, `SetMemberRoles`,
-  `SetMemberNickname`, `SetMemberTimeout`, `DeleteMessage`. Sans `moderatorId`, ils restent ce qu'ils sont : un départ,
-  une suppression par l'auteur, un état posé, **sans entrée**. Les builders (`TextChannel`, `Role`, `Emoji`…) posent
-  l'état et n'en écrivent jamais.
+- Les neuf gestes d'un modérateur prennent `moderatorId` et `reason`, facultatifs : `Ban`, `RemoveMember`,
+  `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`, `SetMemberMute`, `SetMemberDeaf`, `DeleteInvite`,
+  `DeleteMessage`. Sans `moderatorId`, ils restent ce qu'ils sont : un départ, une suppression par l'auteur, un état
+  posé, **sans entrée**, ban compris. Les builders (`TextChannel`, `Role`, `Emoji`…) n'en écrivent jamais.
 - Le modérateur est un membre de la guilde, le bot compris ; ni ses permissions ni la hiérarchie ne sont jugées, comme
   pour tout geste du seed. Modérateur égal à la cible : la règle du § 3 (aucune entrée).
 - `RemoveMember` garde son nom unique (amendement 04F) : c'est le modérateur nommé qui en fait une expulsion.
@@ -180,10 +180,10 @@ les mêmes fichiers techniques. Ils n'ont rien à fournir d'avance et continuent
 | M4-REST-08B | rest-implementer | 08A | membres (24 à 27), messages (72 à 75), fusion ; `SetMember*`, `DeleteMessage`, `Pin` | routes de membre, de message et de pin |
 | M4-REST-08C | gateway-implementer | 08A ; jamais en même temps que 07D ou 07E | traduction du fait en `GUILD_AUDIT_LOG_ENTRY_CREATE` | `gateway.md` |
 | M4-REST-08D | rest-implementer | 08B | comparaison d'objets ; guilde, salons, overwrites, rôles, positions (1, 10 à 16, 30 à 33) | leurs routes |
-| M4-REST-08E | rest-implementer | 08D | invitations, webhooks, emojis, stickers, fils (40, 42, 50 à 52, 60 à 62, 90 à 92, 110 à 112) ; `Invite` | leurs routes |
+| M4-REST-08E | rest-implementer | 08D | invitations, webhooks, emojis, stickers, fils (40, 42, 50 à 52, 60 à 62, 90 à 92, 110 à 112) ; `Invite`, `DeleteInvite` | leurs routes |
 | M4-REST-08F | rest-implementer | 08E, M4-REST-07C | événements, scènes, règles et leurs exécutions (83 à 85, 100 à 102, 140 à 145) | leurs routes |
 | M4-T-08 | test-engineer | 08B, 08C | conformité : lecture et event par les vrais clients NetCord | — |
-| DOC-AUDIT-01 | docs-writer | 08C | recette « journal d'audit » | — |
+| DOC-AUDIT-01 | docs-writer | 08C | recette « journal d'audit », qui dit d'emblée qu'un geste du seed sans modérateur n'écrit rien, ban compris | — |
 | MP-AUDIT-01 | discord-prober | 08A | sonde des hypothèses AL jouables par le bot | — |
 
 Fichiers de chaque lot : `state.md`, « Journal d'audit ». 08A livre seul le besoin de la raison d'un ban ou d'une
@@ -197,7 +197,7 @@ journal (à décider avec l'usage, M5-ERGO).
 
 ## API publique proposée
 
-Aucun type nouveau. Six gestes du seed prennent deux paramètres facultatifs (compatible à la source, pas en binaire).
+Aucun type nouveau. Neuf gestes du seed prennent deux paramètres facultatifs (compatible à la source, pas en binaire).
 La lecture se fait par NetCord : `RestClient.GetGuildAuditLogAsync` et `GatewayClient.GuildAuditLogEntryCreate`
 suffisent, le bot ayant `ADMINISTRATOR` par défaut. *Rejetés* : un lecteur `discord.AuditLog` (un second modèle
 d'entrée à côté de celui de NetCord) ; la raison exposée par `RecordedRestRequest` (l'entrée la porte déjà).
@@ -209,22 +209,31 @@ public sealed class SeededGuild
 {
     /// <summary>Bans a user from the guild, as a moderator other than the bot would, and returns the same user ID.</summary>
     /// <param name="reason">The reason of the ban, at most 512 characters; also the reason of the audit log entry.</param>
-    /// <param name="moderatorId">The member who bans. When given, a MEMBER_BAN_ADD audit log entry names them; without it, none is written.</param>
+    /// <param name="moderatorId">The member who bans. When given, a MEMBER_BAN_ADD audit log entry names them.</param>
+    /// <remarks>Without a moderator no audit log entry is written, although Discord always writes one for a ban: name one to test code that reads the audit log.</remarks>
     public ulong Ban(ulong userId, string? reason = null, ulong? moderatorId = null);
 
     /// <summary>Removes a member from the guild and returns the same user ID: a kick when a moderator is named, a departure otherwise.</summary>
-    /// <param name="moderatorId">The member who kicks. When given, a MEMBER_KICK audit log entry names them; without it, the member leaves and none is written.</param>
+    /// <param name="moderatorId">The member who kicks. When given, a MEMBER_KICK audit log entry names them.</param>
     /// <param name="reason">The reason of the audit log entry, at most 512 characters; needs <paramref name="moderatorId"/>.</param>
+    /// <remarks>Without a moderator the member leaves by themself and no audit log entry is written, as on Discord: a kick needs a moderator.</remarks>
     public ulong RemoveMember(ulong userId, ulong? moderatorId = null, string? reason = null);
 
-    /// <summary>Replaces the roles of a member. With a moderator, a MEMBER_ROLE_UPDATE audit log entry lists the roles added and removed.</summary>
+    /// <summary>Replaces the roles of a member. With a moderator, one MEMBER_ROLE_UPDATE audit log entry per role added or removed.</summary>
     public void SetMemberRoles(ulong userId, IEnumerable<ulong> roleIds, ulong? moderatorId = null, string? reason = null);
 
-    /// <summary>Sets the guild nickname of a member. With a moderator, a MEMBER_UPDATE audit log entry carries the old and the new nickname.</summary>
+    // The next four: with a moderator, a MEMBER_UPDATE audit log entry carries the old and the new value (nick, communication_disabled_until, mute, deaf).
+    /// <summary>Sets the guild nickname of a member; <see langword="null"/> or empty removes it.</summary>
     public void SetMemberNickname(ulong userId, string? nickname, ulong? moderatorId = null, string? reason = null);
-
-    /// <summary>Times a member out, or lifts the timeout. With a moderator, a MEMBER_UPDATE audit log entry carries the old and the new instant.</summary>
+    /// <summary>Times a member out for a duration counted from the fake's clock; <see langword="null"/> lifts the timeout.</summary>
     public void SetMemberTimeout(ulong userId, TimeSpan? duration, ulong? moderatorId = null, string? reason = null);
+    /// <summary>Mutes or unmutes a member for the whole guild.</summary>
+    public void SetMemberMute(ulong userId, bool mute, ulong? moderatorId = null, string? reason = null);
+    /// <summary>Deafens or undeafens a member for the whole guild.</summary>
+    public void SetMemberDeaf(ulong userId, bool deaf, ulong? moderatorId = null, string? reason = null);
+
+    /// <summary>Deletes a live invite of this guild. With a moderator, an INVITE_DELETE audit log entry names them.</summary>
+    public void DeleteInvite(string code, ulong? moderatorId = null, string? reason = null);
 }
 
 // SeededTextChannel, SeededVoiceChannel and SeededThread; SeededDMChannel keeps DeleteMessage(ulong messageId): a DM has no audit log.
@@ -236,8 +245,7 @@ public void DeleteMessage(ulong messageId, ulong? moderatorId = null, string? re
 ```
 
 Erreurs communes, avant toute écriture : `reason` de plus de 512 caractères, ou donnée sans `moderatorId` (sauf `Ban`) :
-`ArgumentException` ; modérateur inconnu ou non membre de la guilde : `InvalidOperationException`. Une raison vide vaut
-`null`.
+`ArgumentException` ; modérateur inconnu ou non membre : `InvalidOperationException`. Une raison vide vaut `null`.
 
 Exemple d'usage dans un test :
 
@@ -277,24 +285,19 @@ async Task ModerationLog_SaysWhoDidWhat()                                  // ne
   retrouve l'auteur d'un geste, par la lecture ou par l'event ; la fusion, piège réel, se voit en test. Aucun type
   public, aucun type NetCord hérité, aucune dépendance ; aucune signature d'opération ni aucun handler ne change.
 - **Négatif.** L'origine suit le flot d'exécution : elle ne se lit pas dans une signature, et une opération oubliée
-  n'écrit rien sans que rien ne casse (un test par action la garde). Environ cinquante opérations prennent une ligne,
-  sur cinq lots. Un geste du seed sans modérateur n'écrit rien, alors qu'un ban en écrit toujours un sur Discord. Tout
-  bot connecté avec les intents par défaut reçoit un event de plus par geste journalisé : chaque lot ajuste les tests
-  qui comptent les frames. La durée de fusion, les clés de `changes`, les cibles et l'ordre de l'event sont des
-  hypothèses ; le retard de Discord n'est pas reproduit.
+  n'écrit rien sans que rien ne casse (un test par action la garde). Environ cinquante opérations prennent deux appels,
+  sur cinq lots. Un geste du seed sans modérateur n'écrit rien, alors qu'un ban en écrit toujours un sur Discord. Chaque
+  entrée consomme un Snowflake et, pour un bot connecté avec les intents par défaut, un event de plus : chaque lot
+  ajuste les tests qui comptent les frames ou comparent des ID alloués. La durée de fusion, les clés de `changes`, les
+  cibles et l'ordre de l'event sont des hypothèses ; le retard de Discord n'est pas reproduit.
 - **ADR antérieures.** Applique l'ADR 0003 (l'entrée est dans le commit) et l'ADR 0019, § 2 et § 7 ; étend les
-  amendements 04F et 04G de l'ADR 0004 (six signatures) et l'ADR 0022 (qui renvoyait le journal ici). Aucun texte ne
-  change.
+  amendements 04F, 04G, 04H, 04K et 04N de l'ADR 0004 (neuf signatures) et l'ADR 0022. Aucun texte ne change.
 - **AOT, déterminisme.** Des DTO de plus dans les contextes source-generated ; les valeurs de `changes` sont typées dans
-  l'état et sérialisées hors du verrou ; la fusion et la rétention lisent l'horloge de l'état ; l'ID d'une entrée vient
-  du générateur.
+  l'état et sérialisées hors du verrou ; fusion et rétention lisent l'horloge de l'état ; les ID viennent du générateur.
 - **Parité.** `rest.md` : `GET /guilds/{guild_id}/audit-logs` (🟡 dès 08A), et la note « Manque : journal d'audit » de
   chaque route journalisée, levée par son lot. `gateway.md` : `GUILD_AUDIT_LOG_ENTRY_CREATE` (08C). `errors.md` : `50035`
-  (raison trop longue), `50013`. Restent déclarés en note : les actions jamais produites, les clés de `changes` du
-  deuxième niveau, la durée de fusion.
+  (raison trop longue), `50013`. Restent déclarés en note : les actions jamais produites, les clés supposées de
+  `changes`, la durée de fusion.
 
-**Hypothèses à confirmer** : AL1 à AL19 dans [`rest-validation.md`](../technical/rest-validation.md), « Journal
-d'audit », chacune avec son test manuel pour `docs/user-review.md`.
-
-**Tâches à créer** : M4-REST-08A à 08F, M4-T-08, DOC-AUDIT-01, MP-AUDIT-01 (tableau du § 9) ; M4-REST-08 devient leur
-chapeau.
+**Hypothèses à confirmer** : AL1 à AL20 dans [`rest-validation.md`](../technical/rest-validation.md), « Journal
+d'audit », chacune avec son test manuel. **Tâches à créer** : celles du tableau du § 9 ; M4-REST-08 devient leur chapeau.

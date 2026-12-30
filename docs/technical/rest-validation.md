@@ -2290,12 +2290,12 @@ DTO dans `Serialization/`, contexte `FakeDiscordJsonContext`. Le DTO d'entrée s
 | --- | --- | --- |
 | en-tête décodé de son encodage URL ; un échappement mal formé est gardé tel quel | `RestPipeline.ReadAuditLogReason`, déjà livré | documenté (« URL-encoded UTF-8 characters ») |
 | vide ou fait d'espaces ⇒ pas de raison | origine posée par le pipeline | hypothèse (AL12) |
-| plus de 512 points de code ⇒ 400 `50035`, `reason` : `BASE_TYPE_MAX_LENGTH`, « Must be 512 or fewer in length. » | `RestPipeline`, après le validateur de la route et avant la portée tardive et l'interception ; réponse à part, jamais réunie aux erreurs du corps | borne documentée ; forme, rang, et le fait qu'elle soit jugée sur **toute** route : hypothèse (AL12) |
+| plus de 512 points de code ⇒ 400 `50035`, `reason` : `BASE_TYPE_MAX_LENGTH`, « Must be 512 or fewer in length. » | `RestPipeline`, après le validateur de la route et avant la portée tardive et l'interception ; réponse à part, jamais réunie aux erreurs du corps. Jugée sur les **seules requêtes qui reçoivent une origine** (`state.md`, « Origine ») : appelant bot, méthode autre que `GET`, route sans jeton ; ailleurs l'en-tête est ignoré, quelle que soit sa longueur | borne documentée ; forme, rang et étendue (toute écriture, journalisée ou non ; jamais un `GET`) : hypothèse (AL12) |
 | `reason` dans un corps ou une query : ignoré, comme toute clé inconnue | validateurs, rien à faire | documenté (`change-log.mdx`, v10) |
 | la raison va à l'entrée de toute opération qui en écrit une | origine | documenté pour les routes que les docs citent ; `DELETE` d'un message, d'un événement planifié et les routes de pins dépréciées : hypothèse (AL12) |
 
-Le pipeline pose l'origine autour de l'appel du handler quand l'appelant est le bot (`state.md`, « Origine ») : à
-écrire dans [`rest-pipeline.md`](rest-pipeline.md), « Étapes d'une tentative », par 08A. La raison d'un ban reste lue
+Le pipeline pose l'origine autour de l'appel du handler pour une écriture du bot hors route à jeton (`state.md`,
+« Origine ») : à écrire dans [`rest-pipeline.md`](rest-pipeline.md), « Étapes d'une tentative », par 08A. La raison d'un ban reste lue
 par `BanValidators` : le ban et son entrée la partagent. La note « `X-Audit-Log-Reason` […] rien n'est stocké » de
 « Événements planifiés, stages et auto-modération » tombe avec 08F.
 
@@ -2312,18 +2312,19 @@ Chacune garde sa ligne de parité 🟡 « à confirmer » ; « sonde » : jouabl
 | AL5 | pas d'entrée sans effet ; pas d'entrée de modification sans clé changée | hypothèse | sonde : `PATCH` d'un rôle avec son nom actuel |
 | AL6 | n'écrivent rien : message supprimé par son auteur, départ, purge et expulsion d'un ban, contenu d'un salon supprimé, membres d'un rôle supprimé, ban répété, archivage et expirations | hypothèse | sonde : chaque geste, puis lecture |
 | AL7 | fusion : même action, auteur, cible et salon, moins de 5 minutes après la **création** de l'entrée ; `count` additionné ; ID et raison gardés | fusion et absence d'event documentées ; clé, durée et fenêtre fixe : hypothèse (durée rapportée par des tiers) | sonde : deux suppressions à 10 s, puis une troisième après 6 min ; deux salons |
-| AL8 | cible de 72, 74, 75 : l'auteur du message ; de 73 : le salon ; de 26 et 27 : `null` | hypothèse | sonde : relever `target_id` |
-| AL9 | un `PATCH` de membre donne 24, puis 25, puis 26 ou 27, une entrée chacune | hypothèse | sonde : pseudo et rôle dans un même `PATCH` |
+| AL8 | cible de 72, 74, 75 : l'auteur du message ; de 73 : le salon ; de 26 et 27 : `null` ; de 83 à 85 : la scène, par son ID, le salon étant dans `options.channel_id` | `options` documentées ; cibles : hypothèse | sonde : relever `target_id` (83 à 85 : dans une guilde de test qui a un salon stage) |
+| AL9 | un `PATCH` de membre donne 24, puis ses 25, puis 26 ou 27, en entrées distinctes | hypothèse | sonde : pseudo et rôle dans un même `PATCH` |
 | AL10 | le pseudo du bot par `…/members/@me` écrit 24, auteur = cible | hypothèse | sonde |
 | AL11 | `bulk-ban` : une entrée 22 par banni, même raison | hypothèse | sonde : deux utilisateurs |
-| AL12 | raison : vide = absente ; 513 caractères ⇒ `50035` sur toute route ; prise par `DELETE` d'un message | hypothèse | sonde : 513 caractères sur une expulsion et sur un `GET` ; raison sur `DELETE` d'un message d'autrui |
-| AL13 | clés de `changes` des actions de comparaison : les champs stockés, non nuls à la création et à la suppression | hypothèse (« none are guaranteed ») | sonde : créer, modifier, supprimer un salon et un rôle, relever les clés |
+| AL12 | raison : vide = absente ; 513 caractères ⇒ `50035` sur une écriture du bot, ignorée sur un `GET` et sur une route à jeton ; prise par `DELETE` d'un message | hypothèse | sonde : 513 caractères sur une expulsion (attendu 400), sur un `GET` (attendu 200) et sur une écriture non journalisée (attendu 400) ; raison sur `DELETE` d'un message d'autrui |
+| AL13 | clés de `changes` : pour les actions de comparaison, les champs stockés, non nuls à la création et à la suppression ; pour 24, `nick`, `communication_disabled_until`, `mute`, `deaf` ; pour 13 à 15, `id`, `type`, `allow`, `deny` | hypothèse (« none are guaranteed ») ; seules `$add` et `$remove` de 25 sont documentées | sonde : créer, modifier, supprimer un salon et un rôle ; pseudo et timeout d'un membre ; overwrite posé, modifié, retiré ; relever les clés |
 | AL14 | l'event suit ceux du geste ; `VIEW_AUDIT_LOG` jugée au moment du fait | réserve documentée ; ordre et instant : hypothèse (UR-210 pour l'instant) | sonde : capture Gateway d'un ban et d'une expulsion |
 | AL15 | une entrée de plus de 45 jours n'est plus rendue | durée documentée ; borne stricte : hypothèse | non jouable |
 | AL16 | positions : actions 16 et 33 avec `count`, sans `changes`, ni 11 ni 31 | types documentés ; qui les écrit : hypothèse | sonde : lot de positions de salons et de rôles |
 | AL17 | `permission_overwrites` d'un `PATCH` de salon : une entrée 13, 14 ou 15 par overwrite, en plus de 11 pour le reste | hypothèse | sonde |
 | AL18 | exécutions d'auto-modération (143 à 145) : `user_id` et `target_id` sont le membre | hypothèse | manuel : faire bloquer le message d'un compte de test |
-| AL19 | un webhook modifié ou supprimé par son jeton n'écrit pas d'entrée | hypothèse | sonde |
+| AL19 | un webhook modifié ou supprimé par son jeton n'écrit pas d'entrée, même si la requête porte aussi le jeton du bot | hypothèse | sonde : `PATCH` puis `DELETE` par le jeton, avec et sans `Authorization` |
+| AL20 | 25 : une entrée **par rôle** donné ou retiré, à un seul changement (`$add` ou `$remove`, un rôle) ; un `PATCH` qui donne un rôle et en retire un autre écrit deux entrées, le don d'abord | lecture entière de la phrase des docs (« only one change: a member is either added or removed from a specific role ») ; son application à un `PATCH` de plusieurs rôles et l'ordre : hypothèse. Des bibliothèques tierces lisent `$add` et `$remove` dans une même entrée : l'autre issue possible | sonde : un `PATCH` de `roles` qui donne un rôle et en retire un autre, puis un qui en donne deux ; relever le nombre d'entrées 25 et leurs `changes` |
 
 ## Observé, extrapolé, à confirmer
 

@@ -4693,7 +4693,7 @@ ne sont pas mis en file (documenté, `threads.mdx`), sauf un `ThreadMembersUpdat
 Décision : [ADR 0023](../adr/0023-audit-log.md) (proposée). Rien n'est livré. Cinq lots écrivent ici, l'un après
 l'autre et **après M4-REST-07C** : **08A** (socle, lecture, expulsion et bans), **08B** (membres, messages, fusion),
 **08D** (guilde, salons, rôles), **08E** (invitations, webhooks, emojis, stickers, fils), **08F** (objets de
-l'ADR 0022). Route, query, rendu, raison et hypothèses AL1 à AL19 : [`rest-validation.md`](rest-validation.md), section
+l'ADR 0022). Route, query, rendu, raison et hypothèses AL1 à AL20 : [`rest-validation.md`](rest-validation.md), section
 de même nom ; dispatch (08C) : [`gateway.md`](gateway.md), section de même nom. Chaque lot récrit sa partie telle que
 livrée et retire sa ligne de « À implémenter ».
 
@@ -4712,8 +4712,9 @@ lecture).
 - **`AuditOptions`** : un record aux propriétés toutes nullables, une par clé de « Optional Audit Entry Info » que le
   fake produit (`ChannelId`, `Count`, `MessageId`, `Id`, `Type`, `RoleName`, `AutoModerationRuleName`,
   `AutoModerationRuleTriggerType`). `Count` y est la copie de celui de l'entité, prise au snapshot.
-- **Rangement** : `GuildEntity.AuditLog`, une liste par ordre de création, donc par ID croissant. L'ID est alloué par
-  `ResolveNewId(null, now)` et entre dans `_assigned`. Les entrées restent quand le bot part.
+- **Rangement** : `GuildEntity.AuditLog`, une liste par ordre de création, donc par ID croissant. L'ID est réservé à la
+  préparation (`ResolveNewId(null, now)`) et n'entre dans `_assigned` qu'à l'enregistrement (« Enregistreur »). Les
+  entrées restent quand le bot part.
 - **Fait** : `AuditLogEntryCreated(Number, GuildId, AuditLogEntrySnapshot Entry)`, à ajouter au tableau de « Faits et
   file vers la Gateway ». Aucun contexte Gateway : le dispatch ne nomme que l'entrée.
 
@@ -4726,35 +4727,77 @@ paramètre**, et aucun handler ne change.
 
 | Qui pose l'origine | Quand | Valeurs |
 | --- | --- | --- |
-| `RestPipeline`, autour de l'appel du handler | l'appelant résolu est le bot | son ID ; `FakeRestRequest.AuditLogReason`, `null` si vide ou fait d'espaces |
+| `RestPipeline`, autour de l'appel du handler | l'appelant résolu est le bot, la méthode n'est pas `GET`, **et** le template de la route n'a ni `{webhook_token}` ni `{interaction_token}` | son ID ; `FakeRestRequest.AuditLogReason`, `null` si vide ou fait d'espaces |
 | `SeedGuard`, autour de l'opération | le geste reçoit un `moderatorId`, ou nomme déjà son auteur (`Pin`, `Invite`, créateur d'un événement) | cet ID ; la raison du geste |
 
-Sans origine, l'enregistreur ne fait rien : c'est la règle « pas d'auteur, pas d'entrée », pour les routes à jeton, les
-builders du seed et la passe des échéances. Le pipeline pose l'origine dans sa méthode `async` (la valeur ne survit pas
-à son retour) ; `SeedGuard`, synchrone, la retire par `using`.
+Sans origine, la préparation ne rend rien : c'est la règle « pas d'auteur, pas d'entrée », pour les builders du seed et
+les gestes sans modérateur. Le pipeline pose l'origine dans sa méthode `async` (la valeur ne survit pas à son retour) ;
+`SeedGuard`, synchrone, la retire par `using`. **Deux cas où l'appelant résolu ne suffit pas** :
+
+- **Routes à jeton.** Le `RestClient` de NetCord joint `Authorization` à toute requête : sur `/webhooks/{id}/{token}`
+  et sur les routes d'interaction, le pipeline résout donc le bot, et `ApplyWebhookChangeUnderLock` comme
+  `RemoveWebhookUnderLock` servent aux deux familles de routes. C'est le **pipeline** qui les exclut, d'après le
+  template (un paramètre de chemin que `RestRedaction.IsTokenName` reconnaît), en un seul endroit : aucune liaison ne
+  le déclare, aucune opération ne le sait (AL19). La décision est une fonction pure du pipeline (appelant, méthode,
+  template), pour se tester par table dès 08A.
+- **Passe des échéances.** Elle court dans l'opération qui la déclenche, donc dans son flot : `RunDeadlinesUnderLock`,
+  par où passent tous ses points d'entrée (résolution d'un salon ou d'une guilde, ouverture d'un `BotViewCommit`,
+  appels explicites), **suspend l'origine** (valeur mise à `null`, rétablie dans un `finally`). Un fil archivé ou un
+  événement démarré par l'horloge pendant une requête du bot n'est signé de personne, donc n'écrit rien. La passe a
+  lieu avant tout contrôle de l'opération, donc avant sa préparation.
 
 ### Enregistreur (08A, fusion en 08B)
 
+Deux temps, parce que `ResolveNewId` et `Allocate` peuvent lever et que rien ne doit lever après une écriture :
+
 ```csharp
-private void RecordAuditUnderLock(
+// After the refusals of the operation, before its first write. May throw (ID allocation). Null: nothing to record.
+private AuditDraft? PrepareAuditUnderLock(
     GuildEntity guild, int action, ulong? targetId, DateTimeOffset now,
     ImmutableArray<AuditChange> changes = default, AuditOptions? options = null, int count = 0);
+
+// After the writes and the Publish calls of the operation. Never throws, never refuses.
+private void RecordAuditUnderLock(AuditDraft? draft);
 ```
 
-Appelé par l'opération **une fois, après ses écritures et après ses propres `Publish`**, avec l'instant qu'elle a déjà
-lu :
+**Préparation**, une fois **par entrée** que l'opération écrira, dans l'ordre où elle les enregistrera et après les ID
+qu'elle alloue pour elle-même, avec l'instant qu'elle a déjà lu :
 
-1. Pas d'origine : retour.
-2. Action de fusion (`count` > 0 : 16, 26, 27, 33, 72, 73) : la dernière entrée de la guilde de même `Action`,
+1. Pas d'origine : `null`.
+2. Action de fusion (`count` > 0 : 16, 26, 27, 33, 72, 73) : s'il existe une entrée de la guilde de même `Action`,
    `AuthorId`, `TargetId` et `Options.ChannelId`, créée depuis **moins de cinq minutes** (`AuditMergeWindow`, une
-   constante), prend `Count += count`. Retour : ni fait, ni ID, ni raison nouvelle (AL7).
-3. Sinon : ID, entité, `_assigned`, puis `Publish(new AuditLogEntryCreated(…))`. Les faits que le suivi de la vue ajoute
-   à la fin du commit (« Ce que la Gateway dit au bot ») le suivent.
+   constante), le brouillon la désigne : aucun ID (AL7). La plus récente, s'il y en a plusieurs.
+3. Sinon : `ResolveNewId(null, now)`. Le brouillon porte l'ID, l'origine lue à cet instant, l'action, la cible,
+   `changes` et `options`. Rien n'est écrit, pas même `_assigned` : un ID réservé peut rester inutilisé (ADR 0003,
+   « Unité atomique »). Comme `ResolveNewId` ne connaît pas les ID déjà réservés par l'opération, celle-ci refuse
+   (`InvalidOperationException`, comme la création d'une guilde) un ID de brouillon égal à l'un des siens ou à celui
+   d'un autre brouillon.
 
-Une opération de modification passe par `RecordAuditChangesUnderLock`, qui ne fait rien quand `changes` est vide (AL5).
-L'auteur d'une entrée d'auto-modération (143 à 145) est le membre visé et non l'origine : une surcharge le prend (08F,
-AL18). L'enregistreur ne refuse jamais : tout contrôle est fait avant (raison par le pipeline ou `SeedGuard`,
-modérateur par `SeedGuard`).
+`changes` est donné à la préparation quand l'opération le connaît avant d'écrire (membres, overwrites, compteurs). Pour
+une comparaison de snapshots (08D à 08F), la préparation garde le snapshot d'avant et l'enregistrement reçoit celui
+d'après (`RecordAuditUnderLock(draft, after)`) : la comparaison est une fonction pure, qui ne lève pas. Une opération
+qui écrit plusieurs entrées prépare tous ses brouillons avant d'écrire : un `PATCH` de membre, une pour 24, une par
+rôle donné ou retiré (AL20), une pour 26 ou 27 ; `BulkBanGuildUsers`, une par banni, donc la liste des bannis est
+établie avant la première écriture (à défaut, une par candidat : l'ID d'un échec reste inutilisé).
+
+**Enregistrement**, après les écritures et après les `Publish` propres à l'opération, brouillon par brouillon :
+
+1. `null` : rien. Modification dont `changes` est vide : rien, l'ID reste inutilisé (AL5).
+2. Fusion : `Count += count` sur l'entrée désignée. Ni fait, ni raison nouvelle.
+3. Sinon : entité, `_assigned`, puis `Publish(new AuditLogEntryCreated(…))`. Les faits que le suivi de la vue ajoute à
+   la fin du commit (« Ce que la Gateway dit au bot ») le suivent.
+
+L'auteur d'une entrée d'auto-modération (143 à 145) est le membre visé et non l'origine : une surcharge de la
+préparation le prend, et vaut sans origine (08F, AL18). L'enregistrement ne refuse jamais : tout contrôle est fait avant
+(raison par le pipeline ou `SeedGuard`, modérateur par `SeedGuard`).
+
+**Coût pour les tests** : toute entrée créée consomme un Snowflake du générateur, qu'un client soit connecté ou non, et
+qu'elle vienne d'une requête du bot ou d'un geste à modérateur. Les ID alloués ensuite dans le même test sont décalés :
+chaque lot ajuste les tests qui comparent un ID alloué à une valeur attendue, comme ceux qui comptent les frames. Les
+XML docs qui disent « no ID is allocated » deviennent fausses dès qu'un modérateur est nommé, et le lot les corrige
+(« no ID is allocated unless a moderator is named: the audit log entry takes one ») : `SetMemberRoles`,
+`SetMemberNickname` et `SetMemberTimeout` en 08B, `DeleteInvite` en 08E ; 08A le dit dans celles de `Ban` et de
+`RemoveMember`.
 
 **Réserve** : dans `IsWithheldFromBotUnderLock`, `AuditLogEntryCreated` suit `BanAdded`, avec `VIEW_AUDIT_LOG` seule
 (valeur appliquée du bot dans la guilde, perdue pendant un timeout). Remplace la phrase « À appliquer de même… » de
@@ -4766,8 +4809,8 @@ modérateur par `SeedGuard`).
 `ResolveOperationGuildUnderLock` (profil `Denied` ; `Architecture/OperationResolverTests`), `VIEW_AUDIT_LOG` rejugée
 sous le verrou pour `Bot` (`RoutePermissions.ViewAuditLog`), puis :
 
-- **rétention** : une entrée dont `CreatedAt` précède de plus de 45 jours l'horloge est écartée (elle peut être
-  retirée de la liste au même moment ; aucun fait). Une lecture ne modifie rien d'autre (AL15) ;
+- **rétention** : une entrée dont `CreatedAt` précède de plus de 45 jours l'horloge est écartée du résultat. Elle
+  reste dans la liste : une lecture ne modifie rien, et rien ne purge le journal (AL15) ;
 - **filtres** : `user_id` sur `AuthorId`, `action_type`, `target_id` ; `before` (ID strictement inférieur), sinon
   `after` (strictement supérieur) ;
 - **ordre et taille** : ID décroissant, croissant quand `after` seul est donné ; les `limit` premières ;
@@ -4778,28 +4821,30 @@ sous le verrou pour `Bot` (`RoutePermissions.ViewAuditLog`), puis :
 
 ### Actions par opération
 
-« Écrit » suppose une origine et un effet : l'opération n'appelle l'enregistreur que là où elle publie son fait.
+« Écrit » suppose une origine et un effet : l'opération n'enregistre un brouillon que là où elle publie son fait.
 
 | Lot | Opération | Action, cible | `changes`, `options` | N'écrit pas |
 | --- | --- | --- | --- | --- |
 | 08A | `RemoveGuildMember` | 20, le membre | — | auteur = cible ; `LeaveGuild` n'appelle rien |
 | 08A | `BanGuildUser`, `BulkBanGuildUsers` | 22, l'utilisateur ; une entrée par banni, dans l'ordre de la requête (AL11) | — | déjà banni (`BanUpdated`) ; ni 20 pour le membre retiré, ni 72 ou 73 pour la purge |
 | 08A | `UnbanGuildUser` | 23, l'utilisateur | — | — |
-| 08B | `UpdateGuildMember` | jusqu'à trois entrées, dans cet ordre (AL9) : 24 ; 25 ; 26 ou 27 | 24 : `nick`, `communication_disabled_until`, `mute`, `deaf`, les seules clés qui changent ; 25 : `$add`, `$remove`, `new_value` = `[{id, name}]` ; 26 : cible `null`, `channel_id` d'arrivée, `count` 1 ; 27 : cible `null`, `count` 1 | champ envoyé sans changement |
-| 08B | `ChangeMemberRole` | 25, le membre | `$add` ou `$remove` | rôle déjà porté, ou absent |
+| 08B | `UpdateGuildMember` | dans cet ordre (AL9) : une 24 ; une 25 **par rôle**, les rôles donnés puis les rôles retirés, chacun par ID croissant (AL20) ; une 26 ou une 27 | 24 : `nick`, `communication_disabled_until`, `mute`, `deaf`, les seules clés qui changent (clés supposées, AL13) ; 25 : **un seul** changement, `$add` ou `$remove`, `new_value` = `[{id, name}]` d'un rôle (documenté) ; 26 : cible `null`, `channel_id` d'arrivée, `count` 1 ; 27 : cible `null`, `count` 1 | champ envoyé sans changement |
+| 08B | `ChangeMemberRole` | 25, le membre | `$add` ou `$remove`, un rôle | rôle déjà porté, ou absent |
 | 08B | pseudo du bot par `…/members/@me` | 24, le bot, auteur = cible (AL10) | `nick` | — |
 | 08B | `DeleteMessage` | 72, l'auteur du message (AL8) | `channel_id`, `count` 1 ; fusion | auteur de l'origine = auteur du message ; DM ; éphémère |
 | 08B | `BulkDeleteMessages` | 73, le salon | `count` = messages supprimés ; fusion | aucun message supprimé |
 | 08B | `PinMessage`, `UnpinMessage` | 74, 75, l'auteur du message (AL8) | `channel_id`, `message_id` | DM ; pas de fait |
 | 08D | `UpdateGuild` | 1, la guilde | comparaison | — |
 | 08D | `CreateGuildChannel`, `UpdateChannel`, `DeleteChannel` | 10, 11, 12, le salon | comparaison ; `permission_overwrites` à la création et à la suppression seulement | ce que la suppression emporte ; group DM |
-| 08D | `SetChannelOverwrite`, `DeleteChannelOverwrite`, et les overwrites d'un `UpdateChannel` (AL17) | 13, 14, 15, le salon ; une entrée par overwrite | `id`, `type`, `allow`, `deny` ; options `id`, `type`, `role_name` pour un rôle | enfants synchronisés |
+| 08D | `SetChannelOverwrite`, `DeleteChannelOverwrite`, et les overwrites d'un `UpdateChannel` (AL17) | 13, 14, 15, le salon ; une entrée par overwrite | `id`, `type`, `allow`, `deny` (clés supposées, AL13) ; options `id`, `type`, `role_name` pour un rôle (documentées) | enfants synchronisés |
 | 08D | `UpdateChannelPositions`, `UpdateRolePositions` | 16, 33, cible `null` (AL16) | `count` = salons ou rôles déplacés ; fusion | rien ne bouge |
 | 08D | `CreateGuildRole`, `UpdateGuildRole`, `DeleteGuildRole` | 30, 31, 32, le rôle | comparaison | les `MemberUpdated` d'un rôle supprimé |
 | 08E | création, suppression d'une invitation | 40, 42, cible `null` | `code`, `channel_id`, `inviter_id`, `max_uses`, `uses`, `max_age`, `temporary` | invitation réutilisée, expirée, épuisée, emportée |
-| 08E | webhooks, emojis, stickers de guilde | 50 à 52, 60 à 62, 90 à 92, l'objet | comparaison ; `avatar_hash` pour un webhook | routes à jeton ; emojis d'application |
-| 08E | création (les trois routes), `PATCH`, suppression d'un fil | 110, 111, 112, le fil | comparaison | archivage par l'horloge, désarchivage par un message |
-| 08F | événements, scènes, règles | 100 à 102 ; 83 à 85 (`channel_id`) ; 140 à 142 | comparaison | passe des échéances ; scène ouverte ou fermée par son événement : une seule entrée, celle du geste |
+| 08E | webhooks, emojis, stickers de guilde | 50 à 52, 60 à 62, 90 à 92, l'objet | comparaison ; `avatar_hash` pour un webhook | routes à jeton (pas d'origine) ; emojis d'application |
+| 08E | création (les trois routes), `PATCH`, suppression d'un fil | 110, 111, 112, le fil | comparaison | archivage par l'horloge (origine suspendue), désarchivage par un message |
+| 08F | événements planifiés | 100, 101, 102, l'événement | comparaison | passe des échéances (origine suspendue) |
+| 08F | scènes | 83, 84, 85, la scène, par son ID (AL8) | comparaison ; options `channel_id` (documentée) | scène ouverte ou fermée par son événement : une seule entrée, celle du geste |
+| 08F | règles d'auto-modération | 140, 141, 142, la règle | comparaison | — |
 | 08F | `TriggerAutoModeration` | 143, 144, 145, le membre, par action exécutée | `auto_moderation_rule_name`, `auto_moderation_rule_trigger_type`, `channel_id` | action sautée |
 
 **Comparaison** (`State/AuditChanges.cs`, 08D) : une fonction par objet, de deux snapshots (`null` pour l'absent) vers
@@ -4810,8 +4855,9 @@ de lecture (compteurs, `last_message_id`, `last_pin_timestamp`, permissions calc
 
 ### Seed (08A, 08B, 08E)
 
-API : ADR 0023, « API publique proposée ». `SeedGuard`, dans l'ordre de tous les gestes, avec deux contrôles de plus
-avant l'opération :
+API : ADR 0023, « API publique proposée » : neuf gestes, `Ban` et `RemoveMember` en 08A, `SetMemberRoles`,
+`SetMemberNickname`, `SetMemberTimeout`, `SetMemberMute`, `SetMemberDeaf` et `DeleteMessage` en 08B, `DeleteInvite` en
+08E. `SeedGuard`, dans l'ordre de tous les gestes, avec trois contrôles de plus avant l'opération :
 
 | Contrôle | Refus |
 | --- | --- |
@@ -4821,8 +4867,11 @@ avant l'opération :
 
 - Une raison vide ou faite d'espaces vaut `null`. Le modérateur est lu avant l'opération, hors de son verrou : le seed
   n'a pas de concurrent.
-- `Ban` : `BanUserInput.Reason` et l'origine reçoivent la même raison. `RemoveMember`, `SetMember*`,
+- `Ban` : `BanUserInput.Reason` et l'origine reçoivent la même raison. `RemoveMember`, `SetMember*`, `DeleteInvite`,
   `DeleteMessage` : la même opération qu'aujourd'hui, dans la portée de l'origine quand il y a un modérateur.
+  `SetMemberMute` et `SetMemberDeaf` écrivent 24 (`mute`, `deaf`), `DeleteInvite` écrit 42, comme les routes.
+- **Sans modérateur, aucun geste n'écrit d'entrée, `Ban` compris**, alors que Discord en écrit toujours une pour un
+  ban : les `<remarks>` de `Ban` et de `RemoveMember` le disent (texte de l'ADR), et la recette DOC-AUDIT-01 aussi.
 - 08B : `Pin` pose l'origine avec son `userId` ; 08E : `Invite` avec `inviterId` ; 08F : `ScheduledEvent` avec
   `creatorId`. Les autres gestes de l'ADR 0022 n'ont pas d'auteur.
 - Guilde sans le bot : l'entrée est écrite, rien n'est dispatché.
@@ -4836,7 +4885,18 @@ fichiers d'opérations de la famille du lot ; `Seed/SeededGuild.cs`, `SeededText
 Tests attendus : `State/AuditLogStateTests` (origine absente, entrée dans le commit, ordre des faits, réserve, fusion et
 sa fenêtre, rétention, filtres), un test **par ligne du tableau des actions**, qui garde aussi les silences ;
 `Facade/SeedAuditLogTests` et `SeedAuditLogGatewayTests` (gestes par les vrais clients NetCord, refus) ;
-`Rest/AuditLog/AuditLogRouteTests`. Chaque lot ajuste les tests existants qui comptent les frames d'un bot connecté.
+`Rest/AuditLog/AuditLogRouteTests`. Chaque lot ajuste les tests existants qui comptent les frames d'un bot connecté ou
+comparent un ID alloué.
+
+Tests exigés pour les deux exclusions de l'origine et pour la préparation :
+
+| Lot | Test | Attendu |
+| --- | --- | --- |
+| 08A | la décision du pipeline, par table (bot ou non, `GET` ou non, template avec ou sans jeton) | origine posée pour une écriture du bot hors route à jeton, jamais ailleurs |
+| 08A | une opération dont l'allocation de l'ID d'entrée lève (générateur de test épuisé ou ID déjà pris) | l'exception sort, rien n'est écrit, aucun fait |
+| 08E | un webhook modifié, puis supprimé, par son jeton avec un **`RestClient` authentifié** du bot (`ModifyWebhookWithTokenAsync`, `DeleteWebhookWithTokenAsync`) ; le même par `PATCH /webhooks/{webhook_id}` | aucune entrée 51 ni 52 par le jeton ; une entrée 51 signée du bot par la route authentifiée |
+| 08E | un fil dû, archivé par la passe des échéances pendant une requête d'écriture du bot dans la guilde | l'entrée de la requête seule, aucune 111 |
+| 08F | un événement externe dont l'heure est passée, démarré par la passe pendant une requête d'écriture du bot | aucune entrée 101 |
 
 ## Hypothèses et observations
 
