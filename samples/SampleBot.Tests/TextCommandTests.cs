@@ -1,4 +1,3 @@
-using System.Globalization;
 using Enx.NetCord.Testing;
 using NetCord;
 using NetCord.Services;
@@ -8,7 +7,7 @@ namespace SampleBot.Tests;
 
 /// <summary>
 /// The text commands of the sample bot. A test sends a message, then <c>WaitForCommandAsync</c> waits for the bot to have
-/// handled it. What the bot sent is read in the journal of the requests the fake received.
+/// handled it. What the bot sent is read in the channel, with <c>discord.Messages</c>.
 /// </summary>
 public sealed class TextCommandTests
 {
@@ -119,9 +118,11 @@ public sealed class TextCommandTests
         var result = await harness.Bot.WaitForCommandAsync(message, Ct);
 
         result.ShouldHaveSucceeded();
-        var request = AssertReplied(harness, message, "@everyone");
+        AssertReplied(harness, message, "@everyone");
 
-        // The text is repeated as it is, and the empty lists tell Discord to notify nobody for it.
+        // The text is repeated as it is, and the empty lists tell Discord to notify nobody for it. The message does not keep
+        // those lists: read them in the request the bot made.
+        var request = harness.Discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{harness.General}/messages");
         var allowed = request.RequestBody!.Value.GetProperty("allowed_mentions");
         Assert.Empty(allowed.GetProperty("parse").EnumerateArray());
         Assert.Empty(allowed.GetProperty("users").EnumerateArray());
@@ -174,13 +175,11 @@ public sealed class TextCommandTests
         harness.Discord.Recorded.ShouldNotHaveRequested(SendMessageRoute);
     }
 
-    // The bot sent one message in #general: a reply to the command, with this text. Returns that request.
-    private static RecordedRestRequest AssertReplied(SampleBotHarness harness, ulong command, string content) =>
-        harness.Discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{harness.General}/messages", request =>
-            request.RequestBody is { } body
-            && body.GetProperty("content").GetString() == content
-            && body.GetProperty("message_reference").GetProperty("message_id").ToString() == command.ToString(CultureInfo.InvariantCulture)
-        );
+    // #general holds one message of the bot with this text, and it is a reply to the command.
+    private static void AssertReplied(SampleBotHarness harness, ulong command, string content) =>
+        harness
+            .Discord.Messages.In(harness.General)
+            .ShouldHaveSentOnce(m => m.Content == content && m.MessageReference?.MessageId == command);
 
     // A die that always shows the same face, and remembers the number of sides of each throw.
     private sealed class LoadedDice(int face) : IDice
