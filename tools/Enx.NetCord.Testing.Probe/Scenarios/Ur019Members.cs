@@ -463,6 +463,7 @@ internal sealed class Ur019Members : IProbeScenario
                     .Status(404)
                     .Code(10013)
                     .Or(ScenarioLabels.FormerFake("the body is parsed first", "PAR-REST-07B"), Expect.Status(400).Code(50109))
+                    .Or("the member is looked up first (not a member)", Expect.Status(404).Code(10007))
             )
             .Observe("error message", "message");
 

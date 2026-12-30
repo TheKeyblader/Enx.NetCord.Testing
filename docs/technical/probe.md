@@ -2511,8 +2511,10 @@ Libellés communs (`Scenarios/ScenarioLabels.cs`) :
 
 Le fake juge la forme des ID du chemin et de la query avant tout (400 `50035` seul) ; sous
 `/channels/{channel_id}` (PAR-ERR-03C), le salon passe ensuite avant le corps ; `/guilds/{guild_id}`
-juge l'accès avant le corps, ses sous-ressources le corps d'abord (PAR-ERR-03D). UR-001, UR-011 et
-UR-014 attendent cet ordre, l'ancien étant nommé `FormerFake`. Restent en avance sur le fake :
+juge l'accès avant le corps, ses sous-ressources le corps d'abord (PAR-ERR-03D), sauf `GET` et `PATCH
+…/members/{user_id}`, où un utilisateur inexistant (`10013`) passe avant la guilde et le corps
+(PAR-REST-07B, UR-019 9). UR-001, UR-011 et UR-014 attendent cet ordre, l'ancien étant nommé
+`FormerFake`. Restent en avance sur le fake :
 
 | Étape | Attendu principal | Alternative (le fake aujourd'hui) | Tâche |
 | --- | --- | --- | --- |
