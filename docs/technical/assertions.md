@@ -441,8 +441,8 @@ Jamais de note « photographie » pour une assertion `ShouldNot…`, ni de note 
 Les notes « salon non vu », « bans », « invitations », « événements planifiés », « auto-modération », « journal
 d'audit » et « fil non vu » (`GatewayFrameAssertionMessage.PermissionNote`) reprennent ce que l'état ne met pas en file
 ([`state.md`](state.md), « Ce que la Gateway dit au bot ») ; celle du journal d'audit nomme aussi le geste du seed qui,
-faute d'auteur, n'écrit aucune entrée. L'assertion ne lit que la photographie : elle ne sait pas ce que le bot voit, d'où « may ». Un event nouveau que l'état réserve s'ajoute à
-`PermissionNote`.
+faute d'auteur, n'écrit aucune entrée. L'assertion ne lit que la photographie : elle ne sait pas ce que le bot voit,
+d'où « may ». Un event nouveau que l'état réserve s'ajoute à `PermissionNote`.
 
 La note « sessions » compte les `SessionId`, pas les connexions : une session reprise change de connexion, et deux
 sessions peuvent se suivre sur une même connexion (après un op 9). Compter les connexions proposerait un filtre inutile

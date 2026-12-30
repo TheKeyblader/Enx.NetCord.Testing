@@ -3896,8 +3896,9 @@ public void SetMemberTimeout(ulong userId, TimeSpan? duration, ulong? moderatorI
 Les cinq méthodes délèguent à `SeedGuard` (`CreateUserAndMember`, `AddMember`, `SetMemberRoles`, `SetMemberNickname`,
 `SetMemberTimeout`). `guild.Member` ne se convertit pas en groupe de méthodes à un argument (`ids.Select(guild.Member)`),
 le paramètre facultatif n'étant pas comblé : écrire la lambda. Il en va de même, depuis les paramètres du journal
-d'audit, pour `DeleteMessage` des poignées de salon et de fil (pas celle d'un DM : `ids.ForEach(channel.DeleteMessage)`
-ne compile plus) et pour `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`, `SetMemberMute` et `SetMemberDeaf`.
+d'audit, pour `DeleteMessage` des poignées de salon et de fil (`ids.ForEach(channel.DeleteMessage)` ne compile plus ;
+celle d'un DM n'a pas changé) et pour `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`, `SetMemberMute` et
+`SetMemberDeaf`.
 
 **Arguments, avant l'état** (un seul refus rendu, rien lu de l'état ; `paramName` = `options` pour une option, le nom de
 l'argument pour un geste). Une seule lecture sert aux options et aux gestes (`SeedGuard.ReadMemberRoles`,
@@ -4961,8 +4962,8 @@ refus), `AuditLogOriginTests` (la décision du pipeline par table, raison, requ�
 
 L'event est testé par `Gateway/AuditLogDispatchTests` (08C).
 
-Tests attendus des lots suivants : un test **par ligne du tableau des actions**, qui garde aussi les silences. Chaque lot ajuste les tests existants qui comptent les faits ou les frames d'un
-bot connecté ou comparent un ID alloué.
+Tests attendus des lots suivants : un test **par ligne du tableau des actions**, qui garde aussi les silences. Chaque
+lot ajuste les tests existants qui comptent les faits ou les frames d'un bot connecté ou comparent un ID alloué.
 
 Tests exigés pour les deux exclusions de l'origine :
 
