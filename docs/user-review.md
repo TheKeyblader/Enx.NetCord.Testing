@@ -2668,7 +2668,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   6. La lecture constate les échéances du salon (archivage d'un fil, fin d'un sondage), comme `GetResult`.
   7. Le message d'échec cite les dix dernières requêtes refusées, sans filtre par salon.
   8. Un handler `MESSAGE_CREATE` qui lève n'interrompt pas `WaitForAsync`, qui attend jusqu'au délai du test (à traiter avec UR-156 si tu veux l'inverse).
-- **Si différent** : réviser l'amendement 12E avant M5-ERGO-01A.
+- **Livré** : M5-ERGO-01A et 01B (`4758cb07`) ; utilisé dans les samples par M5-ERGO-01C.
+- **Retours d'usage** (M5-ERGO-01C) : rien ne dit « le bot n'a rien envoyé nulle part » (`ShouldNotHaveSent` juge un seul salon ; `Recorded.ShouldNotHaveRequested` reste la voie) ; la note d'échec conseille `FlushAsync` même quand l'attente est déjà faite.
+- **Si différent** : réviser l'amendement 12E, puis le code, les samples et les guides.
 - **Réponse** : _(à remplir)_
 
 ### UR-234 — Fichiers admis par un `FileUpload` : `file_types` (`test-manuel`, complète UR-195)
