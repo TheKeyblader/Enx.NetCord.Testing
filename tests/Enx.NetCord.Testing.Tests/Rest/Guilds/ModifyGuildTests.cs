@@ -133,7 +133,7 @@ public sealed class ModifyGuildTests
             cancellationToken: Ct
         );
 
-        var change = Assert.IsType<GuildUpdated>(Assert.Single(Drain(subscription)));
+        var change = Assert.IsType<GuildUpdated>(Assert.Single(Drain(subscription).WithoutAuditEntry(AuditLogAction.GuildUpdate)));
         Assert.Equal((guild.Id, "Renamed", 1), (change.Guild.Id, change.Guild.Name, change.Guild.Settings.VerificationLevel));
     }
 
@@ -439,7 +439,7 @@ public sealed class ModifyGuildTests
 
         Assert.Null((await rest.GetGuildAsync(guild.Id, cancellationToken: Ct)).SystemChannelId);
         // Observed (UR-016): the guild update, already without the reference, comes before the channel deletion.
-        var changes = Drain(subscription);
+        var changes = Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelDelete);
         Assert.Equal(2, changes.Count);
         Assert.Null(Assert.IsType<GuildUpdated>(changes[0]).Guild.Settings.SystemChannelId);
         Assert.IsType<ChannelDeleted>(changes[1]);

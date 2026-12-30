@@ -108,7 +108,8 @@ public sealed class PositionsAndDeleteRoleTests
 
         Assert.Equal([0, 9], roles.Select(r => r.RawPosition));
         Assert.Equal(0, discord.State.FindRole(guild.Id)!.Position);
-        Assert.Equal(first, Assert.IsType<RoleUpdated>(Assert.Single(Drain(subscription))).Role.Id);
+        var facts = Drain(subscription).WithoutAuditEntry(AuditLogAction.RolePositionUpdate);
+        Assert.Equal(first, Assert.IsType<RoleUpdated>(Assert.Single(facts)).Role.Id);
     }
 
     [Fact]
@@ -269,7 +270,7 @@ public sealed class PositionsAndDeleteRoleTests
         Assert.Equal([vips], (await rest.GetGuildUserAsync(guild.Id, alice, cancellationToken: Ct)).RoleIds);
         Assert.Empty((await rest.GetGuildUserAsync(guild.Id, bob, cancellationToken: Ct)).RoleIds);
         // One MemberUpdated per holder, then RoleDeleted (order observed, UR-024, 5).
-        var changes = Drain(subscription);
+        var changes = Drain(subscription).WithoutAuditEntry(AuditLogAction.RoleDelete);
         Assert.Equal(3, changes.Count);
         var members = changes
             .Take(2)

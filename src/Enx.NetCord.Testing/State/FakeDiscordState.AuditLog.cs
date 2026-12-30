@@ -135,6 +135,50 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
+    /// Records an entry that compares an object before and after, with changes only known once the operation has written
+    /// (<see cref="AuditChanges"/>). Without any change nothing is recorded, and the ID of the draft stays unused. Never refuses, never
+    /// allocates. Call only under the lock, after the writes and the facts of the operation.
+    /// </summary>
+    private void RecordAuditUnderLock(AuditDraft? draft, ImmutableArray<AuditChange> changes)
+    {
+        if (draft is not null && !changes.IsEmpty)
+        {
+            RecordAuditUnderLock(draft with { Entry = draft.Entry with { Changes = changes } });
+        }
+    }
+
+    // One permission overwrite of a channel (actions 13 to 15): the change is known before the write, so a list written back as it was
+    // allocates nothing. Null when nobody signs or nothing differs.
+    private AuditDraft? PrepareOverwriteAuditUnderLock(
+        GuildEntity guild,
+        ulong channelId,
+        PermissionOverwriteValue? before,
+        PermissionOverwriteValue? after
+    )
+    {
+        var changes = AuditChanges.Overwrite(before, after);
+        if (changes.IsEmpty)
+        {
+            return null;
+        }
+
+        var action =
+            before is null ? AuditLogAction.ChannelOverwriteCreate
+            : after is null ? AuditLogAction.ChannelOverwriteDelete
+            : AuditLogAction.ChannelOverwriteUpdate;
+        var overwrite = after ?? before!;
+        var roleName = overwrite.Kind == PermissionOverwriteKind.Role ? _roles[overwrite.TargetId].Name : null;
+        return PrepareAuditUnderLock(
+            guild,
+            action,
+            channelId,
+            instant: null,
+            new(Id: overwrite.TargetId, Type: overwrite.Kind, RoleName: roleName),
+            changes
+        );
+    }
+
+    /// <summary>
     /// Reads the audit log of a guild (<c>GET /guilds/{guild_id}/audit-logs</c>). The <see cref="StateCaller.Bot"/> caller needs
     /// <c>VIEW_AUDIT_LOG</c>. An entry older than 45 days on the fake's clock is left out; nothing is removed by a read.
     /// </summary>

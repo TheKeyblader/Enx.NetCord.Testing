@@ -611,6 +611,7 @@ internal sealed partial class FakeDiscordState
 
             var now = ReadClock();
             var id = ResolveNewId(input.Id, now);
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.RoleCreate, id, now);
             _assigned.Add(id);
 
             // Default: Discord puts a created role at position 1, just above @everyone, and renumbers nothing (observed, UR-024). The seed
@@ -634,6 +635,7 @@ internal sealed partial class FakeDiscordState
 
             var snapshot = role.ToSnapshot();
             Publish(new RoleCreated(NextChangeNumber(), snapshot));
+            RecordAuditUnderLock(audit, AuditChanges.Role(null, snapshot));
             return snapshot;
         }
     }

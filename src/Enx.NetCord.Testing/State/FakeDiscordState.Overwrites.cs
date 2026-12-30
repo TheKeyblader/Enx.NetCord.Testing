@@ -61,7 +61,10 @@ internal sealed partial class FakeDiscordState
             var overwrites = index < 0 ? channel.Overwrites.Add(overwrite) : channel.Overwrites.SetItem(index, overwrite);
             if (index < 0 || channel.Overwrites[index] != overwrite)
             {
+                var stored = index < 0 ? null : channel.Overwrites[index];
+                var audit = PrepareOverwriteAuditUnderLock(guild, channel.Id, stored, overwrite);
                 PublishOverwritesUnderLock(guild, channel, overwrites);
+                RecordAuditUnderLock(audit);
             }
 
             return true;
@@ -97,7 +100,10 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.UnknownOverwrite, targetId);
             }
 
-            PublishOverwritesUnderLock(_guilds[channel.GuildId!.Value], channel, channel.Overwrites.RemoveAt(index));
+            var guild = _guilds[channel.GuildId!.Value];
+            var audit = PrepareOverwriteAuditUnderLock(guild, channel.Id, channel.Overwrites[index], after: null);
+            PublishOverwritesUnderLock(guild, channel, channel.Overwrites.RemoveAt(index));
+            RecordAuditUnderLock(audit);
             return true;
         }
     }
@@ -249,6 +255,30 @@ internal sealed partial class FakeDiscordState
         // ADMINISTRATOR is not given by an overwrite: a category that allows it dispenses nobody.
         var held = parent is null ? inGuild : inGuild | (ChannelPermissionsUnderLock(guild, parent, bot) & ~AdministratorPermission);
         return CheckGrantedBits(caller, granted, held, resourceId);
+    }
+
+    // The entries of a whole list that replaces another: the overwrites added or modified, in the order of the new list, then those removed,
+    // in the order of the old one (hypothesis, UR-244). Read before the list is written.
+    private List<AuditDraft?> PrepareOverwriteListAuditUnderLock(
+        GuildEntity guild,
+        ulong channelId,
+        ImmutableArray<PermissionOverwriteValue> stored,
+        ImmutableArray<PermissionOverwriteValue> replacement
+    )
+    {
+        var drafts = new List<AuditDraft?>();
+        foreach (var overwrite in replacement)
+        {
+            var index = IndexOfTarget(stored, overwrite.TargetId);
+            drafts.Add(PrepareOverwriteAuditUnderLock(guild, channelId, index < 0 ? null : stored[index], overwrite));
+        }
+
+        foreach (var removed in stored.Where(overwrite => IndexOfTarget(replacement, overwrite.TargetId) < 0))
+        {
+            drafts.Add(PrepareOverwriteAuditUnderLock(guild, channelId, removed, after: null));
+        }
+
+        return drafts;
     }
 
     /// <summary>

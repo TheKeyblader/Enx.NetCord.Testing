@@ -2,6 +2,8 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using Enx.NetCord.Testing.Rest.Routes.Channels;
+using Enx.NetCord.Testing.Rest.Routes.Roles;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
@@ -40,10 +42,36 @@ internal static class AuditLogWire
             ChannelId = options.ChannelId?.ToString(CultureInfo.InvariantCulture),
             Count = options.Count?.ToString(CultureInfo.InvariantCulture),
             MessageId = options.MessageId?.ToString(CultureInfo.InvariantCulture),
+            Id = options.Id?.ToString(CultureInfo.InvariantCulture),
+            Type = options.Type is { } type ? ((int)type).ToString(CultureInfo.InvariantCulture) : null,
+            RoleName = options.RoleName,
         };
 
-    // The JSON form of a typed value: that of the field of the object it comes from.
-    private static JsonElement ToJson(AuditValue value)
+    // The JSON form of a typed value: that of the field of the object it comes from. An object or a list of objects is written with the
+    // DTOs of the routes of that object.
+    private static JsonElement ToJson(AuditValue value) =>
+        value switch
+        {
+            AuditRoleColors colors => JsonSerializer.SerializeToElement(
+                RoleWire.ToColors(colors.Primary, colors.Secondary, colors.Tertiary),
+                FakeDiscordJsonContext.Default.GuildRoleColorsResponse
+            ),
+            AuditOverwrites overwrites => JsonSerializer.SerializeToElement(
+                ChannelWire.ToOverwrites(overwrites.Items),
+                FakeDiscordJsonContext.Default.ListPermissionOverwriteResponse
+            ),
+            AuditForumTags tags => JsonSerializer.SerializeToElement(
+                ChannelWire.ToTags(tags.Items),
+                FakeDiscordJsonContext.Default.ListForumTagResponse
+            ),
+            AuditForumReactionEmoji reaction => JsonSerializer.SerializeToElement(
+                ChannelWire.ToReactionEmoji(reaction.Emoji),
+                FakeDiscordJsonContext.Default.ForumReactionEmojiResponse
+            ),
+            _ => WriteJson(value),
+        };
+
+    private static JsonElement WriteJson(AuditValue value)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
@@ -58,6 +86,21 @@ internal static class AuditLogWire
                     break;
                 case AuditInstant instant:
                     writer.WriteStringValue(instant.Value.ToString("O", CultureInfo.InvariantCulture));
+                    break;
+                case AuditInteger integer:
+                    writer.WriteNumberValue(integer.Value);
+                    break;
+                case AuditUInt64 number:
+                    writer.WriteStringValue(number.Value.ToString(CultureInfo.InvariantCulture));
+                    break;
+                case AuditTexts texts:
+                    writer.WriteStartArray();
+                    foreach (var item in texts.Items)
+                    {
+                        writer.WriteStringValue(item);
+                    }
+
+                    writer.WriteEndArray();
                     break;
                 case AuditNamedObjects objects:
                     writer.WriteStartArray();

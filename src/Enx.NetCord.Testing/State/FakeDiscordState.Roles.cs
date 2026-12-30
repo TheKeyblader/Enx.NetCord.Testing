@@ -138,6 +138,9 @@ internal sealed partial class FakeDiscordState
                 return grant;
             }
 
+            var before = role.ToSnapshot();
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.RoleUpdate, role.Id, instant: null);
+
             var changed = false;
             if (input.Name is { } name && !string.Equals(role.Name, name, StringComparison.Ordinal))
             {
@@ -198,6 +201,7 @@ internal sealed partial class FakeDiscordState
                 Publish(new RoleUpdated(NextChangeNumber(), snapshot));
             }
 
+            RecordAuditUnderLock(audit, AuditChanges.Role(before, snapshot));
             return snapshot;
         }
     }
@@ -258,6 +262,17 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
+            // What the audit log counts is known before the first write, as its entry is prepared before it: the roles whose last position
+            // in the batch differs.
+            var moved = entries
+                .Where(entry => entry.RoleId != guild.Id && entry.Position is not null)
+                .GroupBy(entry => entry.RoleId)
+                .Count(role => role.Last().Position != _roles[role.Key].Position);
+            var audit =
+                moved == 0
+                    ? null
+                    : PrepareAuditUnderLock(guild, AuditLogAction.RolePositionUpdate, targetId: null, instant: null, new(Count: moved));
+
             var before = new Dictionary<ulong, int>();
             var order = new List<ulong>();
             foreach (var entry in entries)
@@ -283,6 +298,7 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
+            RecordAuditUnderLock(audit);
             return guild.RoleIds.Select(id => _roles[id].ToSnapshot()).ToImmutableArray();
         }
     }
@@ -330,6 +346,8 @@ internal sealed partial class FakeDiscordState
             }
 
             var snapshot = role.ToSnapshot();
+            // One entry for the role: what it takes with it (memberships, overwrites, emoji restrictions) has none.
+            var audit = PrepareAuditUnderLock(guild, AuditLogAction.RoleDelete, role.Id, instant: null);
             RemoveRoleUnderLock(guild, role.Id);
 
             foreach (var userId in guild.MemberUserIds)
@@ -347,6 +365,7 @@ internal sealed partial class FakeDiscordState
             }
 
             Publish(new RoleDeleted(NextChangeNumber(), snapshot));
+            RecordAuditUnderLock(audit, AuditChanges.Role(snapshot, null));
             return true;
         }
     }

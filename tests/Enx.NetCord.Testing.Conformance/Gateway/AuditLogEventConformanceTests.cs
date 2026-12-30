@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
+using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
@@ -50,15 +52,71 @@ public sealed class AuditLogEventConformanceTests
         await client.Rest.UnbanGuildUserAsync(guild.Id, bob, properties, Ct);
         await discord.Gateway.FlushAsync(Ct).WaitAsync(Guard, Ct);
 
+        AssertEntries(discord, guild.Id, [24, 25, 72, 20, 22, 23]);
+    }
+
+    /// <summary>M4-REST-08D: the guild, the channels, the overwrites, the roles and the positions, with every type of value in <c>changes</c>.</summary>
+    [Theory, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE")]
+    [InlineData("tidy")]
+    [InlineData(null)]
+    public async Task Entries_OfTheStructureOfAGuild_HaveTheShapeOfTheResourceAndTheirGuild(string? reason)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.GuildModeration });
+        var received = new ConcurrentQueue<AuditLogEvent>();
+        client.GuildAuditLogEntryCreate += entry =>
+        {
+            received.Enqueue(entry.ActionType);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct).WaitAsync(Guard, Ct);
+        var rest = client.Rest;
+        var properties = new RestRequestProperties { AuditLogReason = reason };
+
+        await rest.ModifyGuildAsync(guild.Id, o => o.Name = "Renamed", properties, Ct);
+        var role = await rest.CreateGuildRoleAsync(guild.Id, new() { Name = "Muted" }, properties, Ct);
+        var forum = await rest.CreateGuildChannelAsync(
+            guild.Id,
+            new("help", ChannelType.ForumGuildChannel)
+            {
+                AvailableTags = [new("bug")],
+                DefaultReactionEmoji = EmojiProperties.Standard("👍"),
+            },
+            properties,
+            Ct
+        );
+        await rest.ModifyGuildChannelAsync(forum.Id, o => o.Name = "support", properties, Ct);
+        var overwrite = new PermissionOverwriteProperties(role.Id, PermissionOverwriteType.Role) { Denied = Permissions.SendMessages };
+        await rest.ModifyGuildChannelPermissionsAsync(forum.Id, overwrite, properties, Ct);
+        overwrite.Allowed = Permissions.AddReactions;
+        await rest.ModifyGuildChannelPermissionsAsync(forum.Id, overwrite, properties, Ct);
+        await rest.DeleteGuildChannelPermissionAsync(forum.Id, role.Id, properties, Ct);
+        await rest.ModifyGuildRoleAsync(guild.Id, role.Id, o => o.Hoist = true, properties, Ct);
+        await rest.ModifyGuildRolePositionsAsync(guild.Id, [new(role.Id) { Position = 7 }], properties, Ct);
+        await rest.ModifyGuildChannelPositionsAsync(guild.Id, [new(forum.Id) { Position = 4 }], properties, Ct);
+        await rest.DeleteChannelAsync(forum.Id, properties, Ct);
+        await rest.DeleteGuildRoleAsync(guild.Id, role.Id, properties, Ct);
+        await discord.Gateway.FlushAsync(Ct).WaitAsync(Guard, Ct);
+
+        AssertEntries(discord, guild.Id, [1, 30, 10, 11, 13, 14, 15, 31, 33, 16, 12, 32]);
+
+        // NetCord has no name for the two actions on positions: a bot reads their number.
+        Assert.Equal([33, 16], received.Where(static action => !Enum.IsDefined(action)).Select(static action => (int)action));
+    }
+
+    private static void AssertEntries(FakeDiscord discord, ulong guildId, int[] actions)
+    {
         var entries = discord
             .Recorded.GatewayFrames.Where(static frame => frame.EventName == "GUILD_AUDIT_LOG_ENTRY_CREATE")
             .Select(static frame => frame.Data!.Value)
             .ToArray();
-        Assert.Equal([24, 25, 72, 20, 22, 23], entries.Select(static entry => entry.GetProperty("action_type").GetInt32()));
+        Assert.Equal(actions, entries.Select(static entry => entry.GetProperty("action_type").GetInt32()));
         Assert.All(entries, entry =>
         {
             // « Guild Audit Log Entry Create Event Extra Fields »: guild_id, and the rest is the resource.
-            Assert.Equal(ThreadShape.Id(guild.Id), entry.GetProperty("guild_id").GetString());
+            Assert.Equal(ThreadShape.Id(guildId), entry.GetProperty("guild_id").GetString());
             ThreadShape.Conforms(WithoutGuild(entry), "AuditLogEntryResponse");
         });
     }

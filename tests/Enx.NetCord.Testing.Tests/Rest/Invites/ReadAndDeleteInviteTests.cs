@@ -298,8 +298,9 @@ public sealed class ReadAndDeleteInviteTests
         var read = await Assert.ThrowsAsync<RestException>(() => rest.GetInviteAsync(gone.Code, cancellationToken: Ct));
         AssertError(read, HttpStatusCode.NotFound, 10006);
         Assert.Equal([stays.Code], (await rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct)).Select(i => i.Code));
+        // The invites that go with the channel have no audit log entry of their own.
         Assert.Collection(
-            Drain(subscription),
+            Drain(subscription).WithoutAuditEntry(AuditLogAction.ChannelDelete),
             change => Assert.Equal(gone.Code, Assert.IsType<InviteDeleted>(change).Invite.Code),
             change => Assert.Equal(doomed.Id, Assert.IsType<ChannelDeleted>(change).Channel.Id)
         );
