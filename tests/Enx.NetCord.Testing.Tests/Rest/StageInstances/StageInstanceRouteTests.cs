@@ -125,12 +125,12 @@ public sealed class StageInstanceRouteTests
         var started = await c.ModifyAsync(scheduled.Id, options => options.Status = GuildScheduledEventStatus.Active);
 
         var stage = await ReadAsync(c);
+        Assert.Equal($"{scheduled.Id}", c.LastResponse.GetProperty("guild_scheduled_event_id").GetString());
         // SE14, a hypothesis (UR-240): the entity of an active stage event is its stage instance.
         Assert.Equal(stage.Id, started.EntityId);
         Assert.Equal(stage.Id, (await c.GetAsync(scheduled.Id)).EntityId);
         Assert.Equal(stage.Id, Assert.Single(await c.ListAsync()).EntityId);
         Assert.Equal(("Keynote", StageInstancePrivacyLevel.GuildOnly), (stage.Topic, stage.PrivacyLevel));
-        Assert.Equal($"{scheduled.Id}", c.LastResponse.GetProperty("guild_scheduled_event_id").GetString());
 
         // Renaming the active event leaves the topic as it is.
         await c.ModifyAsync(scheduled.Id, options => options.Name = "Renamed");

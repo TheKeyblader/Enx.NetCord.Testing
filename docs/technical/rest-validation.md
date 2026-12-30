@@ -2262,6 +2262,90 @@ Hypothèses propres au lot 05B, qu'UR-192 ne teste pas (**UR-201**) :
 - dans le lot de positions de rôles, la position d'arrivée est jugée comme le rôle, et une entrée sans `position` l'est
   aussi.
 
+## Journal d'audit — à implémenter (M4-REST-08A à 08F)
+
+Décision : [ADR 0023](../adr/0023-audit-log.md) (proposée). Rien n'est livré. Modèle, origine d'une entrée,
+enregistreur, lecture et table des actions par opération : [`state.md`](state.md), section de même nom. Code attendu :
+`Rest/Routes/AuditLog/` (route, lecteur de query, rendu), deux retouches de `RestPipeline` (08A), puis rien d'autre dans
+`Rest/` : les lots 08B à 08F n'écrivent que dans l'état et le seed.
+
+### Route (08A)
+
+`GET /guilds/{guild_id}/audit-logs` : sous-ressource de guilde (`RouteScope.Guild`, profil `Denied`), permission
+**déclarée** `RoutePermissions.ViewAuditLog` (à ajouter : `VIEW_AUDIT_LOG`), lecteur de query déclaré par la liaison,
+aucun corps. Ordre : forme du chemin et de la query (un seul `50035`), puis `10004` ou `50001` (AL1), puis `50013`,
+puis `ListAuditLog`. Ligne à ajouter à « Permission par route » : `GET …/audit-logs`, déclarée, rien dans l'opération.
+
+| Paramètre | Lecteur | Règle |
+| --- | --- | --- |
+| `user_id`, `target_id`, `before`, `after` | `ReadQuerySnowflake` | `target_id` : dans la spec, pas dans les docs (AL3) |
+| `action_type` | entier | une valeur de `AuditLogActionTypes` de la spec, sinon `BASE_TYPE_CHOICES` (`FormatChoices`) ; une action que le fake ne produit pas rend une liste vide (AL2) |
+| `limit` | `ReadQueryInteger`, 1 à 100 | 50 par défaut |
+
+Succès : 200. NetCord (`GetGuildAuditLogAsync`) envoie `user_id` et `action_type` s'ils sont donnés, puis `limit=100`,
+puis `before=` l'ID de la dernière entrée reçue ; il s'arrête à une page incomplète. Avec `Direction = After` il part
+de `after=0`.
+
+### Rendu (08A)
+
+DTO dans `Serialization/`, contexte `FakeDiscordJsonContext`. Le DTO d'entrée sert aussi au dispatch, qui lui ajoute
+`guild_id` ([`gateway.md`](gateway.md)).
+
+- **Réponse** : huit tableaux **toujours présents** (requis par la spec ; NetCord en fait huit dictionnaires et lève sur
+  un `null` ou un ID en double) : `audit_log_entries`, `users`, `webhooks`, `threads`, `guild_scheduled_events`,
+  `auto_moderation_rules`, et `integrations`, `application_commands`, toujours vides (AL4).
+- **Entrée** : `id`, `action_type`, `user_id`, `target_id` (chaîne ou `null`, toujours présent) ; `changes` omis quand
+  il est vide, `options` et `reason` omis quand ils sont nuls.
+- **`options`** : toutes les valeurs sont des **chaînes** (spec : `additionalProperties: string`), nombres compris :
+  `"count": "3"`, `"type": "0"`. NetCord les relit en nombres.
+- **Changement** : `key` ; `old_value` et `new_value` omis quand le côté est absent (documenté). La valeur est écrite
+  par un `Utf8JsonWriter`, d'après le type de l'`AuditValue`, dans la forme du champ de l'objet : Snowflake et
+  permissions en chaîne, instant ISO 8601, overwrite comme dans le salon. Aucune réflexion.
+- **Objets liés** : le DTO que la route de l'objet rend déjà ; un webhook sans `token` (AL4). `users` contient toujours
+  l'auteur de chaque entrée rendue : `RestAuditLogEntry.User` lève sinon.
+
+### Raison (08A)
+
+| Règle | Où | Statut |
+| --- | --- | --- |
+| en-tête décodé de son encodage URL ; un échappement mal formé est gardé tel quel | `RestPipeline.ReadAuditLogReason`, déjà livré | documenté (« URL-encoded UTF-8 characters ») |
+| vide ou fait d'espaces ⇒ pas de raison | origine posée par le pipeline | hypothèse (AL12) |
+| plus de 512 points de code ⇒ 400 `50035`, `reason` : `BASE_TYPE_MAX_LENGTH`, « Must be 512 or fewer in length. » | `RestPipeline`, après le validateur de la route et avant la portée tardive et l'interception ; réponse à part, jamais réunie aux erreurs du corps. Jugée sur les **seules requêtes qui reçoivent une origine** (`state.md`, « Origine ») : appelant bot, méthode autre que `GET`, route sans jeton ; ailleurs l'en-tête est ignoré, quelle que soit sa longueur | borne documentée ; forme, rang et étendue (toute écriture, journalisée ou non ; jamais un `GET`) : hypothèse (AL12) |
+| `reason` dans un corps ou une query : ignoré, comme toute clé inconnue | validateurs, rien à faire | documenté (`change-log.mdx`, v10) |
+| la raison va à l'entrée de toute opération qui en écrit une | origine | documenté pour les routes que les docs citent ; `DELETE` d'un message, d'un événement planifié et les routes de pins dépréciées : hypothèse (AL12) |
+
+Le pipeline pose l'origine autour de l'appel du handler pour une écriture du bot hors route à jeton (`state.md`,
+« Origine ») : à écrire dans [`rest-pipeline.md`](rest-pipeline.md), « Étapes d'une tentative », par 08A. La raison d'un ban reste lue
+par `BanValidators` : le ban et son entrée la partagent. La note « `X-Audit-Log-Reason` […] rien n'est stocké » de
+« Événements planifiés, stages et auto-modération » tombe avec 08F.
+
+### Hypothèses
+
+Chacune garde sa ligne de parité 🟡 « à confirmer » ; « sonde » : jouable par le bot seul (MP-AUDIT-01).
+
+| # | Règle du fake | Statut | Test manuel |
+| --- | --- | --- | --- |
+| AL1 | guilde inconnue 404 `10004`, sans le bot 403 `50001`, sans `VIEW_AUDIT_LOG` 403 `50013` | permission documentée ; statuts : hypothèse | sonde : lire sans la permission |
+| AL2 | `action_type` hors de la liste ⇒ 400 `50035` ; `limit` 0 ou 101 ⇒ `50035` | hypothèse | sonde : `action_type=9999`, `limit=0` |
+| AL3 | `before` et `after` ensemble : `before` seul ; `target_id` filtre | ordre de chaque curseur documenté ; le reste : hypothèse (spec seule pour `target_id`) | sonde : les deux curseurs, puis `target_id` |
+| AL4 | `users` = auteurs et utilisateurs visés ; webhooks sans `token` ; objets supprimés absents ; `integrations` et `application_commands` vides | fils : documenté (note de « Audit Log Structure ») ; le reste : hypothèse | sonde : relever les huit listes après un ban, un webhook créé puis supprimé |
+| AL5 | pas d'entrée sans effet ; pas d'entrée de modification sans clé changée | hypothèse | sonde : `PATCH` d'un rôle avec son nom actuel |
+| AL6 | n'écrivent rien : message supprimé par son auteur, départ, purge et expulsion d'un ban, contenu d'un salon supprimé, membres d'un rôle supprimé, ban répété, archivage et expirations | hypothèse | sonde : chaque geste, puis lecture |
+| AL7 | fusion : même action, auteur, cible et salon, moins de 5 minutes après la **création** de l'entrée ; `count` additionné ; ID et raison gardés | fusion et absence d'event documentées ; clé, durée et fenêtre fixe : hypothèse (durée rapportée par des tiers) | sonde : deux suppressions à 10 s, puis une troisième après 6 min ; deux salons |
+| AL8 | cible de 72, 74, 75 : l'auteur du message ; de 73 : le salon ; de 26 et 27 : `null` ; de 83 à 85 : la scène, par son ID, le salon étant dans `options.channel_id` | `options` documentées ; cibles : hypothèse | sonde : relever `target_id` (83 à 85 : dans une guilde de test qui a un salon stage) |
+| AL9 | un `PATCH` de membre donne 24, puis 25, puis 26 ou 27, une entrée chacune au plus | hypothèse | sonde : pseudo et rôle dans un même `PATCH` |
+| AL10 | le pseudo du bot par `…/members/@me` écrit 24, auteur = cible | hypothèse | sonde |
+| AL11 | `bulk-ban` : une entrée 22 par banni, même raison | hypothèse | sonde : deux utilisateurs |
+| AL12 | raison : vide = absente ; 513 caractères ⇒ `50035` sur une écriture du bot, ignorée sur un `GET` et sur une route à jeton ; prise par `DELETE` d'un message | hypothèse | sonde : 513 caractères sur une expulsion (attendu 400), sur un `GET` (attendu 200) et sur une écriture non journalisée (attendu 400) ; raison sur `DELETE` d'un message d'autrui |
+| AL13 | clés de `changes` : pour les actions de comparaison, les champs stockés, non nuls à la création et à la suppression ; pour 24, `nick`, `communication_disabled_until`, `mute`, `deaf` ; pour 13 à 15, `id`, `type`, `allow`, `deny` | hypothèse (« none are guaranteed ») ; seules `$add` et `$remove` de 25 sont documentées | sonde : créer, modifier, supprimer un salon et un rôle ; pseudo et timeout d'un membre ; overwrite posé, modifié, retiré ; relever les clés |
+| AL14 | l'event suit ceux du geste ; `VIEW_AUDIT_LOG` jugée au moment du fait | réserve documentée ; ordre et instant : hypothèse (UR-210 pour l'instant) | sonde : capture Gateway d'un ban et d'une expulsion |
+| AL15 | une entrée de plus de 45 jours n'est plus rendue | durée documentée ; borne stricte : hypothèse | non jouable |
+| AL16 | positions : actions 16 et 33 avec `count`, sans `changes`, ni 11 ni 31 | types documentés ; qui les écrit : hypothèse | sonde : lot de positions de salons et de rôles |
+| AL17 | `permission_overwrites` d'un `PATCH` de salon : une entrée 13, 14 ou 15 par overwrite, en plus de 11 pour le reste | hypothèse | sonde |
+| AL18 | exécutions d'auto-modération (143 à 145) : `user_id` et `target_id` sont le membre | hypothèse | manuel : faire bloquer le message d'un compte de test |
+| AL19 | un webhook modifié ou supprimé par son jeton n'écrit pas d'entrée, même si la requête porte aussi le jeton du bot | hypothèse | sonde : `PATCH` puis `DELETE` par le jeton, avec et sans `Authorization` |
+| AL20 | 25 : **une entrée par requête**, avec au plus un `$add` et un `$remove`, chacun portant le tableau de ses rôles ; un `PATCH` qui donne un rôle et en retire un autre écrit une entrée à deux changements, `$add` d'abord | clés et forme documentées (« `$add` and `$remove` as keys », « `new_value` is an array of objects », une entrée = « a single administrative action ») ; NetCord range `Changes` par clé. **Tension déclarée** avec la phrase « in `MEMBER_ROLE_UPDATE` events there is only one change: a member is either added or removed from a specific role », qui décrit le cas d'un seul rôle : le nombre d'entrées pour plusieurs rôles et l'ordre des deux clés sont une hypothèse | sonde : un `PATCH` de `roles` qui donne un rôle et en retire un autre (attendu une entrée 25, `$add` et `$remove` à un rôle chacun), puis un qui en donne deux (attendu une entrée, `$add` à deux rôles) ; si la sonde rend une entrée par rôle, la phrase « only one change » l'emporte |
+
 ## Observé, extrapolé, à confirmer
 
 Les identifiants O et E sont ceux que citent le code, les tests et les matrices de parité
@@ -2319,5 +2403,6 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
 | M4-REST-07C | ADR 0022 : cinq routes de règles, leurs corps, une erreur et leurs lignes de « Permission par route » (« Événements planifiés, stages et auto-modération ») |
+| M4-REST-08A | ADR 0023 : `GET /guilds/{guild_id}/audit-logs`, son rendu, la borne de 512 de `X-Audit-Log-Reason` et sa ligne de « Permission par route » (« Journal d'audit ») ; 08B à 08F n'y changent que le statut des hypothèses |
 | M4-REST-03B | `guild_scheduled_event` de `GET /invites/{code}` : rendu quand `guild_scheduled_event_id` nomme un événement `SCHEDULED` ou `ACTIVE` de la guilde de l'invitation, omis sans erreur sinon (ADR 0022, § 7) |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |

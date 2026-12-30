@@ -2645,6 +2645,42 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-245 — Journal d'audit : ordre de l'event et clés de `changes` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-23, ADR 0023 ; hypothèses AL13, AL14, AL18 de `docs/technical/rest-validation.md`
+- **Concerne** : `GUILD_AUDIT_LOG_ENTRY_CREATE` (M4-REST-08C), `changes` (M4-REST-08B, 08D)
+- **Procédure** : 1. capture Gateway d'un ban et d'une expulsion ; 2. relever les clés de `changes` à la création, à la modification et à la suppression d'un salon et d'un rôle, puis pour un pseudo, un timeout et un overwrite ; 3. faire bloquer par une règle d'auto-modération le message d'un compte de test.
+- **Résultat attendu** : 1. l'event du journal après `GUILD_BAN_ADD` et `GUILD_MEMBER_REMOVE` ; 2. clés du tableau de `docs/technical/state.md`, « Journal d'audit » ; 3. `user_id` = `target_id` = ce membre.
+- **Réponse** : _(à remplir)_
+
+### UR-244 — Journal d'audit : cibles, silences et fusion (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-23, ADR 0023 ; hypothèses AL5 à AL11, AL16, AL17, AL19, AL20 de `docs/technical/rest-validation.md`
+- **Concerne** : entrées écrites par les mutations (M4-REST-08A à 08F)
+- **Procédure** : 1. supprimer deux messages du même auteur à 10 s d'écart, puis un troisième après 6 min ; 2. relever `target_id` des actions 26, 72, 73, 74 et 83 à 85 ; 3. pseudo et rôle dans un même `PATCH` ; 4. `PATCH` de `roles` qui donne un rôle et en retire un autre, puis un qui en donne deux ; 5. `bulk-ban` de deux utilisateurs ; 6. message supprimé par son auteur, puis ban répété ; 7. `PATCH` puis `DELETE` d'un webhook par son jeton, avec et sans `Authorization`.
+- **Résultat attendu** : 1. une entrée, `count` 2, puis une seconde entrée ; 2. cible de 83 à 85 : l'ID de la scène ; 3. deux entrées, 24 puis 25 ; 4. une seule entrée 25 par requête, avec `$add` et `$remove`, puis `$add` à deux rôles (une phrase des docs, « only one change », peut faire attendre une entrée par rôle) ; 5. deux entrées ; 6. aucune ; 7. aucune.
+- **Réponse** : _(à remplir)_
+
+### UR-243 — Journal d'audit : lecture et raison (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-23, ADR 0023 ; hypothèses AL1 à AL4, AL12 de `docs/technical/rest-validation.md`
+- **Concerne** : `GET /guilds/{guild_id}/audit-logs`, `X-Audit-Log-Reason` (M4-REST-08A)
+- **Procédure** : 1. lire sans *View Audit Log* ; 2. `action_type=9999`, puis `limit=0` ; 3. `before` et `after` ensemble ; 4. raison de 513 caractères sur une expulsion, sur un `GET`, puis sur une écriture non journalisée ; 5. raison sur le `DELETE` du message d'autrui ; 6. relever les huit listes après un ban.
+- **Résultat attendu** : 1. 403 `50013` ; 2. 400 `50035` ; 3. `before` seul compte ; 4. 400 `50035` sur `reason`, 200, 400 ; 5. raison présente dans l'entrée ; 6. huit listes toujours présentes.
+- **Réponse** : _(à remplir)_
+
+### UR-242 — Journal d'audit : API et limites (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-23, ADR 0023 (« Proposée »)
+- **Concerne** : `Ban`, `RemoveMember`, `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`, `SetMemberMute`, `SetMemberDeaf`, `DeleteInvite`, `DeleteMessage` ; M4-REST-08A à 08F
+- **Hypothèse / décision** : 1. neuf gestes du seed prennent `moderatorId` et `reason`, facultatifs ; un geste sans modérateur n'écrit aucune entrée, alors que Discord en écrit une. Un modérateur qui agit sur lui-même écrit une entrée, sauf départ et message supprimé par son auteur. 2. Le test lit le journal par `GetGuildAuditLogAsync` et l'event : ni lecteur `discord.AuditLog`, ni assertion dédiée. 3. Suppressions répétées réunies en une entrée pendant cinq minutes (durée rapportée par des tiers) ; rétention de 45 jours appliquée à la lecture. 4. `changes` tirés des champs que le fake garde ; actions 21, 28, 41, 80 à 82, 121, 130 et suivantes jamais produites. 5. Raison de plus de 512 caractères refusée sur toute écriture du bot. 6. Un bot connecté avec *Guild Moderation* reçoit un event de plus par geste journalisé : un test qui compte les events peut changer.
+- **Alternative** : propriétaire de la guilde pour auteur par défaut ; une portée `ActingAs(membre)`.
+- **Réponse** : _(à remplir)_
+
 ### UR-241 — Auto-modération : refus et déclenchement (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -2659,8 +2695,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Statut** : Ouvert
 - **Origine** : M4-ADR-22, ADR 0022 § 4 et § 5 ; hypothèses SI1 à SI10 de `docs/technical/rest-validation.md`
 - **Concerne** : `/stage-instances`, `STAGE_INSTANCE_*` (M4-REST-07B, 07D)
-- **Procédure** : 1. ouvrir deux fois la même scène ; 2. `GET` d'un stage sans scène ; 3. démarrer un événement de stage ; 4. fermer sa scène ; 5. démarrer un événement de stage quand une scène est déjà ouverte ; 6. ouvrir une scène, changer son sujet, la fermer, puis lire les messages du salon ; 7. supprimer un salon stage dont l'événement est en cours.
-- **Résultat attendu** : 1. 400 `150006` ; 2. 404 `10067` ; 3. `STAGE_INSTANCE_CREATE` puis `GUILD_SCHEDULED_EVENT_UPDATE`, sujet égal au nom de l'événement ; 4. événement terminé ; 5. 400 `180002` ; 6. le fake n'écrit aucun message de type 27, 28, 29 ou 31 : relever ceux de Discord ; 7. `GUILD_SCHEDULED_EVENT_DELETE`, `STAGE_INSTANCE_DELETE`, puis `CHANNEL_DELETE`.
+- **Procédure** : 1. ouvrir deux fois la même scène ; 2. `GET` d'un stage sans scène ; 3. démarrer un événement de stage, et relever son `entity_id` ; 4. fermer sa scène ; 5. démarrer un événement de stage quand une scène est déjà ouverte ; 6. ouvrir une scène, changer son sujet, la fermer, puis lire les messages du salon ; 7. supprimer un salon stage dont l'événement est en cours ; 8. renommer un événement de stage en cours, puis lire la scène ; 9. ouvrir une scène avec le `guild_scheduled_event_id` d'un événement vocal ; 10. ouvrir, puis fermer la scène d'un événement avec un bot modérateur de scène sans *Create Events* ni *Manage Events* ; 11. `PATCH` et `DELETE` sans permission de modérateur, sur un salon sans scène ; 12. ouvrir une scène avec un `guild_scheduled_event_id` inconnu, puis d'un autre salon, puis valide.
+- **Résultat attendu** : 1. 400 `150006` ; 2. 404 `10067` ; 3. `STAGE_INSTANCE_CREATE` puis `GUILD_SCHEDULED_EVENT_UPDATE`, sujet égal au nom de l'événement, `entity_id` égal à l'ID de la scène ; 4. événement terminé ; 5. 400 `180002` ; 6. le fake n'écrit aucun message de type 27, 28, 29 ou 31 : relever ceux de Discord ; 7. `GUILD_SCHEDULED_EVENT_DELETE`, `STAGE_INSTANCE_DELETE`, puis `CHANNEL_DELETE` ; 8. sujet inchangé ; 9. 400 `50035`, code de champ à relever ; 10. événement démarré, puis terminé ; 11. 403 `50013`, et non 404 `10067` ; 12. 400 `50035` deux fois, puis 200 et événement en cours.
 - **Réponse** : _(à remplir)_
 
 ### UR-239 — Événements planifiés : dates, statuts, salon (`test-manuel`)

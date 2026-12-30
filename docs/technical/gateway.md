@@ -1058,6 +1058,43 @@ rôle retiré ou supprimé s'il portait un refus, permissions d'un rôle, dépla
 Tests : `ThreadDispatchTests` (vue, contenu, cache, intent, `RESUME`, shard), `ChannelVisibilityTests` (rang et
 `channel_ids` pour chaque geste).
 
+## Journal d'audit — à implémenter (M4-REST-08C)
+
+Décision : [ADR 0023](../adr/0023-audit-log.md), § 7 (proposée). Rien n'est livré. L'entrée, son fait, la fusion et la
+réserve de `VIEW_AUDIT_LOG` sont dans l'état (M4-REST-08A ; [`state.md`](state.md), section de même nom) : la Gateway
+ne fait que traduire, sans relire ni l'état ni une permission. Le lot retire le † de `GUILD_AUDIT_LOG_ENTRY_CREATE` dans
+la table des intents (`EventIntents` connaît déjà l'event, sous `GUILD_MODERATION`) et récrit cette section telle que
+livrée. Il ne tourne pas en même temps que M4-REST-07D ou 07E, qui écrivent les mêmes fichiers.
+
+| Fait | Dispatch | `d` |
+| --- | --- | --- |
+| `AuditLogEntryCreated` | `GUILD_AUDIT_LOG_ENTRY_CREATE` | l'entrée de la route ([`rest-validation.md`](rest-validation.md), « Journal d'audit », « Rendu ») et `guild_id` |
+
+- **Fichiers** : `Gateway/Dispatch/AuditLogDispatches.cs` et sa ligne dans la table de « Traduction ». Guilde du
+  dispatch : `GuildId` du fait, donc son shard. « Toujours de guilde ».
+- **Forme** : le DTO d'entrée de la route, avec `guild_id` en plus ; `target_id` toujours présent, `null` compris ;
+  `changes`, `options` et `reason` omis comme par la route ; les valeurs de `options` sont des chaînes. Aucun objet lié
+  (`users`…) : l'event ne porte que l'entrée (documenté).
+- **Intent** : `GUILD_MODERATION`, dans `AllNonPrivileged`, donc dans les intents par défaut de NetCord. Un bot
+  connecté sans y penser reçoit l'event dès que le lot est livré : ajuster les tests qui comptent les frames.
+- **Aucun filtre dans la Gateway** : sans `VIEW_AUDIT_LOG` au moment du fait, l'état ne le met pas en file ; un
+  `RESUME` rejoue ce qui l'a été.
+- **Jamais pour une fusion** : l'état ne publie rien quand une entrée absorbe un geste (documenté, « subsequent updates
+  currently do not fire a Gateway event »).
+- **Ordre**, fixé par l'état : après les dispatchs du geste (`GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`, `MESSAGE_DELETE`…)
+  et avant les `CHANNEL_UPDATE` que le suivi de la vue ajoute en fin de commit ; un `PATCH` de membre qui écrit
+  plusieurs entrées les envoie dans l'ordre 24, 25 (une seule, quel que soit le nombre de rôles), 26 ou 27 (AL9, AL14,
+  AL20).
+- **NetCord** : `GatewayClient.GuildAuditLogEntryCreate` rend un `AuditLogEntry` (`GuildId` lu de `guild_id`) ;
+  `Changes` est un dictionnaire par `key`, donc une clé n'y figure qu'une fois ; `ActionType` d'une action 16 ou 33
+  est une valeur sans nom de `AuditLogEvent`.
+
+Hypothèse AL14 : [`rest-validation.md`](rest-validation.md), « Journal d'audit ».
+
+Tests attendus, avec un vrai `GatewayClient` : `AuditLogDispatchTests` (forme, intent, shard, `RESUME`, rien pour une
+fusion, rien dans une guilde sans le bot), `ChannelVisibilityTests` (rien sans `VIEW_AUDIT_LOG`, timeout du bot
+compris).
+
 ## Sondages
 
 Décision : [ADR 0021](../adr/0021-polls.md), § 8 (proposée). Les faits, la passe des échéances et le silence d'un salon
@@ -1537,6 +1574,8 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 
 - **M4-REST-07D, 07E** : ADR 0022, § 8 : douze dispatchs, `guild_scheduled_events` et `stage_instances` de
   `GUILD_CREATE` (« Événements planifiés, stages et auto-modération »).
+- **M4-REST-08C** : ADR 0023, § 7 : `GUILD_AUDIT_LOG_ENTRY_CREATE` (« Journal d'audit ») ; après M4-REST-08A, hors de
+  M4-REST-07D et 07E.
 
 Les events non produits sont marqués † dans la table des intents.
 
