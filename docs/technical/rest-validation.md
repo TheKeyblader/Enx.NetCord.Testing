@@ -1888,9 +1888,9 @@ produit.
 
 `USE_EXTERNAL_EMOJIS` (amendement 19B de l'ADR 0019) : sans cette permission, l'emoji d'une autre guilde écrit dans
 `content` ou un Text Display est réduit à `:nom:`, sans erreur, à la création comme à l'édition par les routes de salon
-(premier message d'un post de forum compris) et par le jeton d'un webhook entrant. Les écritures d'une interaction gardent
-le texte envoyé (**à implémenter, PAR-PERM-06B**). Porteur, textes lus et hypothèses HE1 à HE6 : [`state.md`](state.md),
-« Emojis externes dans le texte d'un message ». Pour une réaction, c'est un refus (tableau des routes ci-dessus).
+(premier message d'un post de forum compris), par le jeton d'un webhook entrant et par une interaction (callbacks 4 et 7,
+followups, éditions par jeton). Porteur, textes lus et hypothèses HE1 à HE6 : [`state.md`](state.md), « Emojis externes
+dans le texte d'un message ». Pour une réaction, c'est un refus (tableau des routes ci-dessus).
 
 ### Overwrites de salon
 

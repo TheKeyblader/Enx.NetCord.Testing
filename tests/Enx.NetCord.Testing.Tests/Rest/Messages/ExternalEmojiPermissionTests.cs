@@ -320,27 +320,4 @@ public sealed class ExternalEmojiPermissionTests
 
         Assert.Equal(emojis.Sent, sent!.Content);
     }
-
-    // PAR-PERM-06B: what an interaction writes is not judged yet, even without the bit in its app_permissions.
-    [Fact]
-    [Parity("callback:4")]
-    public async Task InteractionResponse_WithoutThePermission_IsNotJudgedYet()
-    {
-        await using var f = Plain(Writer | Permissions.UseApplicationCommands);
-        var emojis = Emojis.Seed(f.Discord, f.Guild);
-        RestMessage? response = null;
-
-        await f
-            .Discord.Interactions.SlashCommand("ping", f.Guild.Member("alice"), f.General.Id)
-            .ExecuteAsync(
-                async interaction =>
-                {
-                    await interaction.SendResponseAsync(InteractionCallback.Message(emojis.Sent), cancellationToken: Ct);
-                    response = await interaction.GetResponseAsync(cancellationToken: Ct);
-                },
-                cancellationToken: Ct
-            );
-
-        Assert.Equal(emojis.Sent, response!.Content);
-    }
 }
