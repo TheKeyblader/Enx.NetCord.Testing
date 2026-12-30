@@ -1668,7 +1668,9 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
   `…/members/{user_id}` et le don d'un rôle, voir le tableau de visibilité), puis la permission `required` (aucune par
   défaut), puis `UnknownUser` si l'utilisateur
   n'existe pas dans le fake, sinon `UnknownMember` s'il existe sans être membre. Les routes qui rendent un membre reçoivent un `MemberDetails`
-  (adhésion **et** utilisateur détachés). Les deux codes sont observés (UR-019).
+  (adhésion **et** utilisateur détachés). Les deux codes sont observés (UR-019). Sur `GET` et `PATCH
+  …/members/{user_id}`, la route répond `10013` avant même l'accès, par un préalable du pipeline
+  ([`rest-pipeline.md`](rest-pipeline.md), « Ordre de la portée ») ; `ResolveMember` garde son ordre.
 - **`AddMember(caller, AddMemberInput)`** : accès (profil `Denied`), `UnknownUser`, `UserBanned`,
   `MemberAlreadyExists`, premier rôle inconnu (`UnknownRole`, `@everyone` ignoré), administrateur avec un
   timeout (`MissingPermissions`), puis l'adhésion (`JoinedAt` donné en UTC, sinon l'horloge) et `MemberAdded`.

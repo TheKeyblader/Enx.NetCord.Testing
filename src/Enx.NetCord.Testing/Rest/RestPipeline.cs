@@ -168,9 +168,9 @@ internal sealed class RestPipeline(RestPipelineContext context)
             attempt.PendingAttachment = new PendingRestAttachment(attacher, fakeRequest);
         }
 
-        // Step 2 bis (ADR 0005, amendments 05C and 05I): a route that declares a scope judges the form of its path and query, then resolves
-        // its guild or channel, access included, before or after the validation of the body as its binding says. Whichever refuses, the
-        // request never consumes an interception rule.
+        // Step 2 bis (ADR 0005, amendments 05C and 05I): a route that declares a scope judges the form of its path and query, then its
+        // precondition when it has one, then resolves its guild or channel, access included, before or after the validation of the body as
+        // its binding says. Whichever refuses, the request never consumes an interception rule.
         if (entry.Scope is { } routeScope)
         {
             var (formRequest, formError) = ReadRouteForm(entry, fakeRequest);
@@ -182,6 +182,14 @@ internal sealed class RestPipeline(RestPipelineContext context)
 
             fakeRequest = formRequest;
             Track(attempt, fakeRequest);
+
+            // Step 2 bis b (amendment 05I, point 5): the resource of the path that Discord judges before the access and the body.
+            if (entry.Precondition?.Invoke(fakeRequest) is { } unmet)
+            {
+                MarkRefused(attempt, entry, fakeRequest, unmet.Status, unmet.Code);
+                return WithOrdinaryHeaders(FakeRestResponse.From(unmet), entry);
+            }
+
             if (
                 routeScope.Order == RouteScopeOrder.BeforeValidation
                 && ApplyScope(attempt, entry, routeScope, ref fakeRequest) is { } early

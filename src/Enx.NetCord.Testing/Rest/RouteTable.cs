@@ -98,6 +98,10 @@ internal sealed class RouteTable
             {
                 problems.Add($"binding '{binding.Key}' declares a query reader without a scope: it would never run");
             }
+            else if (binding is { Scope: null, Precondition: not null })
+            {
+                problems.Add($"binding '{binding.Key}' declares a precondition without a scope: it would never run");
+            }
         }
 
         return problems;
@@ -131,7 +135,8 @@ internal sealed class RouteTable
                 binding?.RefusalRecorder,
                 binding?.Scope,
                 binding?.InteractionAttacher,
-                binding?.QueryReader
+                binding?.QueryReader,
+                binding?.Precondition
             );
             byKey[operation.Key] = entry;
 

@@ -18,8 +18,9 @@ namespace Enx.NetCord.Testing.Tests.Rest;
 /// Observed on Discord, and nothing more: <c>PATCH /guilds/{guild_id}</c> with <c>{"name":""}</c> answers <c>10004</c>, and
 /// <c>POST …/channels</c> with the same body on a guild without the bot answers <c>50035</c> (UR-001);
 /// <c>PATCH …/members/{user_id}</c> with an invalid timeout answers <c>50035</c> before <c>10004</c> (UR-019). The order of every other
-/// sub-resource, and of the path and the query under a guild, is extrapolated (to confirm, UR-132). <c>{user}</c> is an existing user, for
-/// which the <c>10013</c> observed by UR-019 before the access does not apply.
+/// sub-resource, and of the path and the query under a guild, is extrapolated (to confirm, UR-132). <c>{user}</c> is an existing user; a
+/// user that does not exist answers <c>10013</c> before the guild and the body on <c>GET</c> and <c>PATCH …/members/{user_id}</c>
+/// (observed, UR-019).
 /// </remarks>
 public sealed class GuildRouteRefusalOrderTests
 {
@@ -146,6 +147,54 @@ public sealed class GuildRouteRefusalOrderTests
         using var rest = discord.CreateRestClient();
 
         await AssertAccessAsync(rest, method, elsewhere.Id, suffix, null, hidden);
+    }
+
+    // --- The user of a member before the guild and the body (UR-019) -----------------------------------------------------------------
+
+    [Theory]
+    [Parity("GET /guilds/{guild_id}/members/{user_id}")]
+    [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
+    [Parity("10013")]
+    [InlineData("GET", null)]
+    [InlineData("PATCH", """{"nick":"x"}""")]
+    [InlineData("PATCH", """{"nick":123}""")]
+    [InlineData("PATCH", """{"communication_disabled_until":"tomorrow"}""")]
+    [InlineData("PATCH", "{")]
+    public async Task MemberRoutes_UserThatDoesNotExist_Return10013BeforeTheGuildAndTheBody(string method, string? body)
+    {
+        // UR-019: observed in the guild of the bot and in a guild without it; the unknown guild is extrapolated.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
+        using var rest = discord.CreateRestClient();
+
+        foreach (var guildId in new[] { guild.Id, elsewhere.Id, 1UL })
+        {
+            var refused = await FailAsync(rest, method, $"/guilds/{guildId}/members/1", body);
+
+            Assert.Equal((HttpStatusCode.NotFound, 10013), (refused.StatusCode, refused.Error!.Code));
+        }
+    }
+
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
+    [Parity("10013")]
+    public async Task ModifyMember_UserThatDoesNotExist_LeavesTheInterceptionRuleArmed()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+        using var rule = discord.Rest.Intercept(
+            "PATCH /guilds/{guild_id}/members/{user_id}",
+            RestEffect.Error(HttpStatusCode.InternalServerError)
+        );
+
+        var unknown = await FailAsync(rest, "PATCH", $"/guilds/{guild.Id}/members/1", """{"nick":"x"}""");
+        var injected = await FailAsync(rest, "PATCH", $"/guilds/{guild.Id}/members/{alice}", """{"nick":"x"}""");
+
+        Assert.Equal(10013, unknown.Error!.Code);
+        Assert.Equal(HttpStatusCode.InternalServerError, injected.StatusCode);
     }
 
     // --- The form of the path and of the query before the body and the access ---------------------------------------------------------

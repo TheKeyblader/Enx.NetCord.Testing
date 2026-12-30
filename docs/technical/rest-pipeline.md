@@ -227,7 +227,7 @@ sous `/guilds/{guild_id}` ». Une tentative sur une liaison **à portée** suit 
 | Pas | Contenu | Refus | État |
 | --- | --- | --- | --- |
 | 2 bis a | forme du chemin, puis de la query si le chemin est valide (`ReadRouteForm`) | `50035` du chemin, sinon `50035` de la query | livré |
-| 2 bis b | préalable, si la liaison en déclare un | `10013` | à implémenter (PAR-REST-07B, UR-019) |
+| 2 bis b | préalable, si la liaison en déclare un (`RestPrecondition`) | `10013` | livré (UR-019) |
 | 2 bis c | lecture d'état de la portée, ordre `BeforeValidation` | `10003`, `10004`, `50001` | livré |
 | 3 | validateur : le corps | `50109`, `50035`, `50006` | livré |
 | 3 bis | lecture d'état de la portée, ordre `AfterValidation` | `10004`, `50001` | livré |
@@ -237,20 +237,18 @@ sous `/guilds/{guild_id}` ». Une tentative sur une liaison **à portée** suit 
   `AfterValidation`, l'accès suit un `50109` ou un `50035` du corps et précède `Interceptions.TryTake` : une
   portée refusée ne consomme pas de règle. L'opération d'état résout de nouveau la guilde sous son verrou, en
   premier.
-- **Préalable (2 bis b), à implémenter (PAR-REST-07B).** `RouteTable.Validate` refuse un `queryReader` sur une
-  liaison sans portée : le préalable, s'il arrive sans portée, élargira la condition.
-  `RouteBinding.Of(…, precondition: …)`,
+- **Préalable (2 bis b).** `RouteBinding.Of(…, precondition: …)`,
   `delegate DiscordError? RestPrecondition(FakeRestRequest request)` : **une** lecture d'état sans écriture ni
-  `GuildAccess`, qui lit ses ID par `GetRouteId`. Refus traité comme un refus de portée (`MarkRefused`, en-têtes
-  ordinaires, règle `Intercept` non consommée). Réservé à un ordre observé : l'existence de l'utilisateur de
-  `GET` et `PATCH /guilds/{guild_id}/members/{user_id}` (`10013`, UR-019), par `FakeDiscordState.FindUser`,
-  qui existe et figure déjà dans `AllowedUnguardedMembers` de `RestIsolationTests`. Le membre (`10007`) reste
-  au handler, après l'accès.
-  Une liaison à préalable figure dans une liste de `RouteScopeArchitectureTests` avec le point UR qui la
-  justifie. Tests à écrire avec lui : `GET` et `PATCH …/members/{inexistant}` sur une guilde sans le bot ⇒ 404
-  `10013`, corps invalide compris (cite UR-019) ; utilisateur existant ⇒ l'ordre ci-dessus.
+  `GuildAccess`, qui lit ses ID par `GetRouteId`. `RestPipeline.ProcessAsync` l'appelle après la forme et avant
+  la portée `BeforeValidation`, donc avant le validateur. Refus traité comme un refus de portée (`MarkRefused`,
+  en-têtes ordinaires, règle `Intercept` non consommée). `RouteTable.Validate` refuse un préalable, comme un
+  `queryReader`, sur une liaison sans portée. Réservé à un ordre observé : l'existence de l'utilisateur de
+  `GET` et `PATCH /guilds/{guild_id}/members/{user_id}` (`MemberRoutes.RequireUser`, `10013`, UR-019), par
+  `FakeDiscordState.FindUser`, inscrit dans `AllowedUnguardedMembers` de `RestIsolationTests`. Le membre
+  (`10007`) reste à l'opération d'état, après l'accès. Ces deux liaisons sont les seules que
+  `RouteScopeArchitectureTests` admet à déclarer un préalable.
 - **Tests.** `Rest/ChannelRouteRefusalOrderTests.cs` pour les salons, `Rest/GuildRouteRefusalOrderTests.cs` pour
-  les guildes, `Rest/RouteScopePipelineTests.cs` pour le mécanisme.
+  les guildes (préalable compris), `Rest/RouteScopePipelineTests.cs` pour le mécanisme.
 
 Routes à venir (membres et listes de fils…) : portée déclarée dès
 la première liaison si le template commence par l'un des deux préfixes ; une sous-ressource de guilde la
