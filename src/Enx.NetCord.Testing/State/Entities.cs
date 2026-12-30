@@ -66,6 +66,9 @@ internal sealed class GuildEntity(ulong id, string name, ulong ownerId, long ord
 
     // The threads, never in ChannelIds (ADR 0020, § 1): neither the channel list nor the channel limits count them.
     internal SortedSet<ulong> ThreadIds { get; } = [];
+
+    // The scheduled events, completed and canceled ones included (ADR 0022).
+    internal SortedSet<ulong> ScheduledEventIds { get; } = [];
     internal List<ulong> RoleIds { get; } = [];
     internal List<ulong> MemberUserIds { get; } = [];
     internal List<ulong> EmojiIds { get; } = [];

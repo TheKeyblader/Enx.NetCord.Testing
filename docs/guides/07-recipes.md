@@ -17,7 +17,8 @@ using NetCord.Rest;
 using Xunit;
 ```
 
-- [Tester une guilde Community](#tester-une-guilde-community) : salons d'annonces, de stage, média
+- [Tester une guilde Community](#tester-une-guilde-community) : salons d'annonces, de stage, média,
+  [salons obligatoires (`50074`)](#salons-des-règles-et-des-mises-à-jour)
 - [Tester les permissions](#tester-les-permissions) : [`50013`](#provoquer-un-50013-missing-permissions),
   [réglages de salon](#permissions-par-salon), [messages](#messages)
 - [Réagir avec un emoji personnalisé](#réagir-avec-un-emoji-personnalisé)
@@ -27,7 +28,7 @@ using Xunit;
 - [Tester les sondages](#tester-les-sondages) : [votes](#envoyer-un-sondage-et-recevoir-les-votes),
   [fin](#terminer-le-sondage-et-lire-le-résultat), [échéance](#échéance),
   [refus](#ce-qui-est-refusé)
-- [Savoir qui a invité qui](#savoir-qui-a-invité-qui) : invitations, `uses`, épuisement
+- [Savoir qui a invité qui](#savoir-qui-a-invité-qui) : invitations, `uses`, épuisement, rôles donnés
 
 ## Tester une guilde Community
 
@@ -106,6 +107,32 @@ Assert.IsType<AnnouncementGuildChannel>(await rest.GetChannelAsync(news.Id, canc
 Assert.IsType<StageGuildChannel>(await rest.GetChannelAsync(stage.Id, cancellationToken: Ct));
 Assert.IsType<MediaForumGuildChannel>(await rest.GetChannelAsync(media.Id, cancellationToken: Ct));
 ```
+
+### Salons des règles et des mises à jour
+
+Dans une guilde `COMMUNITY`, le bot ne peut pas supprimer le salon des règles ni celui des mises à jour : il
+reçoit `50074` et le salon reste. Sans `COMMUNITY`, le salon part et le réglage se vide. Le seed n'a pas de
+méthode pour désigner ces salons : passez par `ModifyGuildAsync` (`RulesChannelId`,
+`PublicUpdatesChannelId`), comme le ferait le bot (il lui faut `MANAGE_GUILD`).
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Community", features: [GuildFeatures.Community]);
+var rules = guild.TextChannel("rules");
+using var rest = discord.CreateRestClient();
+await rest.ModifyGuildAsync(guild.Id, options => options.RulesChannelId = rules.Id, cancellationToken: Ct);
+
+var error = await Assert.ThrowsAsync<RestException>(() => rest.DeleteChannelAsync(rules.Id, cancellationToken: Ct));
+Assert.Equal(50074, error.Error!.Code);
+
+guild.SetFeatures([]);
+await rest.DeleteChannelAsync(rules.Id, cancellationToken: Ct);
+
+Assert.Null((await rest.GetGuildAsync(guild.Id, cancellationToken: Ct)).RulesChannelId);
+```
+
+Le statut HTTP (400) et l'ordre des refus (après `50001` et `50013`) restent à confirmer sur Discord
+(UR-237).
 
 Détail : [ADR 0018](../adr/0018-guild-features.md),
 [`state.md`](../technical/state.md) (« Fonctionnalités de la guilde »).
@@ -835,6 +862,58 @@ await discord.Gateway.FlushAsync(Ct);
 
 Assert.Equal($"delete {other}", events[^1]);
 ```
+
+### Invitation qui donne des rôles
+
+Une invitation peut donner des rôles à qui entre par elle. Le bot la crée avec
+`InviteProperties.RoleIds` (`role_ids`) ; `SeededInviteOptions` n'en a pas. En plus de
+`CREATE_INSTANT_INVITE` dans le salon, il lui faut `MANAGE_ROLES` dans la guilde, et chaque rôle doit être
+sous son rôle le plus haut : sinon `50013`.
+
+Le membre seedé avec `InviteCode` a ces rôles dès `GUILD_MEMBER_ADD`, sans `GUILD_MEMBER_UPDATE`.
+`INVITE_CREATE` les annonce dans `role_ids` (`Invite.RoleIds` chez NetCord), absent si l'invitation n'en donne
+aucun.
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild(
+    "Test",
+    botPermissions: Permissions.CreateInstantInvite | Permissions.ManageRoles | Permissions.ManageChannels
+);
+var player = guild.Role("player");
+var general = guild.TextChannel("general");
+using var client = discord.CreateGatewayClient(
+    new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers | GatewayIntents.GuildInvites }
+);
+IReadOnlyList<ulong>? announced = null;
+client.InviteCreate += invite =>
+{
+    announced = invite.RoleIds;
+    return default;
+};
+IReadOnlyList<ulong>? joined = null;
+client.GuildUserAdd += member =>
+{
+    joined = member.RoleIds;
+    return default;
+};
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+var invite = await client.Rest.CreateGuildChannelInviteAsync(
+    general.Id,
+    new InviteProperties { RoleIds = [player] },
+    cancellationToken: Ct
+);
+guild.Member("bob", options: new() { InviteCode = invite.Code });
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Equal([player], announced!);
+Assert.Equal([player], joined!);
+```
+
+La hiérarchie des rôles et `MANAGE_ROLES` jugé dans la guilde (UR-216), les rôles dès l'arrivée et l'absence
+de `role_ids` sans rôle (UR-230) restent à confirmer sur Discord.
 
 Détail : [`state.md`](../technical/state.md) (« Invitations par le seed »),
 [`gateway.md`](../technical/gateway.md) (« Invitations »).

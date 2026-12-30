@@ -17,9 +17,12 @@ public sealed partial class OperationResolverTests
         ["_access.ResolveGuild"] = ["ResolveOperationGuildUnderLock", "ListCurrentUserGuilds"],
         ["_access.ResolveChannel"] = ["ResolveOperationChannelUnderLock"],
         ["ArchiveDueThreadsUnderLock"] = ["RunDeadlinesUnderLock"],
+        ["StartAndEndDueScheduledEventsUnderLock"] = ["RunDeadlinesUnderLock"],
     };
 
-    [GeneratedRegex(@"_access\s*\.\s*Resolve(?:Guild|Channel)(?=\()|(?<![\w.])ArchiveDueThreadsUnderLock(?=\()")]
+    [GeneratedRegex(
+        @"_access\s*\.\s*Resolve(?:Guild|Channel)(?=\()|(?<![\w.])(?:ArchiveDueThreads|StartAndEndDueScheduledEvents)UnderLock(?=\()"
+    )]
     private static partial Regex GuardedCall();
 
     // A method declaration of the class: four spaces, an access modifier, and the first identifier that opens a parameter list.
