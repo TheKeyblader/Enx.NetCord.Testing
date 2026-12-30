@@ -309,10 +309,11 @@ Pièges et conventions de test :
   contenu nomme le bot (`MessageContentAccess.NamesInContent(texte, botId)`) : `d` commun, entier. Modèles :
   `AutoModerationDispatches.ExecutionOf`, `AutoModerationDispatchTests`.
 - **Journal d'audit** : `GUILD_AUDIT_LOG_ENTRY_CREATE` suit les dispatchs du geste, sous `GuildModeration`, inclus dans les
-  intents par défaut de NetCord, réservé à `VIEW_AUDIT_LOG` par l'état. Une expulsion, un ban ou une
-  levée de ban par le bot en donne un ; un geste du seed, seulement s'il nomme son modérateur
-  (`guild.Ban(alice, "spam", moderator)`) : un test qui compte les frames d'un geste journalisé en voit une de plus. L'entrée est l'objet de la route recopié : un champ ajouté à `AuditLogWire.ToEntry` arrive
-  dans l'event sans rien changer ici. Modèles : `AuditLogDispatches`, `AuditLogDispatchTests`.
+  intents par défaut de NetCord, réservé à `VIEW_AUDIT_LOG` par l'état. Une expulsion, un ban ou une levée de
+  ban par le bot en donne un ; un geste du seed, seulement s'il nomme son modérateur
+  (`guild.Ban(alice, "spam", moderator)`) : un test qui compte les frames d'un geste journalisé en voit une de plus.
+  L'entrée est l'objet de la route recopié : un champ ajouté à `AuditLogWire.ToEntry` arrive dans l'event sans rien
+  changer ici. Modèles : `AuditLogDispatches`, `AuditLogDispatchTests`.
 - **Présence d'un tiers** : `discord.Seed.SetPresence(userId, UserStatusType.Online, new() { Activities = …, Platforms = … })`,
   avec `GatewayIntents.GuildPresences` (absent des intents par défaut de NetCord) ; une présence identique ne dispatche rien,
   et l'arrivée d'un membre en ligne non plus. `presence.User` n'a que son `Id`.

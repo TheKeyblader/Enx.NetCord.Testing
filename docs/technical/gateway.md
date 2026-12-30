@@ -1631,7 +1631,10 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 
 ## À implémenter
 
-Aucune consigne en attente dans ce fichier. Les events non produits sont marqués † dans la table des intents.
+- **M4-REST-08B à 08F** : tests de `GUILD_AUDIT_LOG_ENTRY_CREATE` à compléter avec les lots de l'état, sans code dans la
+  Gateway (dernier paragraphe de « Journal d'audit »).
+
+Les events non produits sont marqués † dans la table des intents.
 
 ## Tests
 
