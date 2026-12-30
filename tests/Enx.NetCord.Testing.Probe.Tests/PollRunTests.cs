@@ -45,9 +45,40 @@ public sealed class PollRunTests
         Assert.DoesNotContain(plan.Select(null), step => step.OnRequest);
         var selection = plan.Selection(["0.connect", "3", "4"]);
         Assert.Equal(
-            ["3.0", "3.a", "4.0", "4.w", "4.c", "3.v", "3.w", "3", "3.t", "4"],
+            ["3.0", "3.e", "3.a", "4.0", "4.w", "4.c", "3.v", "3.w", "3", "3.t", "3.f", "4"],
             selection.Steps.Where(step => step.OnRequest).Select(step => step.Number)
         );
+    }
+
+    // Without Create Expressions the emoji is not created: nothing that carries it is sent, the unknown ID still is.
+    [Fact]
+    public async Task Run_Ur233_TheEmojiIsNotCreated_WhatCarriesItIsNotSent()
+    {
+        var run = await ThreadRun.PlayAsync("UR-233", arrange: replica =>
+            replica.Overrides["12.0"] = Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""")
+        );
+
+        Assert.All("12,12.r,12.w".Split(','), step => Assert.DoesNotContain(step, run.Sent));
+        Assert.Contains("12.u", run.Sent);
+    }
+
+    // The fake echoes the emoji it was given; a Discord that completes it is the alternative the point names, not a mismatch.
+    [Fact]
+    public async Task Run_Ur233_DiscordCompletesTheEmojiOfAnAnswer_TheAlternativeIsNamed()
+    {
+        PlanReplica? seen = null;
+        var run = await ThreadRun.PlayAsync("UR-233", arrange: replica =>
+        {
+            seen = replica;
+            replica.Rewrites["12"] = body =>
+            {
+                var emoji = body["poll"]!["answers"]![0]!["poll_media"]!["emoji"]!;
+                emoji["name"] = seen.IdOf("{emojiName120}");
+                emoji["animated"] = true;
+            };
+        });
+
+        Assert.Equal("Discord completes name and animated", (string?)run.Fixture.Expectations("12").Single()["alternative"]);
     }
 
     // The conversion to components V2 would take the poll away: it is the last edit of its message.

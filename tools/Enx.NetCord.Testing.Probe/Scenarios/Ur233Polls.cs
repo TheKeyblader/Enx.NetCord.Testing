@@ -11,7 +11,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// routes of an interaction (step 11). A bot does not vote: the
 /// votes are gestures of <c>Users:Operator</c> and <c>Users:Second</c>. The tool never ends a poll (<c>expire</c> posts a message
 /// that mentions its author, a guard of ADR 0015): the end is observed on a poll the operator ends, and on the natural end of polls
-/// of one hour, in the steps 3 and 4 that only <c>--steps</c> sends.
+/// of one hour, in the steps 3 and 4 that only <c>--steps</c> sends. Step 12 gives an answer a custom animated emoji of the run by
+/// its ID alone; the result message of such a poll is read on the natural end of 3.
 /// </summary>
 internal sealed class Ur233Polls : IProbeScenario
 {
@@ -65,9 +66,10 @@ internal sealed class Ur233Polls : IProbeScenario
         Votes(scenario, bot, room, operatorUser, second);
         Unseen(scenario, bot, g1, hiding, operatorUser, limited, above);
         Archived(scenario, bot, room, operatorUser);
+        AnswerEmoji(scenario, g1, room);
         Expiry(scenario, bot, g1, operatorUser);
 
-        scenario.Step("12.disconnect", "close the Gateway connection").Disconnect(bot);
+        scenario.Step("13.disconnect", "close the Gateway connection").Disconnect(bot);
     }
 
     private static void DeclareCostsAndDeviations(ScenarioBuilder scenario)
@@ -75,10 +77,14 @@ internal sealed class Ur233Polls : IProbeScenario
         scenario.Costs(
             Cost.Quota("guild role creations", 1, "about 250 role creations per 48 h and guild, refusals included"),
             Cost.Note(
-                "before the run: the bot of $G1 has ONE role, WITHOUT Administrator, with View Channels, Manage Channels, Manage Roles, Manage Webhooks, Send Messages, Send Polls, Embed Links, Attach Files, Read Message History, Create Public Threads and Send Messages in Threads; $Operator and $Second are members of $G1 who can see its channels and vote; $Operator accepts a direct message of the bot; the Message Content intent of the portal is on, so that the REST reads show the poll of $Operator"
+                "before the run: the bot of $G1 has ONE role, WITHOUT Administrator, with View Channels, Manage Channels, Manage Roles, Manage Webhooks, Send Messages, Send Polls, Embed Links, Attach Files, Read Message History, Create Public Threads, Send Messages in Threads and Create Expressions; $Operator and $Second are members of $G1 who can see its channels and vote; $Operator accepts a direct message of the bot; the Message Content intent of the portal is on, so that the REST reads show the poll of $Operator"
             ),
-            Cost.Note("6 writes one poll in the direct message of $Operator and deletes it at the end")
+            Cost.Note("6 writes one poll in the direct message of $Operator and deletes it at the end"),
+            Cost.Note(
+                "12.0 and, on request, 3.e create one animated emoji in $G1 (a free animated slot), deleted at the end; without Create Expressions 12, 12.r and 12.w are not sent, nor 3.a, 3.v, 3, 3.t and 3.f"
+            )
         );
+        scenario.CostsOf(Cost.Quota("guild emoji creates", 1, "a quota of its own per guild"), "12.0", "3.e");
         scenario.CostsOf(
             Cost.Note("steps 3 and 4 are sent on request only (--steps 0.connect,3,4): they wait 62 minutes for polls of one hour to end"),
             "3.w"
@@ -95,6 +101,10 @@ internal sealed class Ur233Polls : IProbeScenario
         scenario.Deviation(
             "11: its two ephemeral polls use the gestures of 5 and of 1, its callback 7 is 1.o; the command is run twice more, once deferred in public (11.f, then 11.e and 11.g, each once a read shows the response still pending) and once answered with a text (11.d)"
         );
+        scenario.Deviation(
+            "12: the emoji is one the run creates in $G1; its poll is neither voted nor ended: the result message is read on the natural end of 3, whose answer a carries such an emoji (3.e to 3.f, on request)"
+        );
+        scenario.Deviation("12.u and 12.w are added: an emoji ID that does not exist, and the emoji of the run with another name");
     }
 
     private static string PollObject(string question) =>
@@ -870,6 +880,124 @@ internal sealed class Ur233Polls : IProbeScenario
                     .Or("the gesture unarchived the thread", Expect.Status(200).WithBody("thread_metadata.archived", Json.Is(false)))
             );
 
+    private const string AnswerEmojiPath = "poll.answers[0].poll_media.emoji";
+
+    // Step 12: an answer whose custom animated emoji is given by its ID alone (ADR 0017, § 7). The fake echoes what it was given.
+    private static void AnswerEmoji(ScenarioBuilder scenario, Ref guild, Ref room)
+    {
+        AnimatedEmoji(scenario, "12.0", guild, "probe_ur233_<run>", out var emoji, out var name);
+
+        scenario
+            .Step("12", "a poll whose first answer carries it, by its ID alone")
+            .Rest(HttpMethod.Post, $"/channels/{room}/messages")
+            .Needs(emoji)
+            .Json(EmojiPollBody("emoji", emoji))
+            .Capture("id", out var message)
+            .Expect(EchoedEmoji(emoji, name))
+            .Observe("emoji of the answer", AnswerEmojiPath)
+            .Observe("error", "errors");
+        scenario
+            .Step("12.r", "read it back")
+            .Rest(HttpMethod.Get, $"/channels/{room}/messages/{message}")
+            .Expect(EchoedEmoji(emoji, name))
+            .Observe("emoji of the answer", AnswerEmojiPath);
+
+        scenario
+            .Step("12.u", "a poll whose first answer carries an emoji ID that does not exist")
+            .Rest(HttpMethod.Post, $"/channels/{room}/messages")
+            .Json(EmojiPollBody("unknown emoji", scenario.Unknown))
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody(AnswerEmojiPath + ".id", Json.Is(scenario.Unknown))
+                    .WithBody(AnswerEmojiPath + ".name", Json.Null)
+                    .Or("cannot use an emoji of the poll", Expect.Status(400).Code(520004))
+                    .Or("unknown emoji", Expect.Status(400).Code(10014))
+                    .Or("a form error", Expect.Status(400).Code(50035))
+                    .Or("another answer", Expect.Status(200))
+                    .Or("another refusal", Expect.Status(400))
+            )
+            .Observe("emoji of the answer", AnswerEmojiPath)
+            .Observe("error", "errors");
+
+        scenario
+            .Step("12.w", "the same emoji with a name that is not its own")
+            .Rest(HttpMethod.Post, $"/channels/{room}/messages")
+            .Needs(emoji)
+            .Json(
+                $$$"""{"poll":{"question":{"text":"probe ur233 misnamed emoji"},"answers":[{"poll_media":{"text":"a","emoji":{"id":{{{emoji}}},"name":"probe_wrong"} } },{"poll_media":{"text":"b"} }],"duration":1} }"""
+            )
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody(AnswerEmojiPath + ".id", Json.Is(emoji))
+                    .WithBody(AnswerEmojiPath + ".name", Json.Is("probe_wrong"))
+                    .Or("Discord writes the real name", Expect.Status(200).WithBody(AnswerEmojiPath + ".name", Json.Is(name)))
+                    .Or("the name is dropped", Expect.Status(200).WithBody(AnswerEmojiPath + ".name", Json.AbsentOrNull))
+                    .Or("another answer", Expect.Status(200))
+                    .Or("cannot use an emoji of the poll", Expect.Status(400).Code(520004))
+                    .Or("a form error", Expect.Status(400).Code(50035))
+                    .Or("another refusal", Expect.Status(400))
+            )
+            .Observe("emoji of the answer", AnswerEmojiPath)
+            .Observe("error", "errors");
+    }
+
+    // What the fake answers, and the alternative the point names: Discord completes the name and the animation of the emoji.
+    private static RestExpectation EchoedEmoji(Ref emoji, Ref name) =>
+        Expect
+            .Status(200)
+            .WithBody(AnswerEmojiPath + ".id", Json.Is(emoji))
+            .WithBody(AnswerEmojiPath + ".name", Json.Null)
+            .WithBody(AnswerEmojiPath + ".animated", Json.Is(false))
+            .Or(
+                "Discord completes name and animated",
+                Expect
+                    .Status(200)
+                    .WithBody(AnswerEmojiPath + ".id", Json.Is(emoji))
+                    .WithBody(AnswerEmojiPath + ".name", Json.Is(name))
+                    .WithBody(AnswerEmojiPath + ".animated", Json.Is(true))
+            )
+            .Or("another shape of the emoji", Expect.Status(200))
+            .Or("refused", Expect.Status(400));
+
+    // Two answers, the first with a custom emoji given by its ID alone.
+    private static ProbeJson EmojiPollBody(string question, Ref emoji)
+    {
+        var body = ProbeJson.FromLiteral(
+            "{\"poll\":{\"question\":{\"text\":\"probe ur233 "
+                + question
+                + "\"},\"answers\":[{\"poll_media\":{\"text\":\"a\",\"emoji\":{\"id\":"
+        );
+        body.AppendFormatted(emoji);
+        body.AppendLiteral("}}},{\"poll_media\":{\"text\":\"b\"}}],\"duration\":1}}");
+        return body;
+    }
+
+    // An animated emoji of the run: the Create Expressions permission is enough to create it and to delete it.
+    private static StepBuilder AnimatedEmoji(
+        ScenarioBuilder scenario,
+        string number,
+        Ref guild,
+        string emojiName,
+        out Ref emoji,
+        out Ref name
+    ) =>
+        scenario
+            .Step(number, "create an animated emoji in $G1")
+            .Rest(HttpMethod.Post, $"/guilds/{guild}/emojis")
+            .Json(ProbeJson.FromLiteral($$"""{"name":"{{emojiName}}","image":"{{EmojiImages.AnimatedGif}}"}"""))
+            .CaptureIfCreated("id", out emoji, Label("emoji", number))
+            .CaptureIfCreated("name", out name, Label("emojiName", number))
+            .Cleanup(HttpMethod.Delete, $"/guilds/{guild}/emojis/{emoji}")
+            .Expect(
+                Expect
+                    .Status(201)
+                    .WithBody("animated", Json.Is(true))
+                    .Or("no Create Expressions: nothing that uses the emoji is sent", Expect.Status(403).Code(50013))
+            )
+            .Observe("error message", "message");
+
     // Steps 3 and 4, on request: polls of one hour left to their end (P12 to P15, P22).
     private static void Expiry(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref operatorUser)
     {
@@ -881,10 +1009,12 @@ internal sealed class Ur233Polls : IProbeScenario
             .Cleanup(HttpMethod.Delete, $"/channels/{ending}")
             .Expect(Expect.Status(201))
             .OnRequest();
+        AnimatedEmoji(scenario, "3.e", guild, "probe_ur233n_<run>", out var emoji, out var emojiName).OnRequest();
         scenario
-            .Step("3.a", "a poll of the bot, of one hour")
+            .Step("3.a", "a poll of the bot, of one hour, whose first answer carries it by its ID alone")
             .Rest(HttpMethod.Post, $"/channels/{ending}/messages")
-            .Json(PollBody("natural"))
+            .Needs(emoji)
+            .Json(EmojiPollBody("natural", emoji))
             .Capture("id", out var natural)
             .CaptureIfMatched("poll.expiry", out var expiry)
             .Expect(Expect.Status(200).WithBody("poll.expiry", Json.Present))
@@ -929,6 +1059,7 @@ internal sealed class Ur233Polls : IProbeScenario
                 HumanCompletion.Event(vote).On(bot)
             )
             .Needs(poll)
+            .Capture("message_id", out var voted, "voted3v")
             .OnRequest();
         scenario.Step("3.w", "wait for the polls of one hour to end").Wait(NaturalEnd, "one hour of poll, and a margin").OnRequest();
 
@@ -984,6 +1115,24 @@ internal sealed class Ur233Polls : IProbeScenario
                     .Or("no result message", Expect.Status(200))
             )
             .Observe("result message", "[0]")
+            .OnRequest();
+        // The victor is answer a, voted by $Operator. The fields are counted: their order is not part of the question. The fake
+        // writes six (question, victor votes, total, victor ID, text and emoji ID), Discord eight if it completes the emoji.
+        scenario
+            .Step("3.f", "the fields of that embed: the name and the animation of the victor's emoji")
+            .Rest(HttpMethod.Get, $"/channels/{ending}/messages")
+            .Query("limit", "1")
+            .Needs(voted, emojiName)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("[0].embeds[0].fields[5]", Json.Present)
+                    .WithBody("[0].embeds[0].fields[6]", Json.Absent)
+                    .Or("both emoji fields are written", Expect.Status(200).WithBody("[0].embeds[0].fields[7]", Json.Present))
+                    .Or("one of the two emoji fields is written", Expect.Status(200).WithBody("[0].embeds[0].fields[6]", Json.Present))
+                    .Or("fewer fields: see the result message of 3.t", Expect.Status(200))
+            )
+            .Observe("fields", "[0].embeds[0].fields")
             .OnRequest();
         scenario
             .Step("4", "read the result of the poll of the webhook: its author and its mentions")
