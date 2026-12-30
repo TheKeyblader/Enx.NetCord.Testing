@@ -330,6 +330,8 @@ Implémentation :
 - [x] DOC-ARCH-02 — Fait (merge DOC-ARCH-02, commits `4eb21b4e`, `5bb4ed9` ; APPROVE, NIT traités) — `architecture.md` et `docs/technical/README.md` : sondages (06A à 06C) et `discord.Messages` (12E) livrés ; joindre `docs/technical/interactions.md`, `RestMessageProjection` et `SignalWait` « partagé avec `discord.Messages` » — architect — M4-REST-06C, M5-ERGO-01B
 - [x] M1-06K — Fait (merge M1-06K, commits `dc75c34a`, `626d75e3` ; APPROVE, MINOR traités ; UR-229, UR-230) — Amendement 04S : `Seed.SetAcceptsDirectMessages`, refus `50007` dans `CreateMessage`, parité — rest-implementer — M1-SEED-DM-01
 - [x] DOC-POLL-01 — Fait (merge M5-ERGO-01D, commits `087b9e07`, `3915c7eb`, `292e098e`, `4620ea59` ; APPROVE, MINOR traités) — Recette « sondages » des guides ; retirer les votes des events non envoyés (`03-gateway.md`, `01-getting-started.md`, « Limites ») — docs-writer — M4-REST-06B
+- [x] M4-T-06 — Fait (merge M4-T-06, commits `12e93034`, `8edaf54c`, `711503c9` ; APPROVE ; UR-233, suite en PAR-POLL-01) — Conformité de l'objet sondage et du message de type 46 — test-engineer — M4-REST-06A
+- [x] PAR-ERR-POLL — Fait (merge M4-T-06, commits `8e6f4bdf`, `4839f552`, `5c764aee` ; CHANGES_REQUESTED, un MAJOR, puis APPROVE ; `520002` et `520004` restent ⬜) — `errors.md` : `520001`, `520003`, `520006` ; ➖ justifiés de `520000`, `520002`, `520004` — parity-auditor — M4-ADR-21
 
 ## M5 — Hosting
 

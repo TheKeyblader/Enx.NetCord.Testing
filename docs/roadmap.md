@@ -57,8 +57,6 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [~] (discord-prober) MP-POLL-02 — Sonde d'UR-233 : étape 12 (emoji animé de la guilde donné par son seul `id` : message lu, `poll_result` de la fin naturelle ou d'un sondage clos à la main) — discord-prober — MP-POLL-01
 - [ ] MP-RUN-22 — Lancer hors d'OpenCode : `run UR-104` ; `run UR-233` (14 gestes, *Community*, intent *Message Content*), puis, facultatif, `run UR-233 --steps 0.connect,3,4` (~1 h 02) ; `run UR-230` (8 gestes ; noter d'abord les rôles et le pseudo de `$Second`, qui quitte `$G1`) ; bot à un seul rôle, sans *Administrator* ; prérequis dans `plan` et [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-POLL-01
 - [ ] PAR-POLL-01 — (attend UR-233, étape 12) Emoji personnalisé d'une réponse de sondage donné par son seul `id` : compléter `name` et `animated` dans le sondage et dans `poll_result` ; par l'architect d'abord si l'ADR 0017 § 7 change — rest-implementer — MP-RUN-22
-- [~] (parity-auditor, branche de M4-T-06 ; CHANGES_REQUESTED, 1 MAJOR, corrections en cours) PAR-ERR-POLL — `errors.md` : `520001`, `520003`, `520006` ; ➖ justifiés de `520000`, `520002`, `520004` — parity-auditor — M4-ADR-21
-- [~] (test-engineer ; corrections en cours) M4-T-06 — Conformité de l'objet sondage et du message de type 46 — test-engineer — M4-REST-06A
 - [ ] M4-REST-07 — Scheduled events, stage instances, auto-moderation rules — rest-implementer — M1-REST-06
 - [ ] M4-REST-08 — Audit log (entrées générées par les mutations, `X-Audit-Log-Reason`) — rest-implementer — M1-REST-06
 - [ ] M4-REST-09 — Entitlements/SKUs de test, soundboard, voice regions (`/gateway`, `/gateway/bot` livrées par M3-06) — rest-implementer — M1-03
