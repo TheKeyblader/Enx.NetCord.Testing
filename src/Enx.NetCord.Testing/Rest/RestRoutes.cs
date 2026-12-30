@@ -1,3 +1,4 @@
+using Enx.NetCord.Testing.Rest.Routes.AutoModeration;
 using Enx.NetCord.Testing.Rest.Routes.Bans;
 using Enx.NetCord.Testing.Rest.Routes.Channels;
 using Enx.NetCord.Testing.Rest.Routes.Commands;
@@ -46,6 +47,7 @@ internal static class RestRoutes
         .. PollRoutes.Bindings,
         .. ScheduledEventRoutes.Bindings,
         .. StageInstanceRoutes.Bindings,
+        .. AutoModerationRoutes.Bindings,
         .. TypingRoutes.Bindings,
         .. BanRoutes.Bindings,
         .. RecipientRoutes.Bindings,

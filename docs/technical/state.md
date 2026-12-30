@@ -2812,10 +2812,9 @@ NetCord), `Rest/Polls/PollVotersRouteTests`, `PollExpireRouteTests` et `PollExpi
 ## Événements planifiés, stages et auto-modération
 
 Décision : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md) (proposée). Les **événements planifiés**
-sont livrés (M4-REST-07A), les **stage instances** aussi (M4-REST-07B) ; l'**auto-modération (07C)** est à implémenter.
+sont livrés (M4-REST-07A), les **stage instances** (M4-REST-07B) et les **règles d'auto-modération** (M4-REST-07C) aussi.
 Routes, corps, refus et hypothèses SE1 à SE17, SI1 à SI10, AM1 à AM12 : [`rest-validation.md`](rest-validation.md),
-section de même nom ; dispatchs (07D, 07E) : [`gateway.md`](gateway.md), section de même nom. Chaque lot récrit sa
-partie telle que livrée et retire son ID de « À implémenter ».
+section de même nom ; dispatchs (07D, 07E) : [`gateway.md`](gateway.md), section de même nom.
 
 ### Événements : modèle
 
@@ -2994,27 +2993,35 @@ internal StateResult<StageInstanceSnapshot> DeleteStageInstance(StateCaller call
 - **Projection** : `GuildProjection.StageInstances`, toutes les scènes de la guilde par ID (`StageInstancesOfUnderLock`).
   Le payload `GUILD_CREATE` ne l'écrit pas encore (07D).
 
-### Auto-modération (07C)
+### Auto-modération
 
-`State/AutoModeration.cs` et `FakeDiscordState.AutoModeration.cs`. `_autoModerationRules` par ID, et par guilde
-l'ensemble trié de ses ID. `AutoModerationRuleEntity` : `Id`, `GuildId`, `CreatorId`, `Name`, `EventType`,
+`State/AutoModeration.cs` (entité, `AutoModerationRuleInput`, `AutoModerationRuleUpdate`, `AutoModerationTrigger`,
+instantanés, faits, bornes de `AutoModerationRules`) et `FakeDiscordState.AutoModeration.cs` (opérations).
+`_autoModerationRules` par ID, et par guilde l'ensemble trié de ses ID. `AutoModerationRuleEntity` : `Id`, `GuildId`, `CreatorId`, `Name`, `EventType`,
 `TriggerType`, `TriggerMetadata` (une valeur : `KeywordFilter`, `RegexPatterns`, `AllowList`, `Presets`,
 `MentionTotalLimit`, `MentionRaidProtectionEnabled`), `Actions` (`Type`, `ChannelId`, `DurationSeconds`,
-`CustomMessage`), `Enabled`, `ExemptRoles`, `ExemptChannels`. **Aucune `Regex` n'est construite**, aucun joker lu.
+`CustomMessage`), `Enabled`, `ExemptRoles`, `ExemptChannels`. **Aucune `Regex` n'est construite**, aucun joker lu. La
+règle ne garde que les clés de son type de déclencheur (`AutoModerationRules.MetadataOf`).
 
 - **Opérations** : `CreateAutoModerationRule`, `GetAutoModerationRule`, `ListAutoModerationRules` (par ID),
   `UpdateAutoModerationRule`, `DeleteAutoModerationRule`, toutes par `ResolveOperationGuildUnderLock` puis la règle
   **dans cette guilde** (`UnknownAutoModerationRule`). `MANAGE_GUILD` est déclarée par la liaison et rejugée ici.
-- **Refus de l'état**, dans l'ordre : Bot, une action `TIMEOUT` envoyée sans `MODERATE_MEMBERS` ⇒ `MissingPermissions` ;
-  salon d'alerte qui n'est pas un salon à messages de la guilde ⇒ `InvalidAutoModerationAlertChannel` (`Index` :
-  l'action) ; à la création, limite du type (6 pour `KEYWORD`, 1 pour chaque autre) ⇒ `TooManyAutoModerationRules`
-  (`Limit`). Rôles et salons exemptés ne sont pas cherchés, et rien n'est
-  nettoyé quand un rôle ou un salon disparaît (AM6).
+- **Refus de l'état**, dans l'ordre, après la guilde, `MANAGE_GUILD` et la règle : Bot, une action `TIMEOUT` envoyée
+  sans `MODERATE_MEMBERS` ⇒ `MissingPermissions` ; fixture, `creatorId` nommé qui n'est pas un utilisateur membre
+  (`UnknownUser`, `UnknownMember` ; sans lui, le propriétaire) ; puis ce qui dépend du type de la règle, jugé sur ce
+  qui est envoyé (`CheckRuleUnderLock`) : type d'event (`InvalidAutoModerationEventType`), `allow_list`
+  (`TooManyAutoModerationAllowListEntries`, `Limit`), et action par action `TIMEOUT`
+  (`InvalidAutoModerationTimeout`) ou salon d'alerte qui n'est pas un salon à messages de la guilde
+  (`InvalidAutoModerationAlertChannel`), avec l'`Index` de l'action ; à la création, limite du type (6 pour `KEYWORD`,
+  1 pour chaque autre) ⇒ `TooManyAutoModerationRules` (`Limit`). Rôles et salons exemptés ne sont pas cherchés, et rien
+  n'est nettoyé quand un rôle ou un salon disparaît (AM6).
+- **Modification** : ce qui est `null` ne change pas ; `trigger_metadata` envoyé **remplace** les métadonnées (AM7).
+  Toute modification acceptée publie son fait, même sans changement.
 - **Faits** : `AutoModerationRuleCreated`, `…Updated`, `…Deleted` (`Number`, `GuildId`, l'instantané), et
   `AutoModerationActionExecuted` (`Number`, `GuildId`, `Action`, `RuleId`, `RuleTriggerType`, `UserId`, `ChannelId`,
   `MessageId?`, `AlertSystemMessageId?`, `Content`, `MatchedKeyword?`, `MatchedContent?`). Les quatre sont **réservés** :
   `IsWithheldFromBotUnderLock` les tait quand le bot n'a pas `MANAGE_GUILD` dans la guilde au moment du fait (« Events
-  réservés » ; retirer la phrase qui l'annonce). Rien dans `GuildProjection`.
+  réservés »). Rien dans `GuildProjection`. La Gateway ne les traduit pas encore (07E) : ils ne donnent aucun dispatch.
 
 **Déclenchement** (seed seulement) :
 
@@ -3025,24 +3032,24 @@ internal StateResult<ulong?> TriggerAutoModerationRule(StateCaller caller, ulong
 
 1. `ResolveOperationChannelUnderLock` ; salon de guilde qui porte des messages, sinon `CannotExecuteOnChannelType`.
 2. Règle de **cette** guilde (`UnknownAutoModerationRule`) ; `Enabled` ; `EventType` 1 : refus propres sinon.
-3. Auteur : `UnknownUser`, `UnknownMember`, bot ⇒ refus propre. Exemptions de la règle : un rôle de l'auteur dans
-   `ExemptRoles`, ou le salon (le parent, pour un fil) dans `ExemptChannels` ⇒ refus propre. L'exemption des membres
-   qui ont `MANAGE_GUILD`, que les docs développeur ne disent pas, n'est pas appliquée (AM12).
-4. **Le message est jugé même s'il est bloqué**, avant toute écriture : ce que `CreateMessage` refuse à cet auteur
-   dans ce salon pour `Fixture` (`MayActIn`) est refusé ici de la même façon, que la règle ait ou non une action
-   `BLOCK_MESSAGE`. Un contenu nul ou vide est une `ArgumentException` propre au geste (« Seed »), levée avant
-   l'opération ; sa longueur n'est pas contrôlée, comme pour les autres gestes du seed. Un fil archivé n'est pas un
-   refus : `CreateMessage` le désarchive, donc seulement quand le message est créé (pas 5). Puis tous les ID
-   nécessaires sont alloués (message, alerte).
-5. Sans action `BLOCK_MESSAGE` : le message est créé par le chemin de `CreateMessage` du seed (mêmes effets dans un
-   fil), `MessageCreated`. Avec : rien n'est créé, le résultat est `null`.
+3. Auteur : `UnknownUser`, `UnknownMember`, bot ⇒ refus propre. Exemptions de la règle (`CheckExemptionUnderLock`) :
+   un rôle de l'auteur dans `ExemptRoles` (`@everyone` y exempte tout le monde), ou le salon (le parent, pour un fil)
+   dans `ExemptChannels` ⇒ refus propre. L'exemption des membres qui ont `MANAGE_GUILD`, que les docs développeur ne
+   disent pas, n'est pas appliquée (AM12).
+4. Ces contrôles valent que la règle ait ou non une action `BLOCK_MESSAGE` : dans un salon de guilde, `CreateMessage` ne
+   refuse rien de plus à `Fixture`. Un contenu nul ou vide est une `ArgumentException` propre au geste (« Seed »), levée
+   avant l'opération ; sa longueur n'est pas contrôlée, comme pour les autres gestes du seed. Puis tous les ID
+   nécessaires sont alloués (message, puis alertes), avant la première écriture.
+5. Sans action `BLOCK_MESSAGE` : le message est créé par `BuildMessageUnderLock` et `SendMessageUnderLock`, le chemin
+   commun avec `CreateMessage` (un fil archivé est désarchivé et l'auteur y entre), `MessageCreated`. Avec : rien n'est
+   créé, rien n'est désarchivé, le résultat est `null`.
 6. Puis chaque action, par `Type` croissant, l'ordre du tableau départageant :
 
    | Type | Écriture | Faits |
    | --- | --- | --- |
    | 1 | aucune | `AutoModerationActionExecuted`, sans `MessageId` |
    | 2 | message d'alerte dans `ChannelId` de l'action (forme ci-dessous), par `IndexMessageUnderLock` | `MessageCreated`, puis l'exécution avec `AlertSystemMessageId` ; **rien** si le salon n'existe plus |
-   | 3 | `CommunicationDisabledUntil` = `now` + `DurationSeconds` | `MemberUpdated`, puis l'exécution ; **rien** pour le propriétaire et un administrateur (ADR 0019, § 4) |
+   | 3 | `CommunicationDisabledUntil` = `now` + `DurationSeconds`, même si un timeout plus long court (AM12) | `MemberUpdated`, puis l'exécution ; **rien** pour le propriétaire et un administrateur (ADR 0019, § 4) |
    | 4 | aucune | aucun |
 
    `MessageId` est celui du message créé au pas 5, absent s'il est bloqué.
@@ -3054,15 +3061,15 @@ internal StateResult<ulong?> TriggerAutoModerationRule(StateCaller caller, ulong
 - Le geste ne compare jamais `Content` à la règle, et rien d'autre ne déclenche une règle : `CreateMessage`,
   `EditMessage` et `UpdateGuildMember` ne lisent pas `_autoModerationRules`.
 
-### Seed (07A à 07C)
+### Seed
 
 API : ADR 0022, « API publique proposée ». Chaque geste suit l'ordre de tous les autres (arguments,
 `fake.ThrowIfDisposed()`, opération avec `Fixture`, refus traduit). Les gestes d'événement sont dans
-`Seed/SeedScheduledEvents.cs`, ceux de scène dans `Seed/SeedStageInstances.cs` ; tous retombent sur
-`SeedGuard.Describe` pour les refus communs. `ArgumentException` avant toute écriture : nom vide ou de plus de 100
-caractères, description vide ou de plus de 1000, lieu vide ou de plus de 100, sujet vide ou de plus de 120 (points de
-code, comme les routes), `end` qui ne suit pas `start`, `id` nul ; à implémenter (07C) : `content` nul ou vide de
-`TriggerAutoModeration` (règle bloquante comprise).
+`Seed/SeedScheduledEvents.cs`, ceux de scène dans `Seed/SeedStageInstances.cs`, ceux d'auto-modération dans
+`Seed/SeedAutoModeration.cs` ; tous retombent sur `SeedGuard.Describe` pour les refus communs. `ArgumentException`
+avant toute écriture : nom vide ou de plus de 100 caractères, description vide ou de plus de 1000, lieu vide ou de plus
+de 100, sujet vide ou de plus de 120 (points de code, comme les routes), `end` qui ne suit pas `start`, `id` nul,
+`content` nul (`ArgumentNullException`) ou vide de `TriggerAutoModeration` (règle bloquante comprise).
 
 `voice.ScheduledEvent` lit d'abord le salon (`FindChannel`) pour sa guilde et son type : un salon de stage donne un
 événement de type 1, tout autre le type 2, que l'état refuse si ce n'est pas un salon vocal.
@@ -3080,8 +3087,10 @@ code, comme les routes), `end` qui ne suit pas `start`, `id` nul ; à implément
 
 - **`AutoModerationRule`** (`Seed/SeedAutoModeration.cs`, sur le modèle de `SeedPolls`) : le seed écrit lui-même le
   corps de la route, par un `Utf8JsonWriter`, à partir des propriétés **publiques** d'`AutoModerationRuleProperties`,
-  puis le fait lire par le validateur de la route : mêmes bornes, sans réflexion. Toute erreur de champ ⇒
-  `ArgumentException` nommée `rule`. `creatorId` nul : le propriétaire de la guilde.
+  puis le fait lire par le lecteur de la route (`AutoModerationValidators.ReadRule`) : mêmes bornes, sans réflexion.
+  Toute erreur de champ, comme une action `null` ou des actions absentes, ⇒ `ArgumentException` nommée `rule`.
+  `creatorId` nul : le propriétaire de la guilde. Le type d'event, l'`allow_list` et le `TIMEOUT` incompatibles sont
+  donc des `ArgumentException` ; le salon d'alerte et la limite du type, des `InvalidOperationException`.
 - **Refus** (`InvalidOperationException`, rien d'écrit par le geste ; la passe qui le précède a pu courir) :
 
   | Geste | Refus de l'état | Message |
@@ -3099,6 +3108,7 @@ code, comme les routes), `end` qui ne suit pas `start`, `id` nul ; à implément
   | `OpenStage` | `StageAlreadyOpen` | « Channel {id} already has an open stage. » |
   | `CloseStage` | `UnknownStageInstance` | « Channel {id} has no open stage. » |
   | `AutoModerationRule` | limite du type | « Guild {guildId} already has {n} auto moderation rules of trigger type {type}: the maximum is {max}. » |
+  | `AutoModerationRule` | salon d'alerte | « Channel {id} is not a channel of guild {guildId} that holds messages: it cannot receive the alerts of a rule. » |
   | `TriggerAutoModeration` | `UnknownAutoModerationRule` | « Guild {guildId} has no auto moderation rule {ruleId}. » |
   | `TriggerAutoModeration` | règle désactivée | « Auto moderation rule {ruleId} is disabled: enable it before triggering it. » |
   | `TriggerAutoModeration` | `event_type` 2 | « Auto moderation rule {ruleId} applies to member profiles, not to messages. » |
@@ -3111,9 +3121,11 @@ code, comme les routes), `end` qui ne suit pas `start`, `id` nul ; à implément
   `Rest/ScheduledEvents/` et, au projet de conformité, `ScheduledEventsConformanceTests`.
 - Tests des scènes : `State/StageInstanceStateTests` (lien dans les deux sens, ordre des faits, salon supprimé,
   générateur en échec, silence, projection), `Facade/SeedStageInstanceTests`, `Rest/StageInstances/StageInstanceRouteTests`
-  et `StageInstancesConformanceTests`. Attendus des lots suivants : `State/AutoModerationStateTests` (chaque ligne du
-  tableau des actions), et dans `Facade/` le fichier d'API publique de l'auto-modération et un fichier Gateway par
-  famille.
+  et `StageInstancesConformanceTests`.
+- Tests de l'auto-modération : `State/AutoModerationStateTests` (actions et ordre des faits, refus, générateur en échec,
+  limites, silence sans `MANAGE_GUILD`), `Facade/SeedAutoModerationTests`,
+  `Rest/AutoModeration/AutoModerationRuleRouteTests` et `AutoModerationConformanceTests`. Attendus des lots 07D et 07E :
+  un fichier Gateway par famille.
 
 ## Emojis et stickers
 
@@ -4696,8 +4708,9 @@ bot ne l'a pas au moment du fait :
 | `BanAdded`, `BanRemoved` | `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` dans la guilde (perdues pendant un timeout) ; `MemberRemoved` et la purge d'un ban ne sont pas conditionnés |
 | `InviteCreated`, `InviteDeleted` | `MANAGE_CHANNELS` dans le salon de l'invitation, donc un salon vu ; les `InviteDeleted` d'un salon supprimé sont publiés, donc jugés, **avant** le retrait du salon |
 
-À appliquer de même par la tâche qui produira l'event, dans `IsWithheldFromBotUnderLock` : `GUILD_AUDIT_LOG_ENTRY_CREATE`
-(`VIEW_AUDIT_LOG`) et les events d'Auto Moderation (`MANAGE_GUILD`).
+Les quatre faits d'auto-modération le sont aussi (`AutoModerationPermissions` : `MANAGE_GUILD` dans la guilde). À
+appliquer de même par la tâche qui produira l'event, dans `IsWithheldFromBotUnderLock` : `GUILD_AUDIT_LOG_ENTRY_CREATE`
+(`VIEW_AUDIT_LOG`).
 
 **Fils.** Une seule question, `IsUnseenByBotUnderLock` (donc `IsThreadViewedUnderLock`, « Fil vu et permissions »), pour les
 trois choses qui montrent un fil : `GuildProjection.Threads`, son contenu (`ContentChannelOf` rend l'ID du fil) et ses faits
@@ -5050,7 +5063,6 @@ Aucun ne change une décision.
 
 | ID | Quoi |
 | --- | --- |
-| M4-REST-07C | ADR 0022 : règles d'auto-modération et leur déclenchement (« Événements planifiés, stages et auto-modération ») |
 | M4-REST-08A, 08B, 08D, 08E, 08F | ADR 0023 : journal d'audit, origine d'une entrée, enregistreur, lecture, actions par opération, auteur et raison des gestes du seed (« Journal d'audit ») ; après M4-REST-07C |
 
 ## Tests

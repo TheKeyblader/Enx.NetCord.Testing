@@ -653,6 +653,11 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
 - Réactions de tests : le bot est créé avec le fake, son ID est le plus petit (premier d'un listing trié par ID) ;
   une réaction d'un autre utilisateur se sème par `channel.Reaction(messageId, "👍", userId, burst: false)`.
 
+**Objet à type dont NetCord envoie toutes les clés** (auto-modération : `trigger_metadata`, `metadata` d'une
+action) : chaque clé se lit nullable et seules celles du **type** sont lues, sinon tout appel de NetCord échoue. Quand
+le corps d'un `PATCH` ne porte pas le type, le validateur juge les bornes les plus larges et l'état juge celles du
+type, puis écarte les autres clés (`AutoModerationValidators.ReadMetadata`, `AutoModerationRules.MetadataOf`).
+
 **Salons privés (routes)** : le `PATCH` d'un group DM, `DELETE /channels/{id}` et `…/recipients/{user_id}` sont
 décrits dans [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Salons privés ». Recettes :
 un champ qui n'existe que dans le schéma d'un type (`icon` du group DM) se juge en phase 1 du **seul** schéma

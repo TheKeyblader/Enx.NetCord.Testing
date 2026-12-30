@@ -77,6 +77,8 @@ public sealed class GuildRouteRefusalOrderTests
     [InlineData("PUT", "/members/{user}", "{}", """{"access_token":"token"}""", true)]
     [InlineData("PUT", "/bans/{user}", """{"delete_message_seconds":-1}""", "{}", false)]
     [InlineData("POST", "/bulk-ban", "{}", """{"user_ids":["1"]}""", false)]
+    [InlineData("POST", "/auto-moderation/rules", "{}", """{"name":"x","event_type":1,"trigger_type":1,"actions":[{"type":1}]}""", false)]
+    [InlineData("PATCH", "/auto-moderation/rules/1", """{"name":""}""", """{"name":"x"}""", false)]
     public async Task SubResourcesWithABody_UnknownOrWithoutTheBot_JudgeTheBodyThenTheAccess(
         string method,
         string suffix,
@@ -139,6 +141,9 @@ public sealed class GuildRouteRefusalOrderTests
     [InlineData("GET", "/invites", false)]
     [InlineData("GET", "/emojis", false)]
     [InlineData("GET", "/stickers", false)]
+    [InlineData("GET", "/auto-moderation/rules", false)]
+    [InlineData("GET", "/auto-moderation/rules/1", false)]
+    [InlineData("DELETE", "/auto-moderation/rules/1", false)]
     public async Task SubResourcesWithoutABody_UnknownOrWithoutTheBot_ReturnTheAccessError(string method, string suffix, bool hidden)
     {
         await using var discord = FakeDiscord.Create();

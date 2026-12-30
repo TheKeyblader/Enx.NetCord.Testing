@@ -475,6 +475,65 @@ internal sealed class DiscordError
     public static DiscordError TitleBlockedByAutoModeration() =>
         new(HttpStatusCode.BadRequest, 200001, "Title was blocked by automatic moderation");
 
+    /// <summary>
+    /// 404 with code 0: the guild has no such auto moderation rule. Discord documents no code for it, so this is the plain 404 (UR-241).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownAutoModerationRule() => NotFound();
+
+    // The field errors of the auto moderation rules (ADR 0022): AUTO_MODERATION_INVALID and its messages are invented (UR-241). The two that
+    // the form can already tell are written here for the validator and the state alike.
+    private const string AutoModerationCode = "AUTO_MODERATION_INVALID";
+
+    internal static void AddInvalidAutoModerationEventType(FormErrors errors) =>
+        errors.Add("event_type", AutoModerationCode, "This event type does not go with the trigger type of the rule.");
+
+    internal static void AddInvalidAutoModerationTimeout(FormErrors errors, int index) =>
+        errors.Add(
+            $"actions.{index.ToString(CultureInfo.InvariantCulture)}.type",
+            AutoModerationCode,
+            "Only keyword and mention spam rules can time members out."
+        );
+
+    private static DiscordError InvalidAutoModerationEventType()
+    {
+        var errors = new FormErrors();
+        AddInvalidAutoModerationEventType(errors);
+        return InvalidFormBody(errors);
+    }
+
+    private static DiscordError InvalidAutoModerationTimeout(int index)
+    {
+        var errors = new FormErrors();
+        AddInvalidAutoModerationTimeout(errors, index);
+        return InvalidFormBody(errors);
+    }
+
+    private static DiscordError TooManyAutoModerationRules(int limit) =>
+        InvalidFormBody(
+            new FormErrors().Add(
+                "trigger_type",
+                AutoModerationCode,
+                $"Maximum number of rules of this trigger type reached ({limit.ToString(CultureInfo.InvariantCulture)})."
+            )
+        );
+
+    private static DiscordError InvalidAutoModerationAlertChannel(int index) =>
+        InvalidFormBody(
+            new FormErrors().Add(
+                $"actions.{index.ToString(CultureInfo.InvariantCulture)}.metadata.channel_id",
+                AutoModerationCode,
+                "This is not a channel of the guild that holds messages."
+            )
+        );
+
+    private static DiscordError TooManyAutoModerationAllowListEntries(int limit)
+    {
+        var errors = new FormErrors();
+        FormValidation.CheckMaxCount(limit + 1, "trigger_metadata.allow_list", limit, errors);
+        return InvalidFormBody(errors);
+    }
+
     private static DiscordError ScheduledEventFieldRequired(string field)
     {
         var errors = new FormErrors();
@@ -1086,6 +1145,12 @@ internal sealed class DiscordError
             StateFailureKind.UnknownScheduledEvent => UnknownGuildScheduledEvent(),
             StateFailureKind.TooManyScheduledEvents => MaximumGuildScheduledEvents(),
             StateFailureKind.ScheduledEventFinished => CannotUpdateFinishedEvent(),
+            StateFailureKind.UnknownAutoModerationRule => UnknownAutoModerationRule(),
+            StateFailureKind.TooManyAutoModerationRules => TooManyAutoModerationRules(failure.Limit),
+            StateFailureKind.InvalidAutoModerationAlertChannel => InvalidAutoModerationAlertChannel(failure.Index ?? 0),
+            StateFailureKind.InvalidAutoModerationEventType => InvalidAutoModerationEventType(),
+            StateFailureKind.InvalidAutoModerationTimeout => InvalidAutoModerationTimeout(failure.Index ?? 0),
+            StateFailureKind.TooManyAutoModerationAllowListEntries => TooManyAutoModerationAllowListEntries(failure.Limit),
             StateFailureKind.UnknownStageInstance => UnknownStageInstance(),
             StateFailureKind.StageAlreadyOpen => StageAlreadyOpen(),
             StateFailureKind.StageCreationFailed => FailedToCreateStageForEvent(),

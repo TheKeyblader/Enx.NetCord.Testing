@@ -435,6 +435,51 @@ internal enum StateFailureKind
     /// <c>guild_scheduled_event_id</c> (code and message are hypotheses).
     /// </summary>
     InvalidStageScheduledEvent,
+
+    /// <summary>The guild has no auto moderation rule with this ID (ADR 0022): 404 with code 0 (no code is documented).</summary>
+    UnknownAutoModerationRule,
+
+    /// <summary>
+    /// The guild already has as many rules of the trigger type as it may: 400 <c>50035</c> on <c>trigger_type</c> (code and message are
+    /// hypotheses). <see cref="StateFailure.Limit"/> is the maximum and <see cref="StateFailure.Index"/> the trigger type.
+    /// </summary>
+    TooManyAutoModerationRules,
+
+    /// <summary>
+    /// The alert channel of an action is no channel of the guild that holds messages: 400 <c>50035</c> on the <c>channel_id</c> of the action
+    /// <see cref="StateFailure.Index"/> (code and message are hypotheses).
+    /// </summary>
+    InvalidAutoModerationAlertChannel,
+
+    /// <summary>The event type does not go with the trigger type of the rule: 400 <c>50035</c> on <c>event_type</c> (hypothesis).</summary>
+    InvalidAutoModerationEventType,
+
+    /// <summary>
+    /// The action <see cref="StateFailure.Index"/> times members out in a rule whose trigger type does not allow it: 400 <c>50035</c>
+    /// (hypothesis).
+    /// </summary>
+    InvalidAutoModerationTimeout,
+
+    /// <summary>
+    /// The <c>allow_list</c> of a modification is longer than the trigger type of the rule allows, <see cref="StateFailure.Limit"/>: 400
+    /// <c>50035</c>.
+    /// </summary>
+    TooManyAutoModerationAllowListEntries,
+
+    /// <summary>The triggered rule is disabled. Only the seed triggers rules.</summary>
+    AutoModerationRuleDisabled,
+
+    /// <summary>The triggered rule watches member profiles, not messages. Only the seed triggers rules.</summary>
+    AutoModerationRuleNotForMessages,
+
+    /// <summary>A bot triggers a rule. Only the seed triggers rules.</summary>
+    AutoModerationAuthorIsBot,
+
+    /// <summary>The rule exempts a role of the author, <see cref="StateFailure.ResourceId"/>. Only the seed triggers rules.</summary>
+    AutoModerationExemptRole,
+
+    /// <summary>The rule exempts the channel <see cref="StateFailure.ResourceId"/>. Only the seed triggers rules.</summary>
+    AutoModerationExemptChannel,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

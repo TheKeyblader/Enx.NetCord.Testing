@@ -18,6 +18,8 @@ internal sealed partial class FakeDiscordState
     );
     private static readonly RequiredPermissions InviteEventPermissions = RequiredPermissions.All(Permissions.ManageChannels);
 
+    private static readonly RequiredPermissions AutoModerationPermissions = RequiredPermissions.All(Permissions.ManageGuild);
+
     // The open commit that may change what the bot sees of a guild; its facts wait for its end (TrackBotViewUnderLock).
     private BotViewCommit? _botViewCommit;
 
@@ -83,6 +85,15 @@ internal sealed partial class FakeDiscordState
             ScheduledEventDeleted deleted => IsUnseenChannelUnderLock(deleted.Event.ChannelId),
             ScheduledEventUserAdded added => IsUnseenChannelUnderLock(added.ChannelId),
             ScheduledEventUserRemoved removed => IsUnseenChannelUnderLock(removed.ChannelId),
+            // The four auto moderation events are reserved to MANAGE_GUILD (documented), wherever the content was written.
+            AutoModerationRuleCreated created => LacksEventPermissionUnderLock(created.GuildId, channelId: null, AutoModerationPermissions),
+            AutoModerationRuleUpdated updated => LacksEventPermissionUnderLock(updated.GuildId, channelId: null, AutoModerationPermissions),
+            AutoModerationRuleDeleted deleted => LacksEventPermissionUnderLock(deleted.GuildId, channelId: null, AutoModerationPermissions),
+            AutoModerationActionExecuted executed => LacksEventPermissionUnderLock(
+                executed.GuildId,
+                channelId: null,
+                AutoModerationPermissions
+            ),
             BanAdded added => LacksEventPermissionUnderLock(added.Ban.GuildId, channelId: null, BanEventPermissions),
             BanRemoved removed => LacksEventPermissionUnderLock(removed.Ban.GuildId, channelId: null, BanEventPermissions),
             InviteCreated created => LacksEventPermissionUnderLock(

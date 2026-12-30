@@ -512,6 +512,26 @@ public sealed class SeededGuild
     /// <exception cref="InvalidOperationException">The guild or the event does not exist. Nothing is written.</exception>
     public void DeleteScheduledEvent(ulong eventId) => SeedScheduledEvents.Delete(_fake, Id, eventId);
 
+    /// <summary>Creates an auto moderation rule, written with NetCord's own type and checked like the body of the route.</summary>
+    /// <remarks>
+    /// No content is ever matched against a rule: a test says when one triggers, with
+    /// <see cref="SeededTextChannel.TriggerAutoModeration"/>. A rule is disabled unless <paramref name="rule"/> says otherwise.
+    /// </remarks>
+    /// <param name="rule">The rule.</param>
+    /// <param name="creatorId">The member who created the rule, or <see langword="null"/> for the guild owner.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <returns>The rule ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="rule"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
+    /// <exception cref="ArgumentException">The rule is one the route would refuse, or contains <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The guild or the creator does not exist, the creator is not a member, an alert channel is not a channel of the guild that holds
+    /// messages, the guild already has as many rules of the trigger type as it may, or the ID was already assigned. Nothing is written.
+    /// </exception>
+    public ulong AutoModerationRule(AutoModerationRuleProperties rule, ulong? creatorId = null, ulong? id = null) =>
+        SeedAutoModeration.CreateRule(_fake, Id, rule, creatorId, id);
+
     /// <summary>
     /// Installs the application in this guild without its bot user, as an administrator who authorizes it with the
     /// <c>applications.commands</c> scope alone: guild commands can be registered and interactions are received there.

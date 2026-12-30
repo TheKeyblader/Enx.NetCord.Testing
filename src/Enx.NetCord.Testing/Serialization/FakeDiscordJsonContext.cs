@@ -53,6 +53,8 @@ namespace Enx.NetCord.Testing.Serialization;
 [JsonSerializable(typeof(List<ScheduledEventResponse>))]
 [JsonSerializable(typeof(List<ScheduledEventUserResponse>))]
 [JsonSerializable(typeof(StageInstanceResponse))]
+[JsonSerializable(typeof(AutoModerationRuleResponse))]
+[JsonSerializable(typeof(List<AutoModerationRuleResponse>))]
 [JsonSerializable(typeof(GatewayResponse))]
 [JsonSerializable(typeof(GatewayBotResponse))]
 [JsonSerializable(typeof(InteractionCreatePayload))]

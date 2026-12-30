@@ -163,4 +163,29 @@ public sealed class SeededThread
     /// <exception cref="InvalidOperationException">The state refused the removal, as for a text channel. Nothing is written.</exception>
     public void RemoveReaction(ulong messageId, string emoji, ulong userId, bool burst = false) =>
         SeedGuard.RemoveReaction(_fake, Id, messageId, emoji, userId, burst);
+
+    /// <summary>
+    /// Makes a member write a message in this thread that triggers an auto moderation rule, as
+    /// <see cref="SeededTextChannel.TriggerAutoModeration"/>.
+    /// </summary>
+    /// <remarks>A message that is not blocked reopens an archived thread and joins its author to it, as <see cref="Message"/> does.</remarks>
+    /// <param name="ruleId">The ID of an enabled rule of the guild about sent messages.</param>
+    /// <param name="content">The content the member writes.</param>
+    /// <param name="authorId">The ID of a member of the guild who is not a bot.</param>
+    /// <param name="matchedKeyword">The word or phrase of the rule that matched, reported as it is.</param>
+    /// <param name="matchedContent">The part of the content that matched, reported as it is.</param>
+    /// <returns>The ID of the message, or <see langword="null"/> when the rule blocks it.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="content"/> is empty.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The state refused the trigger, as for a text channel; an exempt channel is the parent of the thread. Nothing is written.
+    /// </exception>
+    public ulong? TriggerAutoModeration(
+        ulong ruleId,
+        string content,
+        ulong authorId,
+        string? matchedKeyword = null,
+        string? matchedContent = null
+    ) => SeedAutoModeration.Trigger(_fake, Id, ruleId, content, authorId, matchedKeyword, matchedContent);
 }
