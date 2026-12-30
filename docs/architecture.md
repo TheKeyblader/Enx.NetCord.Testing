@@ -98,7 +98,8 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   [ADR 0023](adr/0023-audit-log.md), « API publique proposée » (proposée ; un geste n'écrit une entrée du journal
   d'audit que s'il nomme son auteur, par `moderatorId` et `reason` facultatifs ; livré par M4-REST-08A : `Ban` et
   `RemoveMember` ; à implémenter par M4-REST-08B : `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`,
-  `SetMemberMute`, `SetMemberDeaf` et `DeleteMessage` ; par M4-REST-08E : `DeleteInvite`).
+  `SetMemberMute`, `SetMemberDeaf` et `DeleteMessage` ; par M4-REST-08E : `DeleteInvite` ; les gestes qui nomment
+  déjà leur auteur écriront aussi la leur : `Pin` en 08B, `Invite` en 08E, le créateur d'un événement en 08F).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -144,8 +145,8 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   [`rest-validation.md`](technical/rest-validation.md) et [`gateway.md`](technical/gateway.md), « Événements planifiés,
   stages et auto-modération ».
 - Journal d'audit : [ADR 0023](adr/0023-audit-log.md) (proposée ; livré par M4-REST-08A : origine d'une entrée, raison,
-  enregistreur, route de lecture, entrées d'une expulsion, d'un ban et d'une levée de ban ; restent à implémenter :
-  M4-REST-08B à 08F, les autres actions, la fusion et, 08C, l'event Gateway) : l'opération qui
+  enregistreur, route de lecture, rétention de 45 jours, entrées d'une expulsion, d'un ban et d'une levée de ban ;
+  restent à implémenter : M4-REST-08B à 08F, les autres actions, la fusion et, 08C, l'event Gateway) : l'opération qui
   a un auteur et un effet écrit son entrée dans son commit, l'auteur et la raison (`X-Audit-Log-Reason`) suivant le flot
   d'exécution ; fusion et rétention de 45 jours sur l'horloge ; lecture par `GET /guilds/{guild_id}/audit-logs`, event
   `GUILD_AUDIT_LOG_ENTRY_CREATE` réservé à `VIEW_AUDIT_LOG`. Détail : [`state.md`](technical/state.md),
