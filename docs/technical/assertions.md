@@ -432,16 +432,17 @@ Notes, chacune précédée d'une ligne vide, dans cet ordre :
 | invitations | de même, pour `INVITE_CREATE` et `INVITE_DELETE` | « The bot may lack a permission: this event needs MANAGE_CHANNELS in the channel of the invite. » |
 | événements planifiés | de même, pour `GUILD_SCHEDULED_EVENT_CREATE`, `GUILD_SCHEDULED_EVENT_UPDATE`, `GUILD_SCHEDULED_EVENT_DELETE`, `GUILD_SCHEDULED_EVENT_USER_ADD` et `GUILD_SCHEDULED_EVENT_USER_REMOVE` ; pas pour les `STAGE_INSTANCE_…`, jamais retenus | « The bot may not see the scheduled event: an event in a channel it cannot view, and its subscriptions, are not sent to it. » |
 | auto-modération | de même, pour `AUTO_MODERATION_RULE_CREATE`, `AUTO_MODERATION_RULE_UPDATE`, `AUTO_MODERATION_RULE_DELETE` et `AUTO_MODERATION_ACTION_EXECUTION` | « The bot may lack a permission: this event needs MANAGE_GUILD in the guild. » |
+| journal d'audit | de même, pour `GUILD_AUDIT_LOG_ENTRY_CREATE` | « The bot may lack a permission: this event needs VIEW_AUDIT_LOG in the guild. A gesture of the seed writes an audit log entry only when it names its author, such as with moderatorId. » |
 | fil non vu | de même, pour `THREAD_CREATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `THREAD_MEMBER_UPDATE` et `THREAD_MEMBERS_UPDATE` ; pas pour `THREAD_LIST_SYNC`, qui annonce un gain d'accès et n'est jamais retenu | « The bot may not see the thread: it needs to see its parent channel and, for a private thread, to be in it or have MANAGE_THREADS. » ; suivi, pour `THREAD_MEMBER_UPDATE` (qui ne part qu'au désarchivage d'un fil dont le bot est membre), de « It is sent only when a thread the bot is in is unarchived. » et, pour `THREAD_MEMBERS_UPDATE` (qui demande `GUILD_MEMBERS` quand il concerne un tiers), de « About members other than the bot, it also needs the GUILD_MEMBERS intent (GatewayIntents.GuildUsers). » |
 | photographie | toute assertion positive sans retenue | « The assertion reads this snapshot only: await discord.Gateway.FlushAsync() before taking it, so that what the test caused has been dispatched and handled; a handler that really suspends needs the test's own signal. » |
 
 Jamais de note « photographie » pour une assertion `ShouldNot…`, ni de note de permission.
 
-Les notes « salon non vu », « bans », « invitations », « événements planifiés », « auto-modération » et « fil non vu »
-(`GatewayFrameAssertionMessage.PermissionNote`) reprennent ce que
-l'état ne met pas en file ([`state.md`](state.md), « Ce que la Gateway dit au bot »). L'assertion ne lit que la
-photographie : elle ne sait pas ce que le bot voit, d'où « may ». Un event nouveau que l'état réserve s'ajoute à
-`PermissionNote`.
+Les notes « salon non vu », « bans », « invitations », « événements planifiés », « auto-modération », « journal
+d'audit » et « fil non vu » (`GatewayFrameAssertionMessage.PermissionNote`) reprennent ce que l'état ne met pas en file
+([`state.md`](state.md), « Ce que la Gateway dit au bot ») ; celle du journal d'audit nomme aussi le geste du seed qui,
+faute d'auteur, n'écrit aucune entrée. L'assertion ne lit que la photographie : elle ne sait pas ce que le bot voit,
+d'où « may ». Un event nouveau que l'état réserve s'ajoute à `PermissionNote`.
 
 La note « sessions » compte les `SessionId`, pas les connexions : une session reprise change de connexion, et deux
 sessions peuvent se suivre sur une même connexion (après un op 9). Compter les connexions proposerait un filtre inutile

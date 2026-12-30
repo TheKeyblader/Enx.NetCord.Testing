@@ -196,11 +196,17 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 - **Écrire au journal d'audit** (ADR 0023 ; [`state.md`](../../../docs/technical/state.md), « Journal d'audit ») :
   c'est l'**opération d'état** qui écrit, jamais un handler, et aucune ne reçoit l'auteur ni la raison en paramètre.
   Après tous ses refus et **avant sa première écriture**, `var entry = PrepareAuditUnderLock(guild,
-  AuditLogAction.X, targetId, now)` (un brouillon par entrée ; `null` sans auteur ; peut lever en allouant l'ID),
-  puis, après ses `Publish`, `RecordAuditUnderLock(entry)`. Seulement là où l'opération publie son fait : un geste sans
-  effet, ou sur soi-même quand c'est un départ (`IsAuditAuthor`), ne prépare rien. Un geste du seed qui nomme son
-  auteur entoure l'opération de `using var origin = …` (`SeedGuard.ActAsModerator`). Une entrée consomme un
-  Snowflake et ajoute un fait `AuditLogEntryCreated` : les tests qui comptent les faits d'un geste le voient.
+  AuditLogAction.X, targetId, instant, options, changes)` (un brouillon par entrée ; `null` sans auteur ; peut lever en
+  allouant l'ID ; `instant` est celui que l'opération a lu, sinon `null` : l'horloge n'est alors lue que si quelqu'un
+  signe), puis, après ses `Publish`, `RecordAuditUnderLock(entry)`. Seulement là où l'opération **change** quelque
+  chose : un geste sans effet (même s'il publie, comme le dépin d'un message non épinglé), un `changes` qui serait vide
+  ou un départ sur soi-même (`IsAuditAuthor`) ne préparent rien. Des `options` avec `Count` **fusionnent** d'elles-mêmes
+  (même action, auteur, cible et salon, moins de cinq minutes). `changes` porte des valeurs typées (`AuditValue` :
+  ajouter le type manquant et son écriture dans `AuditLogWire`), jamais du JSON. Un geste du seed qu'un modérateur
+  peut signer lit `SeedGuard.ReadModeratorReason` avant tout autre contrôle, puis entoure l'opération de
+  `using var origin = ActAsModerator(…)`, **y compris sans modérateur** (il efface l'origine ambiante). Une entrée
+  consomme un Snowflake et ajoute un fait `AuditLogEntryCreated` : les tests qui comptent les faits d'un geste le
+  voient. Tests : `Rest/AuditLog/AuditLogTestSupport` (`ReadLogAsync`, `ChangesOf`).
 - **Pagination à curseur que NetCord inverse** (bans, membres, guildes de l'utilisateur, `members-search`) : lire
   d'abord `PaginationProperties<T>.Prepare`, les énumérateurs de pagination et le commentaire « Reversed for a
   reason » du convertisseur, **avant** de choisir l'ordre rendu ; ce que fait le fake et les défauts de `limit` :

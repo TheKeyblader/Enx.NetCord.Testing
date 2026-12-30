@@ -194,7 +194,7 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.UnknownBan, userId);
             }
 
-            var entry = PrepareAuditUnderLock(guild, AuditLogAction.MemberBanRemove, userId, ReadClock());
+            var entry = PrepareAuditUnderLock(guild, AuditLogAction.MemberBanRemove, userId, instant: null);
             _bans.Remove((guild.Id, userId));
             Publish(new BanRemoved(NextChangeNumber(), ban.ToSnapshot(), _users[userId].ToSnapshot()));
             RecordAuditUnderLock(entry);

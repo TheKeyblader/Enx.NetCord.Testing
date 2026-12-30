@@ -11,6 +11,14 @@ internal static class AuditLogAction
     public const int MemberKick = 20;
     public const int MemberBanAdd = 22;
     public const int MemberBanRemove = 23;
+    public const int MemberUpdate = 24;
+    public const int MemberRoleUpdate = 25;
+    public const int MemberMove = 26;
+    public const int MemberDisconnect = 27;
+    public const int MessageDelete = 72;
+    public const int MessageBulkDelete = 73;
+    public const int MessagePin = 74;
+    public const int MessageUnpin = 75;
 }
 
 /// <summary>Who the entries written in a flow of execution are signed by (<see cref="FakeDiscordState.ActAs"/>).</summary>
@@ -18,7 +26,52 @@ internal static class AuditLogAction
 /// <param name="Reason">The reason of the action, or <see langword="null"/> for none.</param>
 internal sealed record AuditOrigin(ulong AuthorId, string? Reason);
 
-/// <summary>An entry of the audit log of a guild: immutable, so it is its own detached value.</summary>
+/// <summary>
+/// A value of a change of an audit log entry, typed: no JSON is written under the lock, the wire layer writes it in the form of the field of
+/// the object it comes from.
+/// </summary>
+internal abstract record AuditValue;
+
+/// <summary>A string field.</summary>
+/// <param name="Value">The string.</param>
+internal sealed record AuditText(string Value) : AuditValue;
+
+/// <summary>A boolean field.</summary>
+/// <param name="Value">The boolean.</param>
+internal sealed record AuditBoolean(bool Value) : AuditValue;
+
+/// <summary>An instant field.</summary>
+/// <param name="Value">The instant.</param>
+internal sealed record AuditInstant(DateTimeOffset Value) : AuditValue;
+
+/// <summary>The roles of <c>$add</c> and <c>$remove</c>: an array of <c>{id, name}</c> objects.</summary>
+/// <param name="Items">The objects, by ascending ID.</param>
+internal sealed record AuditNamedObjects(ImmutableArray<AuditNamedObject> Items) : AuditValue;
+
+/// <summary>One object of an <see cref="AuditNamedObjects"/> value.</summary>
+/// <param name="Id">The ID.</param>
+/// <param name="Name">The name at the time of the action.</param>
+internal sealed record AuditNamedObject(ulong Id, string Name);
+
+/// <summary>A change of an audit log entry.</summary>
+/// <param name="Key">The name of the changed field, or <c>$add</c> or <c>$remove</c>.</param>
+/// <param name="Old">The value before, or <see langword="null"/> when the field had none.</param>
+/// <param name="New">The value after, or <see langword="null"/> when the field has none.</param>
+internal sealed record AuditChange(string Key, AuditValue? Old, AuditValue? New);
+
+/// <summary>The "Optional Audit Entry Info" of an entry (<c>audit-log.mdx</c>), with only the keys the fake writes.</summary>
+/// <param name="ChannelId">The channel of the action, or <see langword="null"/>.</param>
+/// <param name="Count">
+/// How many times, or on how many entities, the action was done, or <see langword="null"/>. An entry with a count takes a later action of the
+/// same author, target and channel within the merge window.
+/// </param>
+/// <param name="MessageId">The message, or <see langword="null"/>.</param>
+internal sealed record AuditOptions(ulong? ChannelId = null, int? Count = null, ulong? MessageId = null);
+
+/// <summary>
+/// An entry of the audit log of a guild: immutable, so it is its own detached value. A merge replaces it in the log by a copy with a higher
+/// count.
+/// </summary>
 /// <param name="Id">The entry ID, which also carries its creation instant.</param>
 /// <param name="GuildId">The guild.</param>
 /// <param name="Action">The action, one of <see cref="AuditLogAction"/>.</param>
@@ -34,11 +87,18 @@ internal sealed record AuditLogEntrySnapshot(
     ulong? TargetId,
     string? Reason,
     DateTimeOffset CreatedAt
-);
+)
+{
+    /// <summary>Gets the changes, empty for an action that has none.</summary>
+    public ImmutableArray<AuditChange> Changes { get; init; } = [];
+
+    /// <summary>Gets the additional information, or <see langword="null"/>.</summary>
+    public AuditOptions? Options { get; init; }
+}
 
 /// <summary>
 /// An entry was added to the audit log of a guild (the Gateway event <c>GUILD_AUDIT_LOG_ENTRY_CREATE</c>), after the facts of the action it
-/// records and in the same commit. Only queued when the bot has <c>VIEW_AUDIT_LOG</c>.
+/// records and in the same commit. Only queued when the bot has <c>VIEW_AUDIT_LOG</c>. A merge into an existing entry publishes none.
 /// </summary>
 /// <param name="Number">The change number.</param>
 /// <param name="Entry">The entry.</param>

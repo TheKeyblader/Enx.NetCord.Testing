@@ -30,7 +30,7 @@ public sealed class PinMessageTests
 
         Assert.True((await rest.GetMessageAsync(general.Id, message, cancellationToken: Ct)).IsPinned);
         var changes = Drain(subscription);
-        Assert.Equal(3, changes.Count);
+        Assert.Equal(4, changes.Count);
         var edited = Assert.IsType<MessageEdited>(changes[0]);
         Assert.Equal((message, true, null), (edited.Message.Id, edited.Message.Pinned, edited.Message.EditedTimestamp));
         var pins = Assert.IsType<ChannelPinsUpdated>(changes[1]);
@@ -38,6 +38,7 @@ public sealed class PinMessageTests
         var system = Assert.IsType<MessageCreated>(changes[2]).Message;
         Assert.Equal((6, discord.ApplicationId, string.Empty), (system.Type, system.AuthorId, system.Content));
         Assert.Equal(new MessageReferenceValue(message, general.Id, guild.Id), system.Reference);
+        Assert.Equal(AuditLogAction.MessagePin, Assert.IsType<AuditLogEntryCreated>(changes[3]).Entry.Action);
         Assert.Equal(system.Id, discord.State.FindChannel(general.Id)?.LastMessageId);
         discord.Recorded.ShouldHaveRequestedOnce($"PUT /channels/{general.Id}/messages/pins/{message}");
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.First(r => r.Method == "PUT").StatusCode);

@@ -183,6 +183,7 @@ public sealed class SeededTextChannel
     /// request: the message becomes pinned and a "pinned a message" system message authored by <paramref name="userId"/> is
     /// created in the channel, with an allocated ID. Idempotent like the route: pinning a pinned message changes nothing.
     /// To create a message that is already pinned, with no system message, use <see cref="SeededMessageOptions.Pinned"/>.
+    /// A new pin also writes a <c>MESSAGE_PIN</c> audit log entry signed by <paramref name="userId"/>, which takes a second ID.
     /// </remarks>
     /// <param name="messageId">The ID of a message of this channel.</param>
     /// <param name="userId">The ID of a user of this fake.</param>
@@ -260,18 +261,32 @@ public sealed class SeededTextChannel
     /// </exception>
     public void EndPoll(ulong messageId) => SeedGuard.EndPoll(_fake, Id, messageId);
 
-    /// <summary>Deletes a message of this channel, as its author or a moderator other than the bot would.</summary>
+    /// <summary>Deletes a message of this channel: by its author, or by a moderator when one is named.</summary>
     /// <remarks>
     /// The state publishes the same change as <c>DELETE /channels/{channel_id}/messages/{message_id}</c>, with no REST request. Its
-    /// ID is never reused. The message may be anyone's, the bot's included.
+    /// ID is never reused. The message may be anyone's, the bot's included. No permission of the moderator is checked, and no ID is
+    /// allocated unless a moderator other than the author is named: the audit log entry takes one. A second message of the same author
+    /// deleted by the same moderator in the same channel within five minutes adds to the count of that entry.
     /// </remarks>
     /// <param name="messageId">The ID of a message of this channel.</param>
+    /// <param name="moderatorId">
+    /// The member who deletes, the bot included, or <see langword="null"/> when the author does. When given and not the author, a
+    /// <c>MESSAGE_DELETE</c> audit log entry names them and targets the author.
+    /// </param>
+    /// <param name="reason">
+    /// The reason of the audit log entry, at most 512 characters, or <see langword="null"/> for none, as is a blank one; needs
+    /// <paramref name="moderatorId"/>.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="reason"/> is longer than 512 characters, or is given without <paramref name="moderatorId"/>.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The channel or the message does not exist in this fake (already deleted, or ephemeral), or the message is a system message
-    /// that cannot be deleted. Nothing is written.
+    /// The channel or the message does not exist in this fake (already deleted, or ephemeral), the message is a system message that
+    /// cannot be deleted, or the moderator is not a member of the guild. Nothing is written.
     /// </exception>
-    public void DeleteMessage(ulong messageId) => SeedGuard.DeleteMessage(_fake, Id, messageId);
+    public void DeleteMessage(ulong messageId, ulong? moderatorId = null, string? reason = null) =>
+        SeedGuard.DeleteMessage(_fake, Id, messageId, moderatorId, reason);
 
     /// <summary>Removes the reaction a user added to a message: the counterpart of <see cref="Reaction"/>, with the same emoji syntax.</summary>
     /// <remarks>

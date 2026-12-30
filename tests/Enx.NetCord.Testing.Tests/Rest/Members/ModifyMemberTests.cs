@@ -28,7 +28,10 @@ public sealed class ModifyMemberTests
 
         Assert.Equal("Ali", updated.Nickname);
         Assert.Equal("Ali", (await rest.GetGuildUserAsync(guild.Id, alice, cancellationToken: Ct)).Nickname);
-        var change = Assert.IsType<MemberUpdated>(Assert.Single(Drain(subscription)));
+        var facts = Drain(subscription);
+        Assert.Equal(2, facts.Count);
+        var change = Assert.IsType<MemberUpdated>(facts[0]);
+        Assert.Equal(AuditLogAction.MemberUpdate, Assert.IsType<AuditLogEntryCreated>(facts[1]).Entry.Action);
         Assert.Equal(("Ali", alice, "alice"), (change.Member.Nick, change.Member.UserId, change.User.Username));
         Assert.Equal(HttpStatusCode.OK, discord.Recorded.Requests[0].StatusCode);
     }
@@ -49,7 +52,10 @@ public sealed class ModifyMemberTests
         var cleared = await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Nickname = string.Empty, cancellationToken: Ct);
 
         Assert.Null(cleared.Nickname);
-        Assert.IsType<MemberUpdated>(Assert.Single(Drain(subscription)));
+        var facts = Drain(subscription);
+        Assert.Equal(2, facts.Count);
+        Assert.IsType<MemberUpdated>(facts[0]);
+        Assert.Equal(AuditLogAction.MemberUpdate, Assert.IsType<AuditLogEntryCreated>(facts[1]).Entry.Action);
     }
 
     [Fact]

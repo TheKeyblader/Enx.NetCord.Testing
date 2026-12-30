@@ -51,7 +51,7 @@ public sealed class SeedPinTests
         general.Pin(rules, alice);
 
         var facts = Drain(subscription);
-        Assert.Equal(3, facts.Count);
+        Assert.Equal(4, facts.Count);
         var edited = Assert.IsType<MessageEdited>(facts[0]);
         var pins = Assert.IsType<ChannelPinsUpdated>(facts[1]);
         var created = Assert.IsType<MessageCreated>(facts[2]);
@@ -59,6 +59,7 @@ public sealed class SeedPinTests
         Assert.Equal((guild.Id, general.Id, Now), (pins.GuildId, pins.ChannelId, pins.LastPinTimestamp));
         Assert.Equal((6, alice, rules), (created.Message.Type, created.Message.AuthorId, created.Message.Reference?.MessageId));
         Assert.True(edited.Number < pins.Number && pins.Number < created.Number);
+        Assert.Equal(AuditLogAction.MessagePin, Assert.IsType<AuditLogEntryCreated>(facts[3]).Entry.Action);
     }
 
     [Fact]

@@ -34,7 +34,7 @@ internal sealed class GuildAuditLogResponse
 }
 
 /// <summary>The Discord <c>AuditLogEntryResponse</c>. The Gateway event is this object plus <c>guild_id</c>.</summary>
-internal class AuditLogEntryResponse
+internal sealed class AuditLogEntryResponse
 {
     [JsonPropertyName("id")]
     public required string Id { get; init; }
@@ -52,4 +52,45 @@ internal class AuditLogEntryResponse
     [JsonPropertyName("reason")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Reason { get; init; }
+
+    /// <summary>Gets the changes, omitted when the action has none.</summary>
+    [JsonPropertyName("changes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AuditLogChangeResponse>? Changes { get; init; }
+
+    /// <summary>Gets the additional information, omitted when the action has none.</summary>
+    [JsonPropertyName("options")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AuditLogOptionsResponse? Options { get; init; }
+}
+
+/// <summary>The Discord <c>AuditLogObjectChangeResponse</c>. A side is omitted when the field has no value on it.</summary>
+internal sealed class AuditLogChangeResponse
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+
+    [JsonPropertyName("old_value")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? OldValue { get; init; }
+
+    [JsonPropertyName("new_value")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? NewValue { get; init; }
+}
+
+/// <summary>The <c>options</c> of an audit log entry: every value is a string, numbers included (spec).</summary>
+internal sealed class AuditLogOptionsResponse
+{
+    [JsonPropertyName("channel_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ChannelId { get; init; }
+
+    [JsonPropertyName("count")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Count { get; init; }
+
+    [JsonPropertyName("message_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MessageId { get; init; }
 }

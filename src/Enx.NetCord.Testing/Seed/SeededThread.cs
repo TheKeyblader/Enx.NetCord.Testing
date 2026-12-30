@@ -100,7 +100,10 @@ public sealed class SeededThread
         SeedGuard.AddReaction(_fake, Id, messageId, emoji, userId, burst);
 
     /// <summary>Makes a user pin a message of this thread, as <see cref="SeededTextChannel.Pin"/>.</summary>
-    /// <remarks>The user is the author of the system message of the pin, and joins the thread as the author of any message does.</remarks>
+    /// <remarks>
+    /// The user is the author of the system message of the pin, and joins the thread as the author of any message does. A new pin also
+    /// writes a <c>MESSAGE_PIN</c> audit log entry signed by them.
+    /// </remarks>
     /// <param name="messageId">The ID of a message of this thread.</param>
     /// <param name="userId">The ID of a user of this fake.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
@@ -146,11 +149,23 @@ public sealed class SeededThread
     /// </exception>
     public void EndPoll(ulong messageId) => SeedGuard.EndPoll(_fake, Id, messageId);
 
-    /// <summary>Deletes a message of this thread, as <see cref="SeededTextChannel.DeleteMessage"/>.</summary>
+    /// <summary>Deletes a message of this thread, as <see cref="SeededTextChannel.DeleteMessage"/>: by its author, or by a moderator when one is named.</summary>
     /// <param name="messageId">The ID of a message of this thread.</param>
+    /// <param name="moderatorId">
+    /// The member who deletes, the bot included, or <see langword="null"/> when the author does. When given and not the author, a
+    /// <c>MESSAGE_DELETE</c> audit log entry names them and targets the author.
+    /// </param>
+    /// <param name="reason">
+    /// The reason of the audit log entry, at most 512 characters, or <see langword="null"/> for none, as is a blank one; needs
+    /// <paramref name="moderatorId"/>.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="reason"/> is longer than 512 characters, or is given without <paramref name="moderatorId"/>.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The state refused the deletion, as for a text channel. Nothing is written.</exception>
-    public void DeleteMessage(ulong messageId) => SeedGuard.DeleteMessage(_fake, Id, messageId);
+    public void DeleteMessage(ulong messageId, ulong? moderatorId = null, string? reason = null) =>
+        SeedGuard.DeleteMessage(_fake, Id, messageId, moderatorId, reason);
 
     /// <summary>Removes the reaction a user added to a message of this thread, as <see cref="SeededTextChannel.RemoveReaction"/>.</summary>
     /// <param name="messageId">The ID of a message of this thread.</param>

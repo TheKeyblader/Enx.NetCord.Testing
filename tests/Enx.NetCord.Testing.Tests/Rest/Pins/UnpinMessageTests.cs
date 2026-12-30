@@ -31,11 +31,12 @@ public sealed class UnpinMessageTests
         Assert.Empty(await rest.GetChannelPinsAsync(general.Id, cancellationToken: Ct).ToListAsync(Ct));
         // UR-017 (observed 2026-12-06): a real unpin dispatches the pins of the channel before the message (seen once).
         var changes = Drain(subscription);
-        Assert.Equal(2, changes.Count);
+        Assert.Equal(3, changes.Count);
         var pins = Assert.IsType<ChannelPinsUpdated>(changes[0]);
         Assert.Equal((guild.Id, general.Id, null), (pins.GuildId, pins.ChannelId, pins.LastPinTimestamp));
         var edited = Assert.IsType<MessageEdited>(changes[1]);
         Assert.Equal((message, false, null), (edited.Message.Id, edited.Message.Pinned, edited.Message.EditedTimestamp));
+        Assert.Equal(AuditLogAction.MessageUnpin, Assert.IsType<AuditLogEntryCreated>(changes[2]).Entry.Action);
         discord.Recorded.ShouldHaveRequestedOnce($"DELETE /channels/{general.Id}/messages/pins/{message}");
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.First(r => r.Method == "DELETE").StatusCode);
     }

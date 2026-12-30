@@ -30,7 +30,10 @@ public sealed class MemberRolesTests
         await rest.AddGuildUserRoleAsync(guild.Id, alice, moderators, cancellationToken: Ct);
 
         Assert.Equal([moderators], (await rest.GetGuildUserAsync(guild.Id, alice, cancellationToken: Ct)).RoleIds);
-        var change = Assert.IsType<MemberUpdated>(Assert.Single(Drain(subscription)));
+        var facts = Drain(subscription);
+        Assert.Equal(2, facts.Count);
+        var change = Assert.IsType<MemberUpdated>(facts[0]);
+        Assert.Equal(AuditLogAction.MemberRoleUpdate, Assert.IsType<AuditLogEntryCreated>(facts[1]).Entry.Action);
         Assert.Equal([moderators], change.Member.RoleIds);
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[0].StatusCode);
     }
@@ -209,7 +212,10 @@ public sealed class MemberRolesTests
         await rest.RemoveGuildUserRoleAsync(guild.Id, alice, moderators, cancellationToken: Ct);
 
         Assert.Equal([vips], (await rest.GetGuildUserAsync(guild.Id, alice, cancellationToken: Ct)).RoleIds);
-        Assert.Equal([vips], Assert.IsType<MemberUpdated>(Assert.Single(Drain(subscription))).Member.RoleIds);
+        var facts = Drain(subscription);
+        Assert.Equal(2, facts.Count);
+        Assert.Equal([vips], Assert.IsType<MemberUpdated>(facts[0]).Member.RoleIds);
+        Assert.Equal(AuditLogAction.MemberRoleUpdate, Assert.IsType<AuditLogEntryCreated>(facts[1]).Entry.Action);
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[2].StatusCode);
     }
 

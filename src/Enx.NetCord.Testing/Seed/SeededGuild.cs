@@ -287,35 +287,57 @@ public sealed class SeededGuild
     /// <remarks>
     /// Any member, the bot and the owner included, in a guild the bot belongs to or not. No permission nor role hierarchy is
     /// checked. The state publishes the same change as <c>PATCH /guilds/{guild_id}/members/{user_id}</c>, which the Gateway sends as
-    /// <c>GUILD_MEMBER_UPDATE</c>, only if the set of roles changes; no REST request is recorded and no ID is allocated. The roles of
-    /// the bot count at once in its computed permissions. The bot always keeps its managed role (<see cref="BotRoleId"/>), whatever the
-    /// list: an empty list leaves it that role and what it grants, <c>ADMINISTRATOR</c> by default. To give the bot fewer permissions, seed
-    /// the guild with the <c>botPermissions</c> of <c>DiscordSeed.Guild</c>, or call <see cref="SetRolePermissions"/> on
-    /// <see cref="BotRoleId"/>.
+    /// <c>GUILD_MEMBER_UPDATE</c>, only if the set of roles changes; no REST request is recorded and no ID is allocated unless a
+    /// moderator is named: the audit log entry takes one. With one, one <c>MEMBER_ROLE_UPDATE</c> entry lists the roles added and removed.
+    /// The roles of the bot count at once in its computed permissions. The bot always keeps its managed role (<see cref="BotRoleId"/>),
+    /// whatever the list: an empty list leaves it that role and what it grants, <c>ADMINISTRATOR</c> by default. To give the bot fewer
+    /// permissions, seed the guild with the <c>botPermissions</c> of <c>DiscordSeed.Guild</c>, or call <see cref="SetRolePermissions"/>
+    /// on <see cref="BotRoleId"/>.
     /// </remarks>
     /// <param name="userId">The ID of a member of the guild.</param>
     /// <param name="roleIds">The complete list of the roles of the member, other than <c>@everyone</c>; duplicates count once. Read and copied at the call.</param>
+    /// <param name="moderatorId">The member who acts, the bot included, or <see langword="null"/> to write no audit log entry.</param>
+    /// <param name="reason">
+    /// The reason of the audit log entry, at most 512 characters, or <see langword="null"/> for none, as is a blank one; needs
+    /// <paramref name="moderatorId"/>.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="roleIds"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException"><paramref name="roleIds"/> lists <see cref="Id"/> (<c>@everyone</c>).</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="roleIds"/> lists <see cref="Id"/> (<c>@everyone</c>), <paramref name="reason"/> is longer than 512 characters, or is
+    /// given without <paramref name="moderatorId"/>.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The guild, the user or a role does not exist, the user is not a member, or the list gives the managed role of the bot to another
-    /// member. Nothing is written.
+    /// The guild, the user or a role does not exist, the user or the moderator is not a member, or the list gives the managed role of the
+    /// bot to another member. Nothing is written.
     /// </exception>
-    public void SetMemberRoles(ulong userId, IEnumerable<ulong> roleIds) => SeedGuard.SetMemberRoles(_fake, Id, userId, roleIds);
+    public void SetMemberRoles(ulong userId, IEnumerable<ulong> roleIds, ulong? moderatorId = null, string? reason = null) =>
+        SeedGuard.SetMemberRoles(_fake, Id, userId, roleIds, moderatorId, reason);
 
     /// <summary>Sets the guild nickname of a member; <see langword="null"/> or empty removes it. What a moderator other than the bot does.</summary>
     /// <remarks>
     /// Any member, the bot and the owner included, in a guild the bot belongs to or not. No permission nor role hierarchy is
     /// checked. The Gateway sends <c>GUILD_MEMBER_UPDATE</c> only if the nickname changes; no REST request is recorded and no ID is
-    /// allocated.
+    /// allocated unless a moderator is named: the audit log entry takes one. With one, a <c>MEMBER_UPDATE</c> entry carries the old and the
+    /// new value of <c>nick</c>.
     /// </remarks>
     /// <param name="userId">The ID of a member of the guild.</param>
     /// <param name="nickname">The nickname, at most 32 characters, or <see langword="null"/> or empty to remove it.</param>
+    /// <param name="moderatorId">The member who acts, the bot included, or <see langword="null"/> to write no audit log entry.</param>
+    /// <param name="reason">
+    /// The reason of the audit log entry, at most 512 characters, or <see langword="null"/> for none, as is a blank one; needs
+    /// <paramref name="moderatorId"/>.
+    /// </param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="nickname"/> is longer than 32 characters.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="reason"/> is longer than 512 characters, or is given without <paramref name="moderatorId"/>.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild or the user does not exist, or the user is not a member. Nothing is written.</exception>
-    public void SetMemberNickname(ulong userId, string? nickname) => SeedGuard.SetMemberNickname(_fake, Id, userId, nickname);
+    /// <exception cref="InvalidOperationException">
+    /// The guild or the user does not exist, or the user or the moderator is not a member. Nothing is written.
+    /// </exception>
+    public void SetMemberNickname(ulong userId, string? nickname, ulong? moderatorId = null, string? reason = null) =>
+        SeedGuard.SetMemberNickname(_fake, Id, userId, nickname, moderatorId, reason);
 
     /// <summary>Times a member out for a duration counted from the fake's clock; <see langword="null"/> lifts the timeout. What a moderator other than the bot does.</summary>
     /// <remarks>
@@ -323,46 +345,80 @@ public sealed class SeededGuild
     /// allowed on anyone. The bot has that permission by default: timing it out takes a guild seeded with <c>botPermissions</c> without it
     /// (see <c>DiscordSeed.Guild</c>). Nothing expires: once the instant is passed it is still returned, and
     /// means "no longer timed out", as with Discord; advance the clock to get a passed timeout. The Gateway sends
-    /// <c>GUILD_MEMBER_UPDATE</c> only if the instant changes; no REST request is recorded and no ID is allocated.
+    /// <c>GUILD_MEMBER_UPDATE</c> only if the instant changes; no REST request is recorded and no ID is allocated unless a moderator is
+    /// named: the audit log entry takes one. With one, a <c>MEMBER_UPDATE</c> entry carries the old and the new value of
+    /// <c>communication_disabled_until</c>.
     /// </remarks>
     /// <param name="userId">The ID of a member of the guild.</param>
     /// <param name="duration">How long, more than zero and at most 28 days, or <see langword="null"/> to lift the timeout.</param>
+    /// <param name="moderatorId">The member who acts, the bot included, or <see langword="null"/> to write no audit log entry.</param>
+    /// <param name="reason">
+    /// The reason of the audit log entry, at most 512 characters, or <see langword="null"/> for none, as is a blank one; needs
+    /// <paramref name="moderatorId"/>.
+    /// </param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="duration"/> is not more than zero and at most 28 days.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="reason"/> is longer than 512 characters, or is given without <paramref name="moderatorId"/>.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The guild or the user does not exist, the user is not a member, or the member cannot be timed out. Nothing is written.
+    /// The guild or the user does not exist, the user or the moderator is not a member, or the member cannot be timed out. Nothing is
+    /// written.
     /// </exception>
-    public void SetMemberTimeout(ulong userId, TimeSpan? duration) => SeedGuard.SetMemberTimeout(_fake, Id, OwnerId, userId, duration);
+    public void SetMemberTimeout(ulong userId, TimeSpan? duration, ulong? moderatorId = null, string? reason = null) =>
+        SeedGuard.SetMemberTimeout(_fake, Id, OwnerId, userId, duration, moderatorId, reason);
 
     /// <summary>Mutes or unmutes a member for the whole guild, as a moderator other than the bot would.</summary>
     /// <remarks>
     /// The member must be in a voice channel of the guild (see <see cref="SeededVoiceChannel.Join"/>), as for
     /// <c>PATCH /guilds/{guild_id}/members/{user_id}</c>; the bot can be muted too. The value stays on the membership once they leave and
     /// comes back with their next voice state. The Gateway sends <c>GUILD_MEMBER_UPDATE</c> then <c>VOICE_STATE_UPDATE</c>, only if the
-    /// value changes; no permission nor role hierarchy is checked and no REST request is recorded.
+    /// value changes; no permission nor role hierarchy is checked and no REST request is recorded. With a moderator, a
+    /// <c>MEMBER_UPDATE</c> audit log entry, which takes an ID, carries the old and the new value of <c>mute</c>.
     /// </remarks>
     /// <param name="userId">The ID of a member in voice.</param>
     /// <param name="mute">Whether the member is muted by the guild.</param>
+    /// <param name="moderatorId">The member who acts, the bot included, or <see langword="null"/> to write no audit log entry.</param>
+    /// <param name="reason">
+    /// The reason of the audit log entry, at most 512 characters, or <see langword="null"/> for none, as is a blank one; needs
+    /// <paramref name="moderatorId"/>.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="reason"/> is longer than 512 characters, or is given without <paramref name="moderatorId"/>.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The guild or the user does not exist, the user is not a member, or is not in a voice channel of the guild. Nothing is written.
+    /// The guild or the user does not exist, the user or the moderator is not a member, or the user is not in a voice channel of the guild.
+    /// Nothing is written.
     /// </exception>
-    public void SetMemberMute(ulong userId, bool mute) => SeedGuard.SetMemberMute(_fake, Id, userId, mute);
+    public void SetMemberMute(ulong userId, bool mute, ulong? moderatorId = null, string? reason = null) =>
+        SeedGuard.SetMemberMute(_fake, Id, userId, mute, moderatorId, reason);
 
     /// <summary>Deafens or undeafens a member for the whole guild, as a moderator other than the bot would.</summary>
     /// <remarks>
     /// The member must be in a voice channel of the guild (see <see cref="SeededVoiceChannel.Join"/>), as for
     /// <c>PATCH /guilds/{guild_id}/members/{user_id}</c>; the bot can be deafened too. The value stays on the membership once they leave and
     /// comes back with their next voice state. The Gateway sends <c>GUILD_MEMBER_UPDATE</c> then <c>VOICE_STATE_UPDATE</c>, only if the
-    /// value changes; no permission nor role hierarchy is checked and no REST request is recorded.
+    /// value changes; no permission nor role hierarchy is checked and no REST request is recorded. With a moderator, a
+    /// <c>MEMBER_UPDATE</c> audit log entry, which takes an ID, carries the old and the new value of <c>deaf</c>.
     /// </remarks>
     /// <param name="userId">The ID of a member in voice.</param>
     /// <param name="deaf">Whether the member is deafened by the guild.</param>
+    /// <param name="moderatorId">The member who acts, the bot included, or <see langword="null"/> to write no audit log entry.</param>
+    /// <param name="reason">
+    /// The reason of the audit log entry, at most 512 characters, or <see langword="null"/> for none, as is a blank one; needs
+    /// <paramref name="moderatorId"/>.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="reason"/> is longer than 512 characters, or is given without <paramref name="moderatorId"/>.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The guild or the user does not exist, the user is not a member, or is not in a voice channel of the guild. Nothing is written.
+    /// The guild or the user does not exist, the user or the moderator is not a member, or the user is not in a voice channel of the guild.
+    /// Nothing is written.
     /// </exception>
-    public void SetMemberDeaf(ulong userId, bool deaf) => SeedGuard.SetMemberDeaf(_fake, Id, userId, deaf);
+    public void SetMemberDeaf(ulong userId, bool deaf, ulong? moderatorId = null, string? reason = null) =>
+        SeedGuard.SetMemberDeaf(_fake, Id, userId, deaf, moderatorId, reason);
 
     /// <summary>Bans a user from the guild, as a moderator other than the bot would, and returns the same user ID.</summary>
     /// <remarks>

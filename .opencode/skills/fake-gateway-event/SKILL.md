@@ -309,9 +309,12 @@ Pièges et conventions de test :
   contenu nomme le bot (`MessageContentAccess.NamesInContent(texte, botId)`) : `d` commun, entier. Modèles :
   `AutoModerationDispatches.ExecutionOf`, `AutoModerationDispatchTests`.
 - **Journal d'audit** : `GUILD_AUDIT_LOG_ENTRY_CREATE` suit les dispatchs du geste, sous `GuildModeration`, inclus dans les
-  intents par défaut de NetCord, réservé à `VIEW_AUDIT_LOG` par l'état. Une expulsion, un ban ou une levée de
-  ban par le bot en donne un ; un geste du seed, seulement s'il nomme son modérateur
-  (`guild.Ban(alice, "spam", moderator)`) : un test qui compte les frames d'un geste journalisé en voit une de plus.
+  intents par défaut de NetCord, réservé à `VIEW_AUDIT_LOG` par l'état. En donnent un, par le bot : expulsion, ban et
+  levée de ban, modification d'un membre (une entrée par action : 24, 25, puis 26 ou 27), suppression du message d'un
+  autre, `bulk-delete`, pin et retrait d'un pin. Un geste du seed, seulement s'il nomme son modérateur
+  (`guild.Ban(alice, "spam", moderator)`) ; `Pin` nomme toujours le sien. Un test qui compte les frames d'un geste
+  journalisé en voit donc une de plus, sauf fusion : une action à `count` répétée (même auteur, cible et salon, moins de
+  5 minutes) n'envoie rien de nouveau.
   L'entrée est l'objet de la route recopié : un champ ajouté à `AuditLogWire.ToEntry` arrive dans l'event sans rien
   changer ici. Modèles : `AuditLogDispatches`, `AuditLogDispatchTests`.
 - **Présence d'un tiers** : `discord.Seed.SetPresence(userId, UserStatusType.Online, new() { Activities = …, Platforms = … })`,

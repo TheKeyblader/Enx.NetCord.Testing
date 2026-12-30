@@ -60,7 +60,8 @@ public sealed class GatewayPumpTests
         // Translated since M3-03A: MESSAGE_CREATE of the message, then the pin's MESSAGE_UPDATE, CHANNEL_PINS_UPDATE and the system message's
         // MESSAGE_CREATE (their order is not asserted here). Since M3-03B: APPLICATION_COMMAND_PERMISSIONS_UPDATE and the bot's GUILD_DELETE;
         // the command facts translate to nothing, and the GUILD_MEMBER_REMOVE of alice and of the bot need GUILD_MEMBERS, which NetCord's
-        // default intents leave out.
-        Assert.Equal(afterHandshake + 6, client.SequenceNumber);
+        // default intents leave out. Since M4-REST-08B: the audit log entry of the pin, the only gesture here that names who acts.
+        Assert.Equal(afterHandshake + 7, client.SequenceNumber);
+        Assert.Single(discord.Recorded.GatewayFrames, frame => frame.EventName == "GUILD_AUDIT_LOG_ENTRY_CREATE");
     }
 }

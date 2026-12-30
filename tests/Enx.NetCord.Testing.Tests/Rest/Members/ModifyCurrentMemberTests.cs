@@ -29,7 +29,10 @@ public sealed class ModifyCurrentMemberTests
         Assert.Equal((discord.ApplicationId, "Helper"), (updated.Id, updated.Nickname));
         Assert.Equal("Helper", (await rest.GetGuildUserAsync(guild.Id, discord.ApplicationId, cancellationToken: Ct)).Nickname);
         Assert.Null(discord.State.FindMember(guild.Id, alice)!.Nick);
-        var change = Assert.IsType<MemberUpdated>(Assert.Single(Drain(subscription)));
+        var facts = Drain(subscription);
+        Assert.Equal(2, facts.Count);
+        var change = Assert.IsType<MemberUpdated>(facts[0]);
+        Assert.Equal(AuditLogAction.MemberUpdate, Assert.IsType<AuditLogEntryCreated>(facts[1]).Entry.Action);
         Assert.Equal((discord.ApplicationId, "Helper"), (change.Member.UserId, change.Member.Nick));
         var attempt = discord.Recorded.Requests[0];
         Assert.Equal(

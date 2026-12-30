@@ -135,6 +135,83 @@ public sealed class AuditLogDispatchTests
         Assert.Equal([(alice, "raid"), (bob, "raid")], entries.Select(entry => (entry.TargetId!.Value, entry.Reason!)));
     }
 
+    [Fact, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE"), Parity("GUILD_MEMBER_UPDATE"), Parity("VOICE_STATE_UPDATE")]
+    public async Task ModifyGuildUserAsync_NicknameRolesAndVoice_TellsTheUpdatesThenOneEntryPerAction()
+    {
+        // One entry per action, in the order 24, 25, 26: hypothesis, UR-244. After the updates: hypothesis, UR-245.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var (given, taken) = (guild.Role("Given"), guild.Role("Taken"));
+        var alice = guild.Member("alice", options: new() { RoleIds = [taken] });
+        var lounge = guild.VoiceChannel("lounge");
+        guild.VoiceChannel("lobby").Join(alice);
+        using var client = await StartAsync(discord, Intents | GatewayIntents.GuildVoiceStates);
+        var entries = RecordEntries(client);
+
+        var frames = await FramesOfAsync(discord, () =>
+            client.Rest.ModifyGuildUserAsync(
+                guild.Id,
+                alice,
+                o =>
+                {
+                    o.Nickname = "Ali";
+                    o.RoleIds = [given];
+                    o.ChannelId = lounge.Id;
+                },
+                Because("rules"),
+                Ct
+            )
+        );
+
+        Assert.Equal(["GUILD_MEMBER_UPDATE", "VOICE_STATE_UPDATE", EntryCreate, EntryCreate, EntryCreate], Events(frames));
+        Assert.Equal(
+            [
+                (AuditLogEvent.GuildUserUpdate, (ulong?)alice, "rules"),
+                (AuditLogEvent.GuildUserRoleUpdate, alice, "rules"),
+                (AuditLogEvent.GuildUserMove, null, "rules"),
+            ],
+            entries.Select(entry => (entry.ActionType, entry.TargetId, entry.Reason!))
+        );
+        var (update, roles, move) = (entries.ElementAt(0), entries.ElementAt(1), entries.ElementAt(2));
+        Assert.Equal(
+            (null, "Ali"),
+            (update.Changes["nick"].WithValues<string>().OldValue, update.Changes["nick"].WithValues<string>().NewValue)
+        );
+        Assert.Equal(["$add", "$remove"], roles.Changes.Keys.Order(StringComparer.Ordinal));
+        Assert.Empty(move.Changes);
+        Assert.Equal((lounge.Id, 1), (move.Options!.ChannelId, move.Options.Count));
+    }
+
+    [Fact, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE"), Parity("MESSAGE_DELETE")]
+    public async Task DeleteMessageAsync_TwiceInARow_TellsTheEntryOnceWithItsFirstCount()
+    {
+        // "subsequent updates currently do not fire a Gateway event" (audit-log.mdx); what merges and for how long: hypothesis, UR-244.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var (first, second) = (general.Message("one", alice), general.Message("two", alice));
+        using var client = await StartAsync(discord);
+        var entries = RecordEntries(client);
+
+        Assert.Equal(
+            ["MESSAGE_DELETE", EntryCreate],
+            Events(await FramesOfAsync(discord, () => client.Rest.DeleteMessageAsync(general.Id, first, cancellationToken: Ct)))
+        );
+        Assert.Equal(
+            ["MESSAGE_DELETE"],
+            Events(await FramesOfAsync(discord, () => client.Rest.DeleteMessageAsync(general.Id, second, cancellationToken: Ct)))
+        );
+
+        var told = Assert.Single(entries);
+        Assert.Equal((AuditLogEvent.MessageDelete, alice), (told.ActionType, told.TargetId!.Value));
+        Assert.Equal((general.Id, 1), (told.Options!.ChannelId, told.Options.Count));
+
+        // The entry the route returns did take the second deletion.
+        var read = Assert.Single(await client.Rest.GetGuildAuditLogAsync(guild.Id).ToListAsync(Ct));
+        Assert.Equal((told.Id, 2), (read.Id, read.Options!.Count));
+    }
+
     [Fact, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE"), Parity("GET /guilds/{guild_id}/audit-logs")]
     public async Task Kick_WhenItsEventsArrive_TheEntryIsAlreadyReadable()
     {
@@ -213,6 +290,37 @@ public sealed class AuditLogDispatchTests
         Assert.Equal(Id(guild.Id), data.GetProperty("guild_id").GetString());
         Assert.Equal(names[1..], Names(route));
         Assert.All(names[1..], name => Assert.True(JsonElement.DeepEquals(route.GetProperty(name), data.GetProperty(name))));
+    }
+
+    [Fact, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE")]
+    public async Task Entry_WithChangesOrOptions_CarriesThoseOfTheRoute()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var (moderator, alice, role) = (guild.Member("moderator"), guild.Member("alice"), guild.Role("VIPs"));
+        var message = general.Message("spam", alice);
+        using var client = await StartAsync(discord, GatewayIntents.GuildModeration);
+
+        var frames = await FramesOfAsync(discord, () =>
+        {
+            guild.SetMemberNickname(alice, "Ali", moderator);
+            guild.SetMemberRoles(alice, [role], moderator);
+            general.DeleteMessage(message, moderator);
+        });
+        await client.Rest.GetGuildAuditLogAsync(guild.Id).ToListAsync(Ct);
+
+        // The route returns the latest entry first.
+        var route = discord.Recorded.Requests[^1].ResponseBody!.Value.GetProperty("audit_log_entries").EnumerateArray().Reverse().ToArray();
+        string[] names = ["changes", "changes", "options"];
+        Assert.Equal((names.Length, names.Length), (frames.Length, route.Length));
+        Assert.All(names, (name, i) =>
+        {
+            var data = frames[i].Data!.Value;
+            Assert.Equal(["guild_id", .. Names(route[i])], Names(data));
+            Assert.True(JsonElement.DeepEquals(route[i].GetProperty(name), data.GetProperty(name)));
+        });
+        Assert.Equal("""[{"key":"nick","new_value":"Ali"}]""", frames[0].Data!.Value.GetProperty("changes").GetRawText());
     }
 
     [Fact, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE")]

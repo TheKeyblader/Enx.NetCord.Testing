@@ -249,8 +249,9 @@ internal static class GatewayFrameAssertionMessage
         );
     }
 
-    // The events FakeDiscordState withholds from a bot for lack of a permission or of the view (ADR 0019, § 7; ADR 0020, § 8; ADR 0022);
-    // null for the others and for a client's frames. THREAD_LIST_SYNC is not one: it is published on a gain of access, never withheld.
+    // The events FakeDiscordState withholds from a bot for lack of a permission or of the view (ADR 0019, § 7; ADR 0020, § 8; ADR 0022;
+    // ADR 0023, § 7); null for the others and for a client's frames. THREAD_LIST_SYNC is not one: it is published on a gain of access, never
+    // withheld. The audit log note also names the other cause of a missing entry, a seed gesture that nobody signs.
     private static string? PermissionNote(string? eventName) =>
         eventName switch
         {
@@ -284,6 +285,8 @@ internal static class GatewayFrameAssertionMessage
             or "AUTO_MODERATION_RULE_UPDATE"
             or "AUTO_MODERATION_RULE_DELETE"
             or "AUTO_MODERATION_ACTION_EXECUTION" => "The bot may lack a permission: this event needs MANAGE_GUILD in the guild.",
+            "GUILD_AUDIT_LOG_ENTRY_CREATE" => "The bot may lack a permission: this event needs VIEW_AUDIT_LOG in the guild. "
+                + "A gesture of the seed writes an audit log entry only when it names its author, such as with moderatorId.",
             _ => null,
         };
 }

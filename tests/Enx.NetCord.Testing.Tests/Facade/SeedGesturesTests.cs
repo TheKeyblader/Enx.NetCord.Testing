@@ -59,7 +59,7 @@ public sealed class SeedGesturesTests
             (message, emoji, userId, burst) => channel.Reaction(message, emoji, userId, burst),
             channel.Typing,
             channel.EditMessage,
-            channel.DeleteMessage,
+            message => channel.DeleteMessage(message),
             (message, emoji, userId, burst) => channel.RemoveReaction(message, emoji, userId, burst)
         );
 
@@ -71,7 +71,7 @@ public sealed class SeedGesturesTests
             (message, emoji, userId, burst) => channel.Reaction(message, emoji, userId, burst),
             channel.Typing,
             channel.EditMessage,
-            channel.DeleteMessage,
+            message => channel.DeleteMessage(message),
             (message, emoji, userId, burst) => channel.RemoveReaction(message, emoji, userId, burst)
         );
 

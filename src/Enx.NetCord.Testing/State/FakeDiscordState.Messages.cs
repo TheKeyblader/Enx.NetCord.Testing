@@ -875,7 +875,8 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            if (!TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure))
+            DateTimeOffset? instant = null;
+            if (!TryGetMessage(caller, channelId, messageId, ref instant, out var channel, out var message, out var failure))
             {
                 return failure;
             }
@@ -907,10 +908,23 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.CannotExecuteOnSystemMessage, message.Id);
             }
 
+            // Who deletes their own message signs nothing, and a DM has no audit log. The target is the author (hypothesis, UR-244).
+            var entry =
+                channel.GuildId is { } guildId && !IsAuditAuthor(message.AuthorId)
+                    ? PrepareAuditUnderLock(
+                        _guilds[guildId],
+                        AuditLogAction.MessageDelete,
+                        message.AuthorId,
+                        instant,
+                        new(ChannelId: channel.Id, Count: 1)
+                    )
+                    : null;
+
             var snapshot = Snapshot(message, channel.GuildId);
             ForgetMessageUnderLock(messageId);
             channel.MessageIds.Remove(messageId);
             Publish(new MessageDeleted(NextChangeNumber(), channel.GuildId, channelId, messageId));
+            RecordAuditUnderLock(entry);
             return snapshot;
         }
     }
@@ -969,6 +983,16 @@ internal sealed partial class FakeDiscordState
                     _messages.TryGetValue(id, out var message) && message.ChannelId == channel.Id && IsDeletableMessageType(message.Type)
                 )
                 .ToImmutableArray();
+            // The target is the channel (hypothesis, UR-244).
+            var entry = deleted.IsEmpty
+                ? null
+                : PrepareAuditUnderLock(
+                    _guilds[channel.GuildId.Value],
+                    AuditLogAction.MessageBulkDelete,
+                    channel.Id,
+                    now,
+                    new(Count: deleted.Length)
+                );
             foreach (var id in deleted)
             {
                 ForgetMessageUnderLock(id);
@@ -979,6 +1003,8 @@ internal sealed partial class FakeDiscordState
             {
                 Publish(new MessagesBulkDeleted(NextChangeNumber(), channel.GuildId, channel.Id, deleted));
             }
+
+            RecordAuditUnderLock(entry);
 
             return deleted;
         }

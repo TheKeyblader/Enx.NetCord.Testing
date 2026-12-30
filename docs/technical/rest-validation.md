@@ -2273,7 +2273,7 @@ Hypothèses propres au lot 05B, qu'UR-192 ne teste pas (**UR-201**) :
 - dans le lot de positions de rôles, la position d'arrivée est jugée comme le rôle, et une entrée sans `position` l'est
   aussi.
 
-## Journal d'audit (M4-REST-08A)
+## Journal d'audit (M4-REST-08A, 08B)
 
 Décision : [ADR 0023](../adr/0023-audit-log.md) (proposée). Modèle, origine d'une entrée, enregistreur, lecture et table
 des actions par opération : [`state.md`](state.md), section de même nom. Dans `Rest/` : `Routes/AuditLog/`
@@ -2300,8 +2300,8 @@ de `after=0`.
 ### Rendu
 
 `Serialization/AuditLogResponses.cs` (`GuildAuditLogResponse`, `AuditLogEntryResponse`), contexte
-`FakeDiscordJsonContext`. `AuditLogEntryResponse` n'est pas `sealed` : le dispatch (08C) lui ajoute `guild_id`
-([`gateway.md`](gateway.md)).
+`FakeDiscordJsonContext`. `AuditLogEntryResponse` est `sealed` : le dispatch (`AuditLogDispatches`) n'en hérite pas, il
+recopie les propriétés de l'entrée sérialisée et ajoute `guild_id` ([`gateway.md`](gateway.md)).
 
 - **Réponse** : huit tableaux **toujours présents** (requis par la spec ; NetCord en fait huit dictionnaires et lève sur
   un `null` ou un ID en double) : `audit_log_entries`, `users`, `webhooks`, `threads`, `guild_scheduled_events`,
@@ -2309,17 +2309,17 @@ de `after=0`.
   `webhooks`, `threads`, `guild_scheduled_events` et `auto_moderation_rules`, typés par les DTO des routes de ces
   objets, restent vides tant qu'aucune action ne les vise (08E, 08F).
 - **Entrée** : `id`, `action_type`, `user_id`, `target_id` (chaîne ou `null`, toujours présent) ; `reason` omis quand
-  il est nul.
+  il est nul, `changes` quand il est vide, `options` quand il est nul (`AuditLogWire.ToEntry`).
 - `users` contient toujours l'auteur de chaque entrée rendue : `RestAuditLogEntry.User` lève sinon.
+- **`options`** (`AuditLogOptionsResponse` : `channel_id`, `count`, `message_id`) : toutes les valeurs sont des
+  **chaînes** (spec : `additionalProperties: string`), nombres compris : `"count": "3"`. NetCord les relit en nombres.
+- **Changement** (`AuditLogChangeResponse`) : `key` ; `old_value` et `new_value` omis quand le côté est absent
+  (documenté). `AuditLogWire.ToJson` écrit la valeur en `JsonElement` par un `Utf8JsonWriter`, d'après le type de
+  l'`AuditValue` : chaîne, booléen, instant au format `"O"`, tableau de `{id, name}` avec l'ID en chaîne. Aucune
+  réflexion, et `Serialization/` ne connaît pas `State/`. 08D y ajoute les valeurs qu'il introduit, dans la forme du
+  champ de l'objet (Snowflake et permissions en chaîne, overwrite comme dans le salon).
 
-À implémenter (08B et suivants), `changes` omis quand il est vide, `options` omis quand il est nul :
-
-- **`options`** : toutes les valeurs sont des **chaînes** (spec : `additionalProperties: string`), nombres compris :
-  `"count": "3"`, `"type": "0"`. NetCord les relit en nombres.
-- **Changement** : `key` ; `old_value` et `new_value` omis quand le côté est absent (documenté). La valeur est écrite
-  par un `Utf8JsonWriter`, d'après le type de l'`AuditValue`, dans la forme du champ de l'objet : Snowflake et
-  permissions en chaîne, instant ISO 8601, overwrite comme dans le salon. Aucune réflexion.
-- **Objets liés** : le DTO que la route de l'objet rend déjà ; un webhook sans `token` (AL4).
+À implémenter (08E, 08F) : **objets liés**, le DTO que la route de l'objet rend déjà ; un webhook sans `token` (AL4).
 
 ### Raison
 
@@ -2349,7 +2349,7 @@ Chacune garde sa ligne de parité 🟡 « à confirmer » ; « sonde » : jouabl
 | AL5 | pas d'entrée sans effet ; pas d'entrée de modification sans clé changée | hypothèse | sonde : `PATCH` d'un rôle avec son nom actuel |
 | AL6 | n'écrivent rien : message supprimé par son auteur, départ, purge et expulsion d'un ban, contenu d'un salon supprimé, membres d'un rôle supprimé, ban répété, archivage et expirations | hypothèse | sonde : chaque geste, puis lecture |
 | AL7 | fusion : même action, auteur, cible et salon, moins de 5 minutes après la **création** de l'entrée ; `count` additionné ; ID et raison gardés | fusion et absence d'event documentées ; clé, durée et fenêtre fixe : hypothèse (durée rapportée par des tiers) | sonde : deux suppressions à 10 s, puis une troisième après 6 min ; deux salons |
-| AL8 | cible de 72, 74, 75 : l'auteur du message ; de 73 : le salon ; de 26 et 27 : `null` ; de 83 à 85 : la scène, par son ID, le salon étant dans `options.channel_id` | `options` documentées ; cibles : hypothèse | sonde : relever `target_id` (83 à 85 : dans une guilde de test qui a un salon stage) |
+| AL8 | cible de 72, 74, 75 : l'auteur du message (pour le message d'un webhook, l'ID du webhook, qui n'est pas dans `users`) ; de 73 : le salon ; de 26 et 27 : `null` ; de 83 à 85 : la scène, par son ID, le salon étant dans `options.channel_id` | `options` documentées ; cibles : hypothèse | sonde : relever `target_id` (83 à 85 : dans une guilde de test qui a un salon stage) |
 | AL9 | un `PATCH` de membre donne 24, puis 25, puis 26 ou 27, une entrée chacune au plus | hypothèse | sonde : pseudo et rôle dans un même `PATCH` |
 | AL10 | le pseudo du bot par `…/members/@me` écrit 24, auteur = cible | hypothèse | sonde |
 | AL11 | `bulk-ban` : une entrée 22 par banni, même raison | hypothèse | sonde : deux utilisateurs |
@@ -2419,6 +2419,6 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
-| M4-REST-08B à 08F | ADR 0023 : rendu de `changes`, `options` et des objets liés, statut des hypothèses (« Journal d'audit ») |
+| M4-REST-08D à 08F | ADR 0023 : valeurs de `changes` et clés d'`options` des autres familles, objets liés, statut des hypothèses (« Journal d'audit ») |
 | M4-REST-03B | `guild_scheduled_event` de `GET /invites/{code}` : rendu quand `guild_scheduled_event_id` nomme un événement `SCHEDULED` ou `ACTIVE` de la guilde de l'invitation, omis sans erreur sinon (ADR 0022, § 7) |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
