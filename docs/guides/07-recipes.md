@@ -29,6 +29,11 @@ using Xunit;
   [fin](#terminer-le-sondage-et-lire-le-résultat), [échéance](#échéance),
   [refus](#ce-qui-est-refusé)
 - [Savoir qui a invité qui](#savoir-qui-a-invité-qui) : invitations, `uses`, épuisement, rôles donnés
+- [Réagir au début d'un événement](#réagir-au-début-dun-événement) : inscrits,
+  [événement externe et horloge](#événement-externe-et-horloge)
+- [Ouvrir et fermer une scène](#ouvrir-et-fermer-une-scène) : lien avec l'événement, permissions
+- [Tester un bot de modération automatique](#tester-un-bot-de-modération-automatique) : déclenchement,
+  [piège de la modification](#le-piège-de-la-modification-dune-règle)
 
 ## Tester une guilde Community
 
@@ -917,3 +922,269 @@ de `role_ids` sans rôle (UR-230) restent à confirmer sur Discord.
 
 Détail : [`state.md`](../technical/state.md) (« Invitations par le seed »),
 [`gateway.md`](../technical/gateway.md) (« Invitations »).
+
+## Réagir au début d'un événement
+
+Le seed joue les membres : `voice.ScheduledEvent` (salon vocal ou de stage) ou `guild.ScheduledEvent` (lieu
+externe) crée l'événement, `guild.SubscribeToScheduledEvent` inscrit un membre, `guild.StartScheduledEvent`
+le démarre. Le bot demande l'intent `GuildScheduledEvents` (non privilégié).
+
+Le début arrive par `GUILD_SCHEDULED_EVENT_UPDATE` au statut `Active`. Toute autre modification d'un
+événement en cours envoie le même event : retenez les événements déjà annoncés.
+
+```csharp
+var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = clock });
+var guild = discord.Seed.Guild("Test");
+var (alice, bob) = (guild.Member("alice"), guild.Member("bob"));
+var lounge = guild.VoiceChannel("lounge");
+var general = guild.TextChannel("general");
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildScheduledEvents });
+
+// The bot under test: it mentions the subscribers when an event starts.
+var announced = new HashSet<ulong>();
+client.GuildScheduledEventUpdate += async item =>
+{
+    if (item.Status != GuildScheduledEventStatus.Active || !announced.Add(item.Id))
+    {
+        return;
+    }
+
+    var mentions = new List<string>();
+    await foreach (var subscriber in client.Rest.GetGuildScheduledEventUsersAsync(item.GuildId, item.Id).WithCancellation(Ct))
+    {
+        mentions.Add($"<@{subscriber.User.Id}>");
+    }
+
+    await client.Rest.SendMessageAsync(
+        general.Id,
+        new() { Content = $"{item.Name} starts: {string.Join(' ', mentions)}" },
+        cancellationToken: Ct
+    );
+};
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+var night = lounge.ScheduledEvent("Game night", alice, clock.GetUtcNow().AddHours(1));
+guild.SubscribeToScheduledEvent(night, alice);
+guild.SubscribeToScheduledEvent(night, bob);
+guild.StartScheduledEvent(night);
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Equal($"Game night starts: <@{alice}> <@{bob}>", Assert.Single(discord.Messages.In(general.Id).Sent).Content);
+```
+
+Le fake rend toujours `Creator`, mais il peut être absent sur Discord : ne le déréférencez pas sans test.
+Discord ne le donne pas pour un événement créé avant le 25 octobre 2021 ; son absence quand le créateur est
+parti reste à confirmer (UR-239).
+
+### Événement externe et horloge
+
+Un événement externe démarre seul à son heure, puis se termine à sa fin. Un événement vocal ou de stage ne
+démarre jamais seul. Comme pour les sondages, avancer l'horloge ne suffit pas : la requête ou le geste du
+seed **suivant** fait passer le statut, et envoie alors l'event aux clients connectés.
+
+Discord termine aussi, de lui-même, un événement vocal ou de stage en cours dont le salon reste vide quelques
+minutes, et annule un événement non commencé quelques heures après son heure. Le fake ne fait ni l'un ni
+l'autre : jouez ces cas avec `guild.EndScheduledEvent` et `guild.CancelScheduledEvent`.
+
+```csharp
+var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = clock });
+var guild = discord.Seed.Guild("Test");
+var picnic = guild.ScheduledEvent(
+    "Picnic",
+    guild.Member("alice"),
+    "The park",
+    clock.GetUtcNow().AddHours(1),
+    clock.GetUtcNow().AddHours(3)
+);
+using var rest = discord.CreateRestClient();
+
+clock.Advance(TimeSpan.FromHours(1));
+var started = await rest.GetGuildScheduledEventAsync(guild.Id, picnic, cancellationToken: Ct);
+
+Assert.Equal(GuildScheduledEventStatus.Active, started.Status);
+```
+
+`ModifyGuildScheduledEventAsync` ne peut pas faire passer un événement vocal ou de stage en externe :
+Discord demande `channel_id: null`, que NetCord n'envoie jamais. Le fake répond `50035` ; créez plutôt un
+nouvel événement (à confirmer, UR-239).
+
+Détail : [`state.md`](../technical/state.md) et [`rest-validation.md`](../technical/rest-validation.md)
+(« Événements planifiés, stages et auto-modération »).
+
+## Ouvrir et fermer une scène
+
+Une scène et son événement de stage vont ensemble :
+
+| Geste (bot ou seed) | Effet |
+| --- | --- |
+| démarrer l'événement | la scène s'ouvre, avec le nom de l'événement pour sujet |
+| terminer ou supprimer l'événement | la scène se ferme |
+| fermer la scène | l'événement est terminé |
+
+Sans événement, le bot ouvre une scène avec `CreateStageInstanceAsync`, un membre avec `stage.OpenStage(topic)`.
+Discord ferme une scène restée quelques minutes sans orateur. Le fake ne le fait pas : jouez ce cas avec
+`stage.CloseStage()`.
+
+Ouvrir, modifier ou fermer une scène demande au bot d'en être **modérateur** dans le salon : `MANAGE_CHANNELS`,
+`MUTE_MEMBERS` et `MOVE_MEMBERS` (sinon `50013`). Démarrer l'événement d'un autre par
+`ModifyGuildScheduledEventAsync` demande en plus `MANAGE_EVENTS`.
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild(
+    "Test",
+    botPermissions: Permissions.ViewChannel
+        | Permissions.Connect
+        | Permissions.ManageChannels
+        | Permissions.MuteUsers
+        | Permissions.MoveUsers
+        | Permissions.ManageEvents
+);
+var stage = guild.StageChannel("stage");
+var talk = stage.ScheduledEvent("Town hall", guild.Member("alice"), new DateTimeOffset(2030, 1, 1, 20, 0, 0, TimeSpan.Zero));
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildScheduledEvents });
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+await client.Rest.ModifyGuildScheduledEventAsync(
+    guild.Id,
+    talk,
+    options => options.Status = GuildScheduledEventStatus.Active,
+    cancellationToken: Ct
+);
+await discord.Gateway.FlushAsync(Ct);
+Assert.Equal("Town hall", Assert.Single(client.Cache.Guilds[guild.Id].StageInstances.Values).Topic);
+
+await client.Rest.DeleteStageInstanceAsync(stage.Id, cancellationToken: Ct);
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Empty(client.Cache.Guilds[guild.Id].StageInstances);
+var ended = await client.Rest.GetGuildScheduledEventAsync(guild.Id, talk, cancellationToken: Ct);
+Assert.Equal(GuildScheduledEventStatus.Completed, ended.Status);
+```
+
+Les events `STAGE_INSTANCE_*` arrivent avec l'intent `Guilds`. Les effets du tableau ci-dessus et l'ordre des
+events (la scène d'abord) restent à confirmer sur Discord (UR-240).
+
+Détail : [`state.md`](../technical/state.md) et [`gateway.md`](../technical/gateway.md)
+(« Événements planifiés, stages et auto-modération »).
+
+## Tester un bot de modération automatique
+
+**Le fake ne juge aucun contenu.** Le test dit quand une règle se déclenche, avec `TriggerAutoModeration` sur
+un salon texte, vocal ou un fil. Il ne vérifie pas que le texte correspond à la règle :
+
+- une règle mal écrite (mot, joker, regex invalide) n'est pas détectée ;
+- un message envoyé par le bot n'est jamais bloqué ;
+- pour tester la réaction du bot à un refus, injectez l'erreur `200000` avec `discord.Rest.Intercept`.
+
+Le geste rend l'ID du message, ou `null` si la règle le bloque. Les règles et leurs events demandent au bot
+`MANAGE_GUILD` (« Gérer le serveur »). Intents : `AutoModerationConfiguration` pour les règles,
+`AutoModerationExecution` pour les déclenchements ; sans `MessageContent`, leur `content` est vide, sauf si le
+message mentionne le bot (à confirmer, UR-241).
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test"); // the bot is an administrator
+var alice = guild.Member("alice");
+var general = guild.TextChannel("general");
+var log = guild.TextChannel("mod-log");
+using var client = discord.CreateGatewayClient(
+    new()
+    {
+        Intents =
+            GatewayIntents.Guilds
+            | GatewayIntents.GuildMessages
+            | GatewayIntents.MessageContent
+            | GatewayIntents.AutoModerationExecution,
+    }
+);
+var executed = new List<AutoModerationActionType>();
+client.AutoModerationActionExecution += execution =>
+{
+    executed.Add(execution.Action.Type);
+    return default;
+};
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+var rule = await client.Rest.CreateAutoModerationRuleAsync(
+    guild.Id,
+    new(
+        "No spoilers",
+        AutoModerationRuleEventType.MessageSend,
+        AutoModerationRuleTriggerType.Keyword,
+        [
+            new(AutoModerationActionType.BlockMessage),
+            new(AutoModerationActionType.SendAlertMessage) { Metadata = new() { ChannelId = log.Id } },
+        ]
+    )
+    {
+        Enabled = true,
+        TriggerMetadata = new() { KeywordFilter = ["*spoiler*"] },
+    },
+    cancellationToken: Ct
+);
+
+var message = general.TriggerAutoModeration(rule.Id, "a big spoiler", alice, matchedKeyword: "*spoiler*");
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Null(message); // blocked
+Assert.Equal([AutoModerationActionType.BlockMessage, AutoModerationActionType.SendAlertMessage], executed);
+Assert.Equal(MessageType.AutoModerationAction, Assert.Single(discord.Messages.In(log.Id).All).Type);
+
+using var blocked = discord.Rest.Intercept(
+    "POST /channels/{channel_id}/messages",
+    RestEffect.Error(HttpStatusCode.BadRequest, 200000)
+);
+var error = await Assert.ThrowsAsync<RestException>(() =>
+    client.Rest.SendMessageAsync(general.Id, new() { Content = "a spoiler" }, cancellationToken: Ct)
+);
+Assert.Equal(200000, error.Error!.Code);
+```
+
+Cet extrait demande en plus `using System.Net;` (`HttpStatusCode`) et `using Enx.NetCord.Testing.Rest;`
+(`RestEffect`). L'ordre des events d'un déclenchement et le statut 400 du refus restent à confirmer sur
+Discord (UR-241).
+
+### Le piège de la modification d'une règle
+
+NetCord envoie toujours **tous** les paramètres de déclenchement, et `trigger_metadata` remplace l'ensemble.
+Changer la seule limite de mentions envoie donc `mention_raid_protection_enabled: false` : la protection
+anti-raid est désactivée, sans doute sur Discord aussi (à confirmer, UR-241). Renvoyez tous les paramètres à
+conserver.
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test");
+using var rest = discord.CreateRestClient();
+var rule = await rest.CreateAutoModerationRuleAsync(
+    guild.Id,
+    new(
+        "Mentions",
+        AutoModerationRuleEventType.MessageSend,
+        AutoModerationRuleTriggerType.MentionSpam,
+        [new(AutoModerationActionType.BlockMessage)]
+    )
+    {
+        TriggerMetadata = new() { MentionTotalLimit = 5, MentionRaidProtectionEnabled = true },
+    },
+    cancellationToken: Ct
+);
+Assert.True(rule.TriggerMetadata.MentionRaidProtectionEnabled);
+
+var modified = await rest.ModifyAutoModerationRuleAsync(
+    guild.Id,
+    rule.Id,
+    options => options.TriggerMetadata = new() { MentionTotalLimit = 10 },
+    cancellationToken: Ct
+);
+
+Assert.False(modified.TriggerMetadata.MentionRaidProtectionEnabled);
+```
+
+Détail : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md),
+[`rest-validation.md`](../technical/rest-validation.md) (« Événements planifiés, stages et auto-modération »).

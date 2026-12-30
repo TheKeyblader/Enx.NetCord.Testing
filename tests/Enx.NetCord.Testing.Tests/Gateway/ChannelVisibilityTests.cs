@@ -887,6 +887,48 @@ public sealed class ChannelVisibilityTests
             }));
     }
 
+    [Theory, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE"), Parity("GUILD_BAN_ADD")]
+    [InlineData(default(Permissions), false, false)]
+    [InlineData(Permissions.BanUsers | Permissions.KickUsers | Permissions.ManageGuild, true, false)]
+    [InlineData(Permissions.ViewAuditLog, true, true)]
+    [InlineData(Permissions.Administrator, true, true)]
+    public async Task AuditLogEntries_AreToldToABotWithViewAuditLog(Permissions permissions, bool banTold, bool entryTold)
+    {
+        // Documented: gateway-events.mdx, « Guild Audit Log Entry Create ». BAN_MEMBERS is enough for the ban, not for its entry.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: permissions);
+        var (moderator, alice) = (guild.Member("moderator"), guild.Member("alice"));
+        using var client = await StartAsync(discord);
+
+        string[] expected =
+        [
+            "GUILD_MEMBER_REMOVE",
+            .. banTold ? ["GUILD_BAN_ADD"] : Array.Empty<string>(),
+            .. entryTold ? ["GUILD_AUDIT_LOG_ENTRY_CREATE"] : Array.Empty<string>(),
+        ];
+        Assert.Equal(expected, await DispatchesOfAsync(discord, () => guild.Ban(alice, "spam", moderator)));
+    }
+
+    [Fact, Parity("GUILD_AUDIT_LOG_ENTRY_CREATE")]
+    public async Task AuditLogEntries_WhileTheBotIsTimedOut_AreNotTold()
+    {
+        // As for the bans: a timeout cuts VIEW_AUDIT_LOG, judged at the instant of the fact (hypothesis, UR-210).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: Permissions.ViewAuditLog);
+        var (moderator, alice, bob) = (guild.Member("moderator"), guild.Member("alice"), guild.Member("bob"));
+        using var client = await StartAsync(discord);
+
+        Assert.Equal(
+            ["GUILD_MEMBER_REMOVE", "GUILD_AUDIT_LOG_ENTRY_CREATE"],
+            await DispatchesOfAsync(discord, () => guild.RemoveMember(alice, moderator))
+        );
+        Assert.Equal(["GUILD_MEMBER_UPDATE", "GUILD_MEMBER_REMOVE"], await DispatchesOfAsync(discord, () =>
+            {
+                guild.SetMemberTimeout(discord.ApplicationId, TimeSpan.FromMinutes(5));
+                guild.RemoveMember(bob, moderator);
+            }));
+    }
+
     [Fact, Parity("INVITE_CREATE"), Parity("INVITE_DELETE")]
     public async Task Invites_AreToldToABotWithManageChannelsInTheChannel()
     {

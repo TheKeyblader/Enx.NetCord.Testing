@@ -113,7 +113,7 @@ public sealed class ShardedGatewayClientTests
         var mark = discord.GatewayServer.Frames.Snapshot().Count;
 
         // One gesture per domain on each guild: channel, message, reaction, poll vote, role, emoji, sticker, scheduled event, stage, auto
-        // moderation, member, ban, invite, webhook.
+        // moderation, member, ban and its audit log entry, invite, webhook.
         foreach (var guild in guilds)
         {
             var channel = guild.TextChannel("general");
@@ -146,7 +146,7 @@ public sealed class ShardedGatewayClientTests
             channel.TriggerAutoModeration(rule, "spam", alice);
             await sharded.Rest.ModifyAutoModerationRuleAsync(guild.Id, rule, options => options.Name = "Renamed", cancellationToken: Ct);
             await sharded.Rest.DeleteAutoModerationRuleAsync(guild.Id, rule, cancellationToken: Ct);
-            guild.Ban(alice);
+            guild.Ban(alice, moderatorId: discord.ApplicationId);
             var invite = await sharded.Rest.CreateGuildChannelInviteAsync(channel.Id, cancellationToken: Ct);
             await sharded.Rest.DeleteInviteAsync(invite.Code, cancellationToken: Ct);
             await sharded.Rest.CreateWebhookAsync(channel.Id, new WebhookProperties("hook"), cancellationToken: Ct);
@@ -194,6 +194,7 @@ public sealed class ShardedGatewayClientTests
             "AUTO_MODERATION_RULE_DELETE",
             "GUILD_MEMBER_REMOVE",
             "GUILD_BAN_ADD",
+            "GUILD_AUDIT_LOG_ENTRY_CREATE",
             "INVITE_CREATE",
             "INVITE_DELETE",
             "WEBHOOKS_UPDATE",

@@ -50,18 +50,17 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] MP-FLAKY-01 — (second cas le 2026-12-30, sans message gardé, 1 échec puis 7 relances vertes, charge de la machine à ce moment inconnue : `FrameTargetTests.Exchange_ARefusedValue_SendsNothingAndIsInconclusive`, « a channel that is not an ID » ; attend un nouvel échec, avec son message complet ; non reproduit en 44 000 répétitions, chemin de masquage relu sans défaut par l'auteur et le relecteur ; hypothèse : garde-fou de 25 s du harnais dépassé sur une machine surchargée) `Ur039ScenarioTests.Exchange_ABinaryMessageThatCarriesTheToken_LeavesAsBinaryAndIsMaskedInTheJournal` a échoué une fois sur dix, message non capté : trouver la cause (le test juge le masquage du jeton) — discord-prober — MP-POLL-01
 - [ ] MP-RUN-22 — Lancer hors d'OpenCode : `run UR-104` ; `run UR-233` (14 gestes, *Community*, intent *Message Content*, *Create Expressions*, un emplacement d'emoji animé libre), puis, facultatif, `run UR-233 --steps 0.connect,3,4` (~1 h 02) ; `run UR-230` (8 gestes ; noter d'abord les rôles et le pseudo de `$Second`, qui quitte `$G1`) ; bot à un seul rôle, sans *Administrator* ; prérequis dans `plan` et [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-POLL-01
 - [ ] PAR-POLL-01 — (attend UR-233, étape 12) Emoji personnalisé d'une réponse de sondage donné par son seul `id` : compléter `name` et `animated` dans le sondage et dans `poll_result` ; par l'architect d'abord si l'ADR 0017 § 7 change — rest-implementer — MP-RUN-22
-- [~] (architect) DOC-ARCH-05 — `architecture.md` : lots 07C, 07D, 07E, 08A livrés ; `interactions.md` (« `stage_instances`… vides ») — architect — M4-REST-07E, M4-REST-08A
 - [ ] PAR-ERR-EVENT — `errors.md` : `10067`, `10070`, `30038`, `150006`, `180000`, `180002` ; justification de `10071`, `20031`, `200000`, `200001`, `240000` — parity-auditor — M4-REST-07C
 - [ ] M4-T-07 — Conformité des événements planifiés, scènes et règles d'auto-modération — test-engineer — M4-REST-07E
-- [~] (docs-writer, test-engineer ; en relecture) DOC-EVENT-01 — Recettes : événements planifiés, scènes, auto-modération — docs-writer, test-engineer — M4-REST-07E
 - [ ] MP-EVENT-01 — Sonde des hypothèses SE, SI et AM jouables par le bot (UR-239 à UR-241) — discord-prober — M4-REST-07C
-- [~] (rest-implementer) M4-REST-08B — ADR 0023 : membres, messages, fusion des entrées ; `SetMember*`, `DeleteMessage`, `Pin` — rest-implementer — M4-REST-08A
-- [~] (gateway-implementer) M4-REST-08C — ADR 0023 : `GUILD_AUDIT_LOG_ENTRY_CREATE` — gateway-implementer — M4-REST-08A, M4-REST-07E
+- [~] (rest-implementer ; corrections de revue en cours) M4-REST-08B — ADR 0023 : membres, messages, fusion des entrées ; `SetMember*`, `DeleteMessage`, `Pin` — rest-implementer — M4-REST-08A
 - [ ] M4-REST-08D — ADR 0023 : guilde, salons, overwrites, rôles, positions — rest-implementer — M4-REST-08B
 - [ ] M4-REST-08E — ADR 0023 : invitations (`DeleteInvite`), webhooks, emojis, stickers, fils — rest-implementer — M4-REST-08D
 - [ ] M4-REST-08F — ADR 0023 : événements, scènes, règles et leurs exécutions — rest-implementer — M4-REST-08E, M4-REST-07C
-- [ ] M4-T-08 — Conformité du journal d'audit — test-engineer — M4-REST-08B, M4-REST-08C
-- [ ] DOC-AUDIT-01 — Recette : bot de modération et journal d'audit ; dire qu'un ban seedé sans modérateur n'écrit rien — docs-writer, test-engineer — M4-REST-08C
+- [~] (rest-implementer, lot M4-REST-08B) M4-REST-08G — `PermissionNote` : `GUILD_AUDIT_LOG_ENTRY_CREATE` (`VIEW_AUDIT_LOG`, et un geste du seed n'écrit une entrée que s'il nomme son auteur), test, `assertions.md` ; `state.md` : « aucune traduction avant 08C » ; `AuditLogEntryResponse` en `sealed` et `rest-validation.md` : le dispatch recopie l'entrée, il n'en hérite pas — rest-implementer — M4-REST-08C
+- [ ] DOC-ARCH-06 — `architecture.md` : 08B, 08C (et lots suivants livrés) — architect — M4-REST-08B, M4-REST-08C
+- [ ] M4-T-08 — Conformité du journal d'audit ; Gateway : fusion sans event, ordre des entrées d'un `PATCH` de membre — test-engineer — M4-REST-08B, M4-REST-08C
+- [ ] DOC-AUDIT-01 — Recette : bot de modération et journal d'audit ; dire qu'un ban seedé sans modérateur n'écrit rien ; guide 03, vers la ligne 580 : l'event du journal est envoyé — docs-writer, test-engineer — M4-REST-08C
 - [ ] MP-AUDIT-01 — Sonde des hypothèses AL jouables (UR-243 à UR-245) — discord-prober — M4-REST-08A
 - [ ] M4-REST-09 — Entitlements/SKUs de test, soundboard, voice regions (`/gateway`, `/gateway/bot` livrées par M3-06) — rest-implementer — M1-03
 - [ ] M4-REST-10C — `ROLE_ICONS`, `ENHANCED_ROLE_COLORS`, stickers Lottie avec `VERIFIED`/`PARTNERED` (ADR 0018 § 6) — rest-implementer — M4-REST-10, MP-UR176
