@@ -4068,7 +4068,8 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
   prennent la valeur calculée du salon de l'interaction, ou du salon résolu ; `CurrentUserGuildOf` prend
   `GuildPermissionsUnderLock`. `BotDmPermissions`, `PrivateChannelPermissions`, `ResponsePermissions` et
   `InstalledApplicationPermissionsUnderLock` sont des règles à part (« Installations d'une interaction ») ; la dernière
-  applique au salon le seul overwrite d'`@everyone` avant de réduire aux permissions d'une réponse (hypothèse).
+  applique au salon le seul overwrite d'`@everyone` (hypothèse) et rend la valeur entière, que
+  `InvocationPermissionsUnderLock` réduit aux permissions d'une réponse et où `MaySendTtsUnderLock` lit le bit du `tts`.
 - **Qui est administrateur** : `HasAdministratorUnderLock` ne lit que les rôles. `IsOwnerOrAdministrator` (avec le
   propriétaire) juge le refus d'un timeout et la visibilité d'une commande (`HiddenCommandMessageUnderLock`), qui retire
   aussi `ADMINISTRATOR` des permissions comparées à `default_member_permissions` : le bit qu'un overwrite de salon

@@ -454,32 +454,6 @@ internal sealed partial class FakeDiscordState
         MessageWritePermissions.From(interaction.AppPermissions);
 
     /// <summary>
-    /// Whether the messages an interaction creates keep their <c>tts</c> (<see cref="InteractionSnapshot.MaySendTts"/>): the
-    /// <c>SEND_TTS_MESSAGES</c>, in the channel, of whoever its <c>app_permissions</c> come from, read before they are cut to
-    /// <see cref="ResponsePermissions"/>, which do not include it. That is the bot user, or <c>@everyone</c> where the application is installed
-    /// without it (<c>change-log.mdx</c>, 2022-06-29), or the invoking user when only their installation authorizes the interaction (hypothesis).
-    /// A private channel keeps the <c>tts</c> (hypothesis), as a channel route does. Call only under the lock.
-    /// </summary>
-    private bool MaySendTtsUnderLock(ChannelEntity channel, GuildEntity? guild, InteractionOwners owners, ulong userPermissions)
-    {
-        if (guild is null)
-        {
-            return true;
-        }
-
-        var everyone = _roles[guild.Id].Permissions;
-        var bits = owners.GuildInstall is null
-            ? userPermissions
-            : BotChannelPermissionsUnderLock(guild, channel)
-                ?? (
-                    (everyone & AdministratorPermission) != 0
-                        ? AllPermissions
-                        : ApplyEveryoneOverwrite(everyone, guild, OverwrittenChannelUnderLock(channel))
-                );
-        return (bits & (ulong)Permissions.SendTtsMessages) != 0;
-    }
-
-    /// <summary>
     /// An interaction whose request matched the state, ready to be committed by <see cref="CommitCommandInteractionUnderLock"/>: a command (with
     /// its command type and name), or a component or a modal submission (command type 0, no name, <see cref="CustomId"/> and their data). The
     /// <see cref="Options"/> of a modal submission are its uploaded files, an attachment option per file named by its field. The owners of its

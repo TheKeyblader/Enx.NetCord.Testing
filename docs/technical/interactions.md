@@ -379,15 +379,16 @@ l'héritage) ; l'adhésion du bot ne la départage qu'avec la clé `"0"` d'une g
 | Clés | Invocateur (`member.permissions`, `permissions` des salons) | `app_permissions` à la racine |
 | --- | --- | --- |
 | `"0"` présente, en guilde, bot membre | `ChannelPermissionsUnderLock(guild, channel, member)` | `BotChannelPermissionsUnderLock(guild, channel)` |
-| `"0"` présente, en guilde, bot absent, avec ou sans `"1"` | idem | `InstalledApplicationPermissionsUnderLock(guild, channel)` |
+| `"0"` présente, en guilde, bot absent, avec ou sans `"1"` | idem | `InstalledApplicationPermissionsUnderLock(guild, channel) & ResponsePermissions` |
 | `"1"` seule, en guilde (application non installée, ou commande `integration_types: [1]`) | idem | celles de l'invocateur `& ResponsePermissions` (UR-125) |
 | DM du bot, quelles que soient les clés | `BotDmPermissions` | `BotDmPermissions` |
 | group DM, DM entre deux utilisateurs | `PrivateChannelPermissions` | `PrivateChannelPermissions` |
 
 `InstalledApplicationPermissionsUnderLock(guild, channel)` lit le rôle `@everyone` (`_roles[guild.Id]`), vaut
-`AllPermissions` s'il porte `ADMINISTRATOR`, sinon ce rôle puis son overwrite dans le salon (hypothèse, UR-212, étape 4), et
-applique `& ResponsePermissions`. Le propriétaire n'y joue aucun rôle. Avec les permissions par défaut d'une guilde (`DefaultEveryonePermissions`, qui a les quatre bits), la valeur
-est `"442368"`.
+`AllPermissions` s'il porte `ADMINISTRATOR`, sinon ce rôle puis son overwrite dans le salon (hypothèse, UR-212, étape 4).
+Elle rend la valeur entière : `InvocationPermissionsUnderLock` la réduit à `ResponsePermissions`, `MaySendTtsUnderLock` y
+lit `SEND_TTS_MESSAGES` (« Permissions d'écriture »). Le propriétaire n'y joue aucun rôle. Avec les permissions par défaut
+d'une guilde (`DefaultEveryonePermissions`, qui a les quatre bits), la valeur envoyée est `"442368"`.
 
 `ChannelApp` ne dépend jamais des clés : ce sont les permissions de l'utilisateur bot dans la guilde, `null` s'il n'en
 est pas membre et hors d'une guilde (« Salons partiels »).
@@ -836,7 +837,7 @@ création et jamais recalculés, filtrent ce qu'une interaction écrit, sans err
   mentions et son `USE_EXTERNAL_EMOJIS` l'emoji d'une autre guilde écrit dans le texte, par
   `InteractionWritePermissions(interaction)` (`State/FakeDiscordState.Interactions.cs`), un `MessageWritePermissions` que
   reçoit chaque écriture de texte ;
-- **`MaySendTts`**, que calcule `MaySendTtsUnderLock` (même fichier) : le `SEND_TTS_MESSAGES`, dans le salon, de celui dont
+- **`MaySendTts`**, que calcule `MaySendTtsUnderLock` (`State/FakeDiscordState.Permissions.cs`) : le `SEND_TTS_MESSAGES`, dans le salon, de celui dont
   vient l'`app_permissions`, lu **avant** la réduction à `ResponsePermissions`. La valeur envoyée ne peut pas le dire : sans
   utilisateur bot ou en salon privé, elle n'a jamais ce bit.
 
