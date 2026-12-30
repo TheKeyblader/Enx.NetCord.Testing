@@ -2645,6 +2645,16 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-237 — Salons obligatoires d'une communauté : `50074` et `50086` (`test-manuel`, complète UR-177)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-10B (`78c55d70`) et PAR-REST-07B (`2472bd80`) ; ADR 0018 § 6
+- **Concerne** : `DELETE /channels/{channel_id}`, `50074`, `50086` ; tests `CommunityRequiredChannelTests`
+- **Hypothèse / décision** : dans une guilde `COMMUNITY`, supprimer le salon des règles ou des mises à jour rend 400 `50074`, jugé après `50001` et `50013`. Le seed n'y est pas soumis. `50086` n'est pas produit : les docs donnent le code et son message, sans la requête qui le déclenche.
+- **Procédure** : sur une guilde de test `COMMUNITY` : 1. avec *Manage Channels*, supprimer le salon des règles, puis celui des mises à jour ; 2. recommencer sans cette permission ; 3. convertir le salon des règles en salon d'annonces ; 4. donner un salon vocal à `rules_channel_id`. Relever le statut HTTP de `50074`, et toute requête qui rend `50086`. 5. sur n'importe quelle guilde, `PATCH` d'un membre dont l'ID d'utilisateur n'existe pas, avec un corps JSON illisible (`{`) (PAR-REST-07B, suite d'UR-019).
+- **Résultat attendu** : 1. 400 `50074` ; 2. 403 `50013` ; 3. conversion acceptée ; 4. 400 `50035` ; 5. 404 `10013`, et non 400 `50109`.
+- **Réponse** : _(à remplir)_
+
 ### UR-236 — Sonde : terminer un sondage du bot (`décision`)
 
 - **Statut** : Ouvert
@@ -2749,7 +2759,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Procédure** :
   1. Un compte ferme ses DM pour la seule guilde commune : ouvrir le DM, envoyer un message valide, puis un corps invalide ; modifier un ancien message, réagir, saisir ; répondre à une commande lancée dans ce DM. Refaire avec un compte sans guilde commune.
   2. Un compte entre par une invitation à une seule utilisation (bot avec `MANAGE_CHANNELS`, intents `GUILD_INVITES` et `GUILD_MEMBERS`) ; puis par une invitation illimitée. Refaire avec une invitation qui donne deux rôles, dont un supprimé avant l'arrivée : relever `roles` de `GUILD_MEMBER_ADD`, un éventuel `GUILD_MEMBER_UPDATE`, et `roles` de l'invitation lue sans `MANAGE_GUILD` ; créer deux invitations identiques sauf leurs rôles (même code ou non), puis une avec le rôle géré du bot ; relever `role_ids` d'`INVITE_CREATE` avec et sans rôle (M4-REST-03F, 03G ; dans la sonde par MP-UR230B).
-  3. Bot sans `USE_EXTERNAL_EMOJIS` : emoji d'une autre de ses guildes dans `content`, un embed, un bouton, un Text Display, par envoi, édition, webhook du bot et réponse d'interaction ; puis un emoji d'application et un ID inexistant. Pour les réponses d'interaction, refaire en group DM, avec une application installée par l'utilisateur seulement, installée sans bot, par callback 7, et avec une permission changée entre la commande et la réponse (PAR-PERM-06B ; pas dans la sonde).
+  3. Bot sans `USE_EXTERNAL_EMOJIS` : emoji d'une autre de ses guildes dans `content`, un embed, un bouton, un Text Display, par envoi, édition, webhook du bot et réponse d'interaction ; puis un emoji d'application et un ID inexistant. Pour les réponses d'interaction, refaire en group DM, avec une application installée par l'utilisateur seulement, installée sans bot, par callback 7, et avec une permission changée entre la commande et la réponse (PAR-PERM-06B ; la sonde ne couvre que la permission rendue entre la commande et la réponse).
 - **Résultat attendu (fake prévu)** : 1 ⇒ ouverture 200, envoi 403 `50007`, `50035` d'abord pour le corps invalide, le reste accepté ; 2 ⇒ `INVITE_DELETE` avant `GUILD_MEMBER_ADD`, invitation absente des listes ; `uses` augmente de un pour l'illimitée ; rôles présents dès `GUILD_MEMBER_ADD`, le rôle supprimé ignoré, `roles` rendu à tous, deux codes différents, rôle géré : 403 `50013` si c'est le plus haut rôle du bot, sinon écarté sans erreur, `role_ids` absent sans rôle ; 3 ⇒ 200 et `:nom:` dans `content` et le Text Display ; relever le reste.
 - **Si différent** : amendements 04S, 04H et 19B, et leurs consignes de `docs/technical/state.md`.
 - **Réponse** : _(à remplir)_

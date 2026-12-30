@@ -8,8 +8,9 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// <summary>
 /// UR-230: the direct messages an account refuses, the invite that is used up and the emoji of another guild written by a bot without
 /// <c>USE_EXTERNAL_EMOJIS</c> (amendments 04S and 04H of ADR 0004, 19B of ADR 0019). <c>Users:Second</c> closes its direct messages,
-/// leaves <c>$G1</c> and joins it again twice; the emoji of another guild is the first one of <c>Guilds:G5</c> (optional: without it,
-/// the steps that write it are inconclusive).
+/// leaves <c>$G1</c> and joins it again twice, the second time by an invite that gives two roles of the run, one of them deleted before
+/// the arrival (M4-REST-03F, 03G); the emoji of another guild is the first one of <c>Guilds:G5</c> (optional: without it, the steps
+/// that write it are inconclusive).
 /// </summary>
 internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
 {
@@ -30,6 +31,10 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
         Ref Operator,
         Ref Second,
         Ref Room,
+        Ref PairRoom,
+        Ref Kept,
+        Ref Gone,
+        Ref BotRole,
         Ref Command,
         ManualUndo Closed,
         ManualUndo Rejoin,
@@ -44,6 +49,10 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
         var second = scenario.User("Second");
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildInvites | GatewayIntents.GuildUsers);
         var room = scenario.TempTextChannel(g1, "ur230");
+        // Its own channel: no invite of a gesture counts among the two of 2.ge.
+        var pairRoom = scenario.TempTextChannel(g1, "ur230-pair");
+        var kept = scenario.TempRole(g1, "ur230-kept");
+        var gone = scenario.TempRole(g1, "ur230-gone");
         var rejoin = scenario.UndoByHand(
             "$Second left $G1: join it again with an invite of $Operator, then check its nickname and its roles",
             first: true
@@ -62,6 +71,7 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
 
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_INVITES, GUILD_MEMBERS)").Connect(bot);
         KeepMember(scenario, g1, second);
+        var botRole = OwnRole(scenario, "0.o", g1);
         scenario
             .Step("0.g", "create the global command of the run, usable in the direct message of the bot")
             .Rest(HttpMethod.Post, $"/applications/{scenario.Application}/commands")
@@ -70,7 +80,22 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             .Cleanup(HttpMethod.Delete, $"/applications/{scenario.Application}/commands/{command}")
             .Expect(Expect.Status(201));
 
-        var run = new Run(scenario, bot, g1, operatorUser, second, room, command, closed, rejoin, membership);
+        var run = new Run(
+            scenario,
+            bot,
+            g1,
+            operatorUser,
+            second,
+            room,
+            pairRoom,
+            kept,
+            gone,
+            botRole,
+            command,
+            closed,
+            rejoin,
+            membership
+        );
         DirectMessages(run, out var dm);
         Invites(run, dm);
         Emojis(run);
@@ -82,8 +107,9 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
     {
         scenario.Costs(
             Cost.Quota("global application-command creates", 1, "200 per day"),
+            Cost.Quota("guild role creations", 2, "about 250 role creations per 48 h and guild, refusals included"),
             Cost.Note(
-                "before the run: the bot of $G1 has ONE role, WITHOUT Administrator, which is above the roles of $Second and has View Channels, Manage Channels, Create Invite, Manage Server, Manage Roles, Manage Nicknames, Manage Webhooks, Send Messages, Embed Links and Use External Emojis; the Server Members intent of the portal is on; $G1 is the only guild $Second shares with the bot, $Second accepts direct messages from it and does not own $G1; $Operator manages $G1; Guilds:G5 (optional) is another guild of the bot that has a custom emoji"
+                "before the run: the bot of $G1 has ONE role, WITHOUT Administrator, which is above the roles of $Second and has View Channels, Manage Channels, Create Invite, Manage Server, Manage Roles, Manage Nicknames, Manage Webhooks, Send Messages, Embed Links and Use External Emojis; the Server Members intent of the portal is on; $G1 is the only guild $Second shares with the bot, $Second accepts direct messages from it and does not own $G1; $Operator manages $G1; Guilds:G5 (optional) is another guild of the bot that has a custom emoji; 2.f gives $Second a role of the run, without any permission, deleted at the end"
             )
         );
         scenario.CostsOf(
@@ -103,9 +129,19 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
         scenario.Deviation("2: $Operator reads the code of the invite in the settings of the server: no instruction can hold it");
         scenario.Deviation("2: of the invites of the guild, only those of the channels of the run are read");
         scenario.Deviation(
+            "2: the roles are carried by the unlimited invite that $Second uses the second time; the two invites that differ by their roles are made on a second channel"
+        );
+        scenario.Deviation(
+            "2: of the two cases of the point for the managed role of the bot, only the first is played: it is the highest role of the bot (2.gf expects 403); 'left out without an error' needs a bot with a higher role"
+        );
+        scenario.Deviation("2: if 2.ed is not a match, discard what 2.f, 2.fm and 2.ga say of the roles");
+        scenario.Deviation(
             "3: the emoji of the text is written probe_ext, not the name of the emoji of $G5, so that the reduced text says which name Discord keeps"
         );
         scenario.Deviation("3: no button by the webhook (an interactive component needs a webhook owned by an application)");
+        scenario.Deviation(
+            "3: the permission changes between the command and the response one way only (denied at 3.k, given back before 3.x and 3.y); the other way needs another command"
+        );
     }
 
     // The nickname and the roles of $Second are read first, to give them back once it joined again.
@@ -351,17 +387,28 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             .Where("user.id", Json.Is(run.Second))
             .Observing("roles", "flags");
         var removed = Dispatch.Named("GUILD_MEMBER_REMOVE").Where("guild_id", Json.Is(run.Guild)).Where("user.id", Json.Is(run.Second));
+        var created = Dispatch
+            .Named("INVITE_CREATE")
+            .Where("guild_id", Json.Is(run.Guild))
+            .Where("channel_id", Json.Is(run.Room))
+            .Observing("role_ids");
 
         Invite(
-            scenario,
-            "2.0",
-            "Once",
-            "an invite of one use",
-            run.Room,
-            """{"max_uses":1,"max_age":3600,"unique":true}""",
-            out var once,
-            out var made
-        );
+                scenario,
+                "2.0",
+                "Once",
+                "an invite of one use",
+                run.Room,
+                ProbeJson.FromLiteral("""{"max_uses":1,"max_age":3600,"unique":true}"""),
+                out var once,
+                out var made
+            )
+            .ExpectDispatches(run.Bot, window =>
+                window
+                    .Scope(run.Guild)
+                    .InOrder(created.Where("role_ids", Json.Absent))
+                    .Or("role_ids is an empty list", other => other.InOrder(created.Where("role_ids", Json.Empty)))
+            );
         scenario
             .Step("2.a", "$Second joins by the single-use invite")
             .Human(
@@ -397,34 +444,48 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             .Expect(Expect.Status(200).WithBody("$", Json.CountAtMost(0)).Or("still listed", Expect.Status(200)));
 
         Invite(
-            scenario,
-            "2.e",
-            "Unlimited",
-            "an unlimited invite",
-            run.Room,
-            """{"max_uses":0,"max_age":3600,"unique":true}""",
-            out _,
-            out var second
-        );
-        scenario
-            .Step("2.f", "$Second leaves $G1 and joins again by the unlimited invite")
-            .Human(
-                $"As $Second: LEAVE $G1 (if you are in it), then join with the code of the new invite of {run.Room} (Server Settings > Invites).",
-                HumanCompletion.Event(added).On(run.Bot).By(HumanActor.Second)
+                scenario,
+                "2.e",
+                "Unlimited",
+                "an unlimited invite that gives two roles of the run",
+                run.Room,
+                $$"""{"max_uses":0,"max_age":3600,"unique":true,"role_ids":[{{run.Kept}},{{run.Gone}}]}""",
+                out var unlimited,
+                out var second
             )
-            .Needs(second)
-            .Capture("user.id", out var again)
-            .Leaves(run.Rejoin, run.Membership)
-            .Undoes(run.Rejoin)
+            .Observe("roles", "roles")
             .ExpectDispatches(run.Bot, window =>
-                window.Scope(run.Guild).InOrder(removed, added).Never(deleted).Or("only the join", other => other.InOrder(added))
+                window
+                    .Scope(run.Guild)
+                    .InOrder(created.Where("role_ids", Json.Holds(run.Kept)).Where("role_ids", Json.Holds(run.Gone)))
+                    .Or("no role_ids", other => other.InOrder(created.Where("role_ids", Json.Absent)))
+                    .Or("role_ids is an empty list", other => other.InOrder(created.Where("role_ids", Json.Empty)))
             );
+        scenario
+            .Step("2.ed", "delete one of the two roles, before the arrival")
+            .Rest(HttpMethod.Delete, $"/guilds/{run.Guild}/roles/{run.Gone}")
+            .Expect(Expect.Status(204));
+        JoinAgain(run, second, deleted, added, removed, out var again);
+        scenario
+            .Step("2.fm", "the roles of $Second once arrived")
+            .Rest(HttpMethod.Get, $"/guilds/{run.Guild}/members/{run.Second}")
+            .Needs(again)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("roles", Json.CountAtMost(1))
+                    .WithBody("roles", Json.Holds(run.Kept))
+                    .Or("no role is given", Expect.Status(200).WithBody("roles", Json.CountAtMost(0)))
+                    .Or("the deleted role is listed", Expect.Status(200).WithBody("roles", Json.Holds(run.Gone)))
+            )
+            .Observe("roles", "roles");
         scenario
             .Step("2.g", "the uses of the unlimited invite")
             .Rest(HttpMethod.Get, $"/channels/{run.Room}/invites")
             .Needs(again)
             .Expect(Expect.Status(200).WithBody("[0].uses", Json.Is(1)).WithBody("[0].max_uses", Json.Is(0)))
             .Observe("uses", "[0].uses");
+        InviteRoles(run, unlimited);
 
         scenario
             .Step("2.h", "$Second allows the direct messages of $G1 again")
@@ -442,27 +503,142 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
             .Undoes(run.Closed);
     }
 
-    private static void Invite(
+    // The second arrival, by the invite that gives the roles: what GUILD_MEMBER_ADD holds, and whether an update follows.
+    private static void JoinAgain(
+        Run run,
+        Ref invite,
+        DispatchMatcher deleted,
+        DispatchMatcher added,
+        DispatchMatcher removed,
+        out Ref again
+    )
+    {
+        var updated = Dispatch
+            .Named("GUILD_MEMBER_UPDATE")
+            .Where("guild_id", Json.Is(run.Guild))
+            .Where("user.id", Json.Is(run.Second))
+            .Observing("roles", "flags");
+        var arrived = added.Where("roles", Json.CountAtMost(1)).Where("roles", Json.Holds(run.Kept));
+        run.Scenario.Step("2.f", "$Second leaves $G1 and joins again by the unlimited invite")
+            .Human(
+                $"As $Second: LEAVE $G1 (if you are in it), then join with the code of the new invite of {run.Room} (Server Settings > Invites).",
+                HumanCompletion.Event(added).On(run.Bot).By(HumanActor.Second)
+            )
+            .Needs(invite)
+            .Capture("user.id", out again)
+            .Leaves(run.Rejoin, run.Membership)
+            .Undoes(run.Rejoin)
+            .ExpectDispatches(run.Bot, window =>
+                window
+                    .Scope(run.Guild)
+                    .InOrder(removed, arrived)
+                    .Never(deleted, updated)
+                    .Or("only the join", other => other.InOrder(arrived).Never(updated))
+                    .Or("the role is there at the arrival and a GUILD_MEMBER_UPDATE follows", other => other.InOrder(arrived, updated))
+                    .Or("the role comes by a GUILD_MEMBER_UPDATE after the arrival", other =>
+                        other.InOrder(added, updated.Where("roles", Json.Holds(run.Kept)))
+                    )
+                    .Or("the deleted role is listed at the arrival", other => other.InOrder(added.Where("roles", Json.Holds(run.Gone))))
+                    .Or("the arrival names no role", other => other.InOrder(added.Where("roles", Json.CountAtMost(0))))
+                    // Longer than usual: an update that follows the arrival is what the window looks for.
+                    .Window(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(20))
+            );
+    }
+
+    // Who sees the roles of an invite, what two invites that differ by them are, and the managed role of the bot.
+    private static void InviteRoles(Run run, SecretRef unlimited)
+    {
+        var scenario = run.Scenario;
+        scenario
+            .Step("2.ga", "read the unlimited invite without any authentication, so without Manage Server")
+            .Rest(HttpMethod.Get, $"/invites/{unlimited}", ProbeAuth.None)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("roles", Json.CountAtMost(1))
+                    .WithBody("roles", Json.Item(run.Kept, "id", Json.Is(run.Kept)))
+                    .Or("the deleted role is listed", Expect.Status(200).WithBody("roles", Json.Item(run.Gone, "id", Json.Is(run.Gone))))
+                    .Or("no roles", Expect.Status(200).WithBody("roles", Json.Absent))
+            )
+            .Observe("roles", "roles");
+        scenario
+            .Step("2.gb", "the invites of the guild read by the bot without Manage Server")
+            .NotAutomated(
+                "the bot cannot lose Manage Server, held by its own managed role, without a gesture: 2.ga reads the invite without any permission instead"
+            );
+        scenario
+            .Step("2.gc", "an invite that gives a role, on the second channel")
+            .Rest(HttpMethod.Post, $"/channels/{run.PairRoom}/invites")
+            .Json($$"""{"max_uses":0,"max_age":1800,"role_ids":[{{run.Kept}}]}""")
+            .CaptureIfMatched("channel.id", out var first, "pairFirst")
+            .Expect(Expect.Status(200).WithBody("channel.id", Json.Is(run.PairRoom)))
+            .Observe("code", "code")
+            .Observe("roles", "roles");
+        scenario
+            .Step("2.gd", "the same invite without the role")
+            .Rest(HttpMethod.Post, $"/channels/{run.PairRoom}/invites")
+            .Needs(first)
+            .Json(ProbeJson.FromLiteral("""{"max_uses":0,"max_age":1800}"""))
+            .CaptureIfMatched("channel.id", out var other, "pairOther")
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("channel.id", Json.Is(run.PairRoom))
+                    .WithBody("roles", Json.Absent)
+                    .Or(
+                        "the invite with the role is returned",
+                        Expect.Status(200).WithBody("roles", Json.Item(run.Kept, "id", Json.Is(run.Kept)))
+                    )
+            )
+            .Observe("code", "code");
+        scenario
+            .Step("2.ge", "the invites of the second channel: two codes")
+            .Rest(HttpMethod.Get, $"/channels/{run.PairRoom}/invites")
+            .Needs(first, other)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("[1]", Json.Present)
+                    .Or("one code for both", Expect.Status(200).WithBody("[0]", Json.Present).WithBody("[1]", Json.Absent))
+            );
+        scenario
+            .Step("2.gf", "an invite that gives the managed role of the bot")
+            .Rest(HttpMethod.Post, $"/channels/{run.PairRoom}/invites")
+            .Needs(run.BotRole)
+            .Json($$"""{"max_uses":0,"max_age":600,"role_ids":[{{run.BotRole}}]}""")
+            .Expect(
+                Expect
+                    .Status(403)
+                    .Code(50013)
+                    .Or("accepted, the managed role left out", Expect.Status(200).WithBody("roles", Json.Absent))
+                    .Or(
+                        "accepted, the managed role listed",
+                        Expect.Status(200).WithBody("roles", Json.Item(run.BotRole, "id", Json.Is(run.BotRole)))
+                    )
+            )
+            .Observe("error", "message")
+            .Observe("roles", "roles");
+    }
+
+    private static StepBuilder Invite(
         ScenarioBuilder scenario,
         string number,
         string label,
         string title,
         Ref channel,
-        string body,
+        ProbeJson body,
         out SecretRef code,
         out Ref made
-    )
-    {
+    ) =>
         scenario
             .Step(number, title)
             .Rest(HttpMethod.Post, $"/channels/{channel}/invites")
-            .Json(ProbeJson.FromLiteral(body))
+            .Json(body)
             .CaptureSecret("code", "invite", out code, "code" + label)
             .CaptureIfMatched("channel.id", out made, "made" + label)
             .Expect(Expect.Status(200).WithBody("channel.id", Json.Is(channel)))
             .Observe("uses", "uses")
             .Observe("max_uses", "max_uses");
-    }
 
     // Step 3: the emoji of another guild written by a bot that may not use external emojis.
     private static void Emojis(Run run)
@@ -473,8 +649,7 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
         var room = run.Room;
 
         // An administrator keeps every permission despite the overwrite of 3.d: the steps under it would prove nothing.
-        var botRole = OwnRole(scenario, "3.0a", run.Guild);
-        var limited = NotAdministrator(scenario, "3.0b", run.Guild, botRole);
+        var limited = NotAdministrator(scenario, "3.0b", run.Guild, run.BotRole);
 
         scenario
             .Step("3.0", "read the custom emojis of $G5, to take the first one")
@@ -697,6 +872,46 @@ internal sealed class Ur230DirectMessagesInvitesEmojis : IProbeScenario
                 .Or("reduced", Expect.Status(200).WithBody("content", Json.Is("probe :ghost:"))),
             [denied, limited]
         );
+
+        // The permission changes between the command and the response: given back once everything under the denial is sent.
+        scenario
+            .Step("3.u", "give the bot Use External Emojis back in the channel, with the token of 3.k still alive")
+            .Rest(HttpMethod.Delete, $"/channels/{room}/permissions/{scenario.Bot}")
+            .Needs(ready)
+            .Expect(Expect.Status(204));
+        // Without this witness, a reduced followup would say nothing: the permission might not be back.
+        scenario
+            .Step("3.v", "control: the emoji is kept again in a message of the bot")
+            .Rest(HttpMethod.Post, $"/channels/{room}/messages")
+            .Needs(ready)
+            .Json($$"""{"content": "probe {{external}}"}""")
+            .CaptureIfMatched("id", out var back, "back")
+            .Expect(
+                Expect.Status(200).WithBody("content", kept).Or("still reduced", Expect.Status(200).WithBody("content", Json.Is(Reduced)))
+            )
+            .Observe("content", "content");
+        var asAtTheCommand = Expect
+            .Status(200)
+            .WithBody("content", Json.Is(Reduced))
+            .Or("the permission of the moment decides", Expect.Status(200).WithBody("content", kept));
+        ProbeJson Text() => $$"""{"content": "probe {{external}}"}""";
+        Follow(scenario, "3.x", "a followup once it is back", app, token, Text(), asAtTheCommand, [click, back, .. ready]);
+        scenario
+            .Step("3.y", "PATCH @original once it is back")
+            .Rest(HttpMethod.Patch, $"/webhooks/{app}/{token}/messages/@original", ProbeAuth.None)
+            .Needs([click, back, .. ready])
+            .Json(Text())
+            .Expect(asAtTheCommand)
+            .Observe("content", "content")
+            .Observe("error", "message");
+        scenario
+            .Step("3.z", "answer a component with callback 7")
+            .NotAutomated("callback 7 answers a component or a modal only: it needs a click, one gesture more");
+        scenario
+            .Step("3.z2", "the same responses in a group DM, by an application installed by the user only, and by one without its bot")
+            .NotAutomated(
+                "each needs its own command of a user, and a group DM, a user installation or a guild without the bot that the run does not ask for"
+            );
     }
 
     private static Ref Plain(ScenarioBuilder scenario, string number, string title, Ref channel, string body)

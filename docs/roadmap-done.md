@@ -342,6 +342,7 @@ Implémentation :
 - [x] PAR-PERM-06B — Fait (merge PAR-PERM-06B, commits `87d2914c`, `ec50b3aa`, `e6a241f0` ; APPROVE, MINOR traités ; UR-230) — Amendement 19B : callbacks, followups, éditions par jeton (retirer `with { ExternalEmojis = true }` d'`InteractionWritePermissions`, remplacer `InteractionResponse_WithoutThePermission_IsNotJudgedYet` ; `interactions.md` et skill : `MayMentionEveryone` devenu `InteractionWritePermissions`) — interactions-implementer — PAR-PERM-06A
 - [x] PAR-PERM-08 — Fait (merge PAR-PERM-06B, commit `51681284` ; APPROVE) — Regrouper `MaySendTtsUnderLock` avec `InvocationPermissionsUnderLock` dans `FakeDiscordState.Permissions.cs` (lecture d'`@everyone` répétée) — interactions-implementer — PAR-PERM-04, M4-REST-01A
 - [x] M4-REST-01I — Fait (merge PAR-PERM-06B, commit `5bf840d4` ; APPROVE) — Édition d'un message : allouer les ID de médias avant toute écriture (un générateur qui échoue laisse le message à moitié modifié ; défaut antérieur à 01F) — interactions-implementer — M4-REST-01F
+- [x] MP-UR230B — Fait (merge MP-UR230B, commits `fd4aadb3`, `b98965ac` ; APPROVE, MINOR traités ; lancement en MP-RUN-22) — Sonde d'UR-230 : rôles d'une invitation (étape 2 complétée par M4-REST-03F et 03G) — discord-prober — M4-REST-03G
 
 ## M5 — Hosting
 
