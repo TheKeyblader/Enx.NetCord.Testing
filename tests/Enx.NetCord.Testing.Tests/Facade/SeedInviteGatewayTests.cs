@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using NetCord;
 using NetCord.Gateway;
+using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Rest.Invites.InvitesTestSupport;
 
@@ -92,6 +93,40 @@ public sealed class SeedInviteGatewayTests
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal([$"join {carol}", $"delete {code}", $"join {bob}"], events);
+    }
+
+    [Fact, Parity("GUILD_MEMBER_ADD"), Parity("POST /channels/{channel_id}/invites")]
+    public async Task Member_ThroughAnInviteWithRoles_GuildMemberAddAlreadyCarriesThem()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var player = guild.Role("player");
+        using var rest = discord.CreateRestClient();
+        var invite = await rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties { RoleIds = [player] },
+            cancellationToken: Ct
+        );
+        using var client = await StartAsync(discord);
+        var arrivals = new ConcurrentQueue<GuildUser>();
+        var updates = new ConcurrentQueue<GuildUser>();
+        client.GuildUserAdd += user =>
+        {
+            arrivals.Enqueue(user);
+            return default;
+        };
+        client.GuildUserUpdate += user =>
+        {
+            updates.Enqueue(user);
+            return default;
+        };
+
+        guild.Member("bob", options: new() { InviteCode = invite.Code });
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([player], Assert.Single(arrivals).RoleIds);
+        Assert.Empty(updates);
     }
 
     [Fact, Parity("INVITE_DELETE")]

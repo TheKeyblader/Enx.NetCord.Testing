@@ -1,6 +1,7 @@
 using System.Net;
 using Enx.NetCord.Testing.State;
 using Enx.NetCord.Testing.Tests.State;
+using NetCord;
 using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Rest.Guilds.GuildsTestSupport;
@@ -60,6 +61,105 @@ public sealed class SeedInviteJoinTests
         Assert.Empty(await rest.GetGuildChannelInvitesAsync(general.Id, cancellationToken: Ct));
         var error = await Assert.ThrowsAsync<RestException>(() => rest.GetInviteAsync(created.Code, cancellationToken: Ct));
         AssertError(error, HttpStatusCode.NotFound, 10006);
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/invites")]
+    [Parity("GET /guilds/{guild_id}/members/{user_id}")]
+    public async Task Member_ThroughAnInviteWithRoles_GetsThemOnceAlongWithItsOwn()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var helper = guild.Role("helper");
+        var player = guild.Role("player");
+        var own = guild.Role("own");
+        using var rest = discord.CreateRestClient();
+        // @everyone and an unknown ID give nothing.
+        var code = (
+            await rest.CreateGuildChannelInviteAsync(
+                general.Id,
+                new InviteProperties { RoleIds = [player, guild.Id, 424242, helper] },
+                cancellationToken: Ct
+            )
+        ).Code;
+        var carol = discord.Seed.User("carol");
+
+        var bob = guild.Member("bob", options: new() { RoleIds = [own, helper], InviteCode = code });
+        guild.Member(carol, new() { InviteCode = code });
+
+        Assert.Equal([own, helper, player], (await rest.GetGuildUserAsync(guild.Id, bob, cancellationToken: Ct)).RoleIds);
+        Assert.Equal([player, helper], (await rest.GetGuildUserAsync(guild.Id, carol, cancellationToken: Ct)).RoleIds);
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/invites")]
+    [Parity("DELETE /guilds/{guild_id}/roles/{role_id}")]
+    public async Task Member_ThroughAnInviteWhoseRoleWasDeleted_GetsTheOtherRoles()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var gone = guild.Role("gone");
+        var kept = guild.Role("kept");
+        using var rest = discord.CreateRestClient();
+        var invite = await rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties { RoleIds = [gone, kept] },
+            cancellationToken: Ct
+        );
+        await rest.DeleteGuildRoleAsync(guild.Id, gone, cancellationToken: Ct);
+
+        var bob = guild.Member("bob", options: new() { InviteCode = invite.Code });
+
+        Assert.Equal([kept], (await rest.GetGuildUserAsync(guild.Id, bob, cancellationToken: Ct)).RoleIds);
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/invites")]
+    // That the roles tell two invites apart is a hypothesis.
+    public async Task CreateInvite_WithOtherRoles_DoesNotReuseTheSimilarInvite()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var first = guild.Role("first");
+        var second = guild.Role("second");
+        using var rest = discord.CreateRestClient();
+        async Task<string> CodeFor(params ulong[] roles) =>
+            (await rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { RoleIds = roles }, cancellationToken: Ct)).Code;
+
+        var none = await CodeFor();
+        var one = await CodeFor(first);
+        var both = await CodeFor(first, second);
+
+        Assert.Equal(3, new[] { none, one, both }.Distinct().Count());
+        // The order and the IDs that give nothing do not count.
+        Assert.Equal((none, one, both), (await CodeFor(guild.Id), await CodeFor(first, 424242), await CodeFor(second, first)));
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/invites")]
+    public async Task Member_TimedOutThroughAnInviteGivingAdministrator_ThrowsAndLeavesTheInviteUnused()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var admins = guild.Role("admins", options: new() { Permissions = Permissions.Administrator });
+        using var rest = discord.CreateRestClient();
+        var invite = await rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties { RoleIds = [admins], MaxUses = 1 },
+            cancellationToken: Ct
+        );
+        var bob = discord.Seed.User("bob");
+        var options = new SeededMemberOptions { InviteCode = invite.Code, TimedOutFor = TimeSpan.FromMinutes(1) };
+
+        var created = Assert.Throws<InvalidOperationException>(() => guild.Member("eve", options: options));
+        var added = Assert.Throws<InvalidOperationException>(() => guild.Member(bob, options));
+
+        Assert.All([created, added], exception => Assert.Contains("cannot be timed out", exception.Message));
+        Assert.Equal(0, Assert.Single(await rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct)).Uses);
     }
 
     [Fact]

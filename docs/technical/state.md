@@ -2004,7 +2004,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 
 - **`InviteEntity`** : `Code`, `GuildId`, `ChannelId`, `InviterId`, `MaxAge`, `MaxUses`, `Temporary`, `CreatedAt`
   (ces champs sont fixés à la création), `Uses`, `TargetType`,
-  `TargetUserId`, `TargetApplicationId`. Aucune route n'accepte une invitation : `Uses` part de 0, ou de la valeur
+  `TargetUserId`, `TargetApplicationId`, `RoleIds` (les rôles donnés à qui entre par l'invitation, fixés à la
+  création). Aucune route n'accepte une invitation : `Uses` part de 0, ou de la valeur
   donnée par le seed, et ne croît qu'à l'adhésion d'un membre par le seed (« Invitations par le seed »).
   `ExpiresAt` = `CreatedAt + MaxAge` s (`InviteEntity.ExpiryOf`, qui plafonne à `DateTimeOffset.MaxValue` pour un
   `CreatedAt` lointain), `null` quand `MaxAge` est 0 ; `IsExpiredAt(now)` est vrai à `now >= ExpiresAt`.
@@ -2026,11 +2027,14 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   (`UnknownUser`, atteint par le seed seul), cible
   (`TargetType` sur un salon qui n'est pas de la famille voix ⇒ `CannotExecuteOnChannelType` ; `TargetUserId`
   inconnu ⇒ `UnknownUser`), rôles (`CheckInviteRolesUnderLock` : avec des `RoleIds`, `MANAGE_ROLES` dans la guilde
-  puis `CheckRoleBelowBotUnderLock` sur chacun ; ils ne sont pas stockés), invitation déjà échue à son `CreatedAt`
+  puis `CheckRoleBelowBotUnderLock` sur chacun), invitation déjà échue à son `CreatedAt`
   (`InviteAlreadyExpired`, seed seul), puis, **sans** `Unique`, la
   réutilisation : la plus ancienne invitation **vivante** de
-  même salon, inviteur, `MaxAge`, `MaxUses`, `Temporary` et cible, dont `Uses < MaxUses` (ou `MaxUses` 0), est
-  rendue telle quelle, **sans fait**. Sinon `NextInviteCode` alloue un ID du générateur de Snowflakes
+  même salon, inviteur, `MaxAge`, `MaxUses`, `Temporary`, cible et rôles (comparés comme ensembles), dont
+  `Uses < MaxUses` (ou `MaxUses` 0), est rendue telle quelle, **sans fait**. Les rôles gardés sont ceux de
+  `GrantableRolesUnderLock` : les rôles de la guilde, sans doublon, dans l'ordre reçu ; `@everyone`, un rôle géré et un
+  ID inconnu sont écartés. La même fonction les relit à la comparaison et à l'adhésion, donc un rôle supprimé depuis
+  ne compte plus. Sinon `NextInviteCode` alloue un ID du générateur de Snowflakes
   (`ResolveNewId`, ajouté à `_assigned`) et en dérive le code : un mélange SplitMix64 de l'ID, puis huit
   caractères base 62. Même générateur, même suite de codes ; une collision avec un code vivant retire un ID de
   plus. Publie `InviteCreated(Invite, Inviter)`. Un refus n'alloue rien (les contrôles précèdent l'allocation).
@@ -3968,15 +3972,19 @@ Puis `fake.ThrowIfDisposed()` et `CreateChannelInvite(StateCaller.Fixture, …)`
 - **Adhésion par une invitation** : `AddMemberInput` et `MemberFixture` (l'entrée de `CreateUserAndMember`) portent
   `InviteCode`. Contrôle commun, `CheckJoinInviteUnderLock`, sous le verrou, **après** les refus existants (accès,
   `UnknownUser`, `UserBanned`, `MemberAlreadyExists`, rôles, administrateur en timeout) et avant toute écriture ou
-  allocation : `PurgeExpiredInvitesUnderLock(now)`, puis invitation absente ou d'une autre guilde ⇒ `UnknownInvite`.
+  allocation : `PurgeExpiredInvitesUnderLock(now)`, puis invitation absente ou d'une autre guilde ⇒ `UnknownInvite`,
+  puis les rôles de l'invitation ajoutés à ceux de l'adhésion (ci-dessous), et l'administrateur en timeout rejugé sur
+  l'union (`MissingPermissions`).
   Écriture, dans le commit de l'adhésion, par `UseInviteUnderLock` : `Uses + 1` ; si `MaxUses > 0` et `Uses >= MaxUses`,
   l'invitation sort de `_invites`. Faits, dans l'ordre : `UserCreated` (utilisateur nouveau), `InviteDeleted` (épuisement
   seulement, avec le `Uses` final), `MemberAdded`. Aucune route ne passe `InviteCode`. `MemberEntity` ne garde pas le code :
   `source_invite_code`, `join_source_type` et `inviter_id` de `POST /guilds/{guild_id}/members-search` n'en dépendent pas.
   `Uses` plafonne à `int.MaxValue`.
-- **Limite : les rôles d'une invitation.** Les `role_ids` d'une invitation créée par `POST /channels/{channel_id}/invites`
-  ne sont pas stockés : le membre qui entre par elle ne les reçoit pas, alors que Discord les donne. Leur attribution reste à
-  implémenter (M4-REST-03F) ; en attendant, le test les donne par `SeededMemberOptions.RoleIds`.
+- **Rôles d'une invitation.** Le membre reçoit les `role_ids` de l'invitation (`channel.mdx`, « Create Channel
+  Invite ») : ceux de `SeededMemberOptions.RoleIds` d'abord, puis ceux de `GrantableRolesUnderLock` qu'il n'a pas déjà. Il
+  naît avec : `MemberAdded`, donc `GUILD_MEMBER_ADD`, les porte, sans `MemberUpdated`. La hiérarchie du bot et les
+  permissions de l'inviteur ne sont pas rejugées à l'adhésion. Seule la route pose des rôles :
+  `SeededInviteOptions` n'en a pas.
 - **`DeleteInvite`** reçoit la guilde attendue du seed (`expectedGuildId`, nul par REST) : invitation d'une autre guilde ⇒
   `UnknownInvite`. `Fixture` passe l'accès et la permission.
 
@@ -4008,6 +4016,10 @@ REST 41) et la note de [`gateway.md`](gateway.md), « Invitations ».
 | forme de l'API (poignées de salon, code rendu, `InviteCode` d'un membre, `DeleteInvite` sur la guilde) | décision à valider | UR-229 |
 | la dernière utilisation supprime l'invitation et envoie `INVITE_DELETE` | hypothèse (rapports de tiers, docs muettes) | UR-230 |
 | `INVITE_DELETE` avant `GUILD_MEMBER_ADD` | hypothèse | UR-230 |
+| le membre qui entre reçoit les rôles de l'invitation | documenté (`channel.mdx`, « Create Channel Invite ») | — |
+| `GUILD_MEMBER_ADD` porte déjà ces rôles, sans `GUILD_MEMBER_UPDATE` | hypothèse | UR-230 |
+| un rôle supprimé depuis est ignoré ; la hiérarchie n'est pas rejugée à l'adhésion | hypothèse | UR-230 |
+| deux invitations aux rôles différents ne sont pas « similaires » | hypothèse | UR-230 |
 | `uses` d'`INVITE_CREATE` vaut toujours 0, même pour une invitation seedée déjà utilisée | documenté (`gateway-events.mdx`, « Invites ») | — |
 | `CreatedAt` postérieur à l'horloge accepté | décision | — |
 | l'adhésion ne garde pas l'invitation : `source_invite_code` reste `null` | décision (source d'adhésion non modélisée) | — |

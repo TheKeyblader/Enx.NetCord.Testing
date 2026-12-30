@@ -349,8 +349,8 @@ internal sealed partial class FakeDiscordState
     /// (<see cref="StateFailureKind.UnknownRole"/>), the managed role of the bot (<see cref="StateFailureKind.ManagedRole"/>), a timed out
     /// administrator (<see cref="StateFailureKind.MissingPermissions"/>) and an invite that is not live
     /// (<see cref="StateFailureKind.UnknownInvite"/>) fail before anything is allocated or written; an unavailable ID throws before any
-    /// write. With <see cref="MemberFixture.InviteCode"/> the invite is used in the same commit (<see cref="UseInviteUnderLock"/>),
-    /// between the two changes.
+    /// write. With <see cref="MemberFixture.InviteCode"/> the member also gets the roles of the invite, whose administrator role refuses a
+    /// timeout too, and the invite is used in the same commit (<see cref="UseInviteUnderLock"/>), between the two changes.
     /// </summary>
     internal StateResult<MemberSnapshot> CreateUserAndMember(
         StateCaller caller,
@@ -380,9 +380,9 @@ internal sealed partial class FakeDiscordState
             }
 
             var now = ReadClock();
-            if (CheckJoinInviteUnderLock(guild, membership.InviteCode, now, out var invite) is { } deadInvite)
+            if (CheckJoinInviteUnderLock(guild, ref membership, now, out var invite) is { } refused)
             {
-                return deadInvite;
+                return refused;
             }
 
             var user = AddUserUnderLock(input, now);
@@ -764,7 +764,8 @@ internal sealed partial class FakeDiscordState
     /// Makes an existing user join a guild. Every refusal comes before the first write, in this order: the guild, the user, a ban,
     /// an existing membership, the first role that is not of the guild, the managed role of the bot
     /// (<see cref="StateFailureKind.ManagedRole"/>), a timeout of an administrator, then an invite that is not live
-    /// (<see cref="StateFailureKind.UnknownInvite"/>). A single <see cref="MemberAdded"/> carries the member
+    /// (<see cref="StateFailureKind.UnknownInvite"/>) or whose roles make an administrator of a timed out member. A single
+    /// <see cref="MemberAdded"/> carries the member, with the roles of its invite,
     /// as born (followed by <see cref="BotJoinedGuild"/> for the bot), after the <see cref="InviteDeleted"/> of an invite this arrival used up.
     /// </summary>
     internal StateResult<MemberSnapshot> AddMember(StateCaller caller, AddMemberInput input)
@@ -808,9 +809,9 @@ internal sealed partial class FakeDiscordState
             }
 
             var now = ReadClock();
-            if (CheckJoinInviteUnderLock(guild, membership.InviteCode, now, out var invite) is { } deadInvite)
+            if (CheckJoinInviteUnderLock(guild, ref membership, now, out var invite) is { } refused)
             {
-                return deadInvite;
+                return refused;
             }
 
             if (user.Id == _botId)
