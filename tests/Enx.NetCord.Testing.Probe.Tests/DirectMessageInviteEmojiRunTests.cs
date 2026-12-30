@@ -1,5 +1,7 @@
+using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Rest;
 using Enx.NetCord.Testing.Probe.Scenarios;
 
 namespace Enx.NetCord.Testing.Probe.Tests;
@@ -43,6 +45,97 @@ public sealed class DirectMessageInviteEmojiRunTests
         var run = await ThreadRun.PlayAsync("UR-230", skipped);
 
         Assert.Contains(RolesToCheck, run.Pending);
+    }
+
+    // The two roles are on the invite $Second uses the second time: no gesture is added for them.
+    [Fact]
+    public async Task Run_Ur230_TheSecondInvite_GivesTwoRolesOfTheRun_OneDeletedBeforeTheArrival()
+    {
+        var run = await ThreadRun.PlayAsync("UR-230");
+
+        var invite = run.Requests.Single(request => request.Step == "2.e").Body!;
+        var deleted = run.Requests.Single(request => request.Step == "2.ed").Path;
+        var roles = JsonNode.Parse(invite)!["role_ids"]!.AsArray().Select(role => role!.GetValue<string>()).ToList();
+        Assert.Equal(2, roles.Count);
+        Assert.EndsWith("/roles/" + roles[1], deleted, StringComparison.Ordinal);
+        var sent = run.Done.ToList();
+        Assert.True(sent.IndexOf("2.ed") < sent.IndexOf("2.f"));
+        Assert.Equal(["1.close", "1.j", "1.leave", "1.t", "2.a", "2.f", "2.h", "3.k"], run.Asked.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Run_Ur230_TheSecondArrivalIsSkipped_ItsRolesAreNotRead_AndTheInvitesStillAre()
+    {
+        var run = await ThreadRun.PlayAsync("UR-230", "2.f");
+
+        Assert.DoesNotContain("2.fm", run.Sent);
+        Assert.All("2.ga,2.gc,2.gd,2.ge,2.gf".Split(','), step => Assert.Contains(step, run.Sent));
+        Assert.Contains(RolesToCheck, run.Pending);
+    }
+
+    // What the invite gives is judged without Manage Server: nothing authenticates that read.
+    [Fact]
+    public void Plan_Ur230_TheRolesOfTheInvite_AreReadWithoutAuthentication()
+    {
+        var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find("UR-230")!);
+
+        Assert.Equal(ProbeAuth.None, plan.Steps.Single(step => step.Number == "2.ga").Request!.Auth);
+        Assert.Equal(StepTrigger.NotAutomated, plan.Steps.Single(step => step.Number == "2.gb").Trigger);
+    }
+
+    // The same code returned for both: said by the answer, and nothing is counted on it.
+    [Fact]
+    public async Task Run_Ur230_TheInviteWithTheRoleIsReturnedAgain_TheCodesAreNotCounted()
+    {
+        var run = await ThreadRun.PlayAsync("UR-230", arrange: replica =>
+            replica.Rewrites["2.gd"] = answer => answer["roles"] = new JsonArray(new JsonObject { ["id"] = replica.IdOf("{role}") })
+        );
+
+        Assert.Equal("mismatch", run.RestVerdict("2.gd"));
+        Assert.DoesNotContain("2.ge", run.Sent);
+    }
+
+    // A reduced followup says something only once the permission is shown to be back.
+    [Fact]
+    public async Task Run_Ur230_ThePermissionIsNotShownBack_NothingIsReadAsDecidedAtTheCommand()
+    {
+        var run = await ThreadRun.PlayAsync("UR-230", configuration: WithOtherGuild(), arrange: replica =>
+            replica.Rewrites["3.v"] = answer => answer["content"] = "probe :probe_ext:"
+        );
+
+        Assert.Contains("3.u", run.Sent);
+        Assert.All("3.x,3.y".Split(','), step => Assert.DoesNotContain(step, run.Sent));
+    }
+
+    // Both writes of the token come after every step that needs the denial.
+    [Fact]
+    public async Task Run_Ur230_ThePermissionIsGivenBack_AfterEveryStepUnderTheDenial_WithoutAnyGesture()
+    {
+        var run = await ThreadRun.PlayAsync("UR-230", configuration: WithOtherGuild());
+
+        var sent = run.Done.ToList();
+        Assert.All("3.a,3.p,3.q,3.s".Split(','), step => Assert.True(sent.IndexOf(step) < sent.IndexOf("3.u")));
+        Assert.Equal("3.k", run.Asked[^1]);
+    }
+
+    // The point gives two cases for the managed role; the run plays the one of a bot that has no higher role: refused.
+    [Fact]
+    public async Task Run_Ur230_TheManagedRoleIsAccepted_IsTheNamedAlternative()
+    {
+        var run = await ThreadRun.PlayAsync("UR-230", arrange: replica => replica.Overrides["2.gf"] = Replies.Json(200, "{}"));
+
+        Assert.Equal("accepted, the managed role left out", run.Fixture.Expectations("2.gf").Single()["alternative"]!.GetValue<string>());
+    }
+
+    // --steps 2 adds the read of the bot's role that 2.gf names.
+    [Fact]
+    public void Selection_Ur230_Step2_ReadsTheRoleOfTheBot()
+    {
+        var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find("UR-230")!);
+
+        var steps = plan.Selection(["0.connect", "1", "2"]).Steps.Select(step => step.Number).ToList();
+
+        Assert.Contains("0.o", steps);
     }
 
     // What the leave loses is recorded even when --steps does not take the reads that give it back.

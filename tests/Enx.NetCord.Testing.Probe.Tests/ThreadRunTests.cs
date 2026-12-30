@@ -577,6 +577,10 @@ internal sealed record ThreadRun(
         var held = Held(data, path);
         switch (expected)
         {
+            // The list holds what the other conditions of the path write in it, and nothing more.
+            case JsonExpectation.CountAtMost:
+                Write(ref data, path, held ?? new JsonArray());
+                return;
             case JsonExpectation.Holds holds:
                 var ids = held as JsonArray ?? [];
                 ids.Add(JsonValue.Create(replica.Resolve(holds.Reference)));

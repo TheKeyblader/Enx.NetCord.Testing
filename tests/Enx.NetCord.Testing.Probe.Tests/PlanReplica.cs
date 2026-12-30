@@ -188,7 +188,8 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                     root = new JsonArray(new JsonObject { ["id"] = Resolve(item.Id), [item.Path] = content });
                     break;
                 // Several expectations may read the elements of one list: each one completes its own.
-                case JsonExpectation.Item { Value: JsonExpectation.Text or JsonExpectation.Number } item when body.Path != "$":
+                case JsonExpectation.Item { Value: JsonExpectation.Text or JsonExpectation.Number or JsonExpectation.IsReference } item
+                    when body.Path != "$":
                     var list = JsonPath.TryGet(root, body.Path, out var found) && found is JsonArray array ? array : [];
                     var wanted = Resolve(item.Id);
                     var element = list.OfType<JsonObject>().FirstOrDefault(e => e["id"]?.ToString() == wanted);
@@ -198,9 +199,12 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                         list.Add(element);
                     }
 
-                    element[item.Path] = item.Value is JsonExpectation.Text value
-                        ? value.Value
-                        : ((JsonExpectation.Number)item.Value).Value;
+                    element[item.Path] = item.Value switch
+                    {
+                        JsonExpectation.Text value => JsonValue.Create(value.Value),
+                        JsonExpectation.IsReference reference => JsonValue.Create(Resolve(reference.Reference)),
+                        _ => JsonValue.Create(((JsonExpectation.Number)item.Value).Value),
+                    };
                     if (list.Parent is null)
                     {
                         Set(ref root, body.Path, list);
