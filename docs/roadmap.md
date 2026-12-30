@@ -56,7 +56,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-T-07 — Conformité des événements planifiés, scènes et règles d'auto-modération — test-engineer — M4-REST-07E
 - [~] (docs-writer) DOC-EVENT-01 — Recettes : événements planifiés, scènes, auto-modération — docs-writer, test-engineer — M4-REST-07E
 - [ ] MP-EVENT-01 — Sonde des hypothèses SE, SI et AM jouables par le bot (UR-239 à UR-241) — discord-prober — M4-REST-07C
-- [~] (rest-implementer) M4-REST-08A — ADR 0023 : journal d'audit, socle (origine, raison, enregistreur, route de lecture) ; expulsion, ban, levée de ban ; `Ban` et `RemoveMember` du seed — rest-implementer — M4-ADR-23, M4-REST-07C
+- [~] (rest-implementer ; en relecture) M4-REST-08A — ADR 0023 : journal d'audit, socle (origine, raison, enregistreur, route de lecture) ; expulsion, ban, levée de ban ; `Ban` et `RemoveMember` du seed — rest-implementer — M4-ADR-23, M4-REST-07C
 - [ ] M4-REST-08B — ADR 0023 : membres, messages, fusion des entrées ; `SetMember*`, `DeleteMessage`, `Pin` — rest-implementer — M4-REST-08A
 - [ ] M4-REST-08C — ADR 0023 : `GUILD_AUDIT_LOG_ENTRY_CREATE` — gateway-implementer — M4-REST-08A, M4-REST-07E
 - [ ] M4-REST-08D — ADR 0023 : guilde, salons, overwrites, rôles, positions — rest-implementer — M4-REST-08B
