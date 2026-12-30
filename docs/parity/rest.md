@@ -4,7 +4,7 @@
 
 Opérations de la spec : **250** · exposées par `RestClient` NetCord : **189** · routes NetCord hors spec : **8**
 
-Progression `Fake` (hors ➖) : ✅ **3** · 🟡 **130** · ⬜ **63** · ⛔ **0** — ➖ **62**
+Progression `Fake` (hors ➖) : ✅ **3** · 🟡 **134** · ⬜ **59** · ⛔ **0** — ➖ **62**
 
 Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ ➖ sauf besoin justifié). `Fake` : ⬜ à faire · 🟡 partiel · ✅ fait · ➖ hors périmètre · ⛔ bloqué. `Tests` : ⬜ / ✅ (test `[Parity("METHOD /path")]`). `Notes` : ce qui manque, liens ADR/tâches.
 
@@ -511,10 +511,10 @@ Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ �
 
 | Method | Path | operationId | NetCord | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| POST | `/stage-instances` | create_stage_instance | `CreateStageInstanceAsync` | ⬜ | ⬜ | |
-| DELETE | `/stage-instances/{channel_id}` | delete_stage_instance | `DeleteStageInstanceAsync` | ⬜ | ⬜ | |
-| GET | `/stage-instances/{channel_id}` | get_stage_instance | `GetStageInstanceAsync` | ⬜ | ⬜ | |
-| PATCH | `/stage-instances/{channel_id}` | update_stage_instance | `ModifyStageInstanceAsync` | ⬜ | ⬜ | |
+| POST | `/stage-instances` | create_stage_instance | `CreateStageInstanceAsync` | 🟡 | ✅ | M4-REST-07B : **200**, une scène par salon stage ; `topic` 1 à 120, `privacy_level` 1 ou 2 (2 par défaut), `guild_scheduled_event_id` (démarre l'événement de stage programmé du salon), `send_start_notification` lu **sans effet** (`MENTION_EVERYONE` non jugée). Refus : `10003`, `50001`, `50024` (pas un salon stage), modérateur de la scène (`50013`), `150006`, `10070`, événement d'un autre salon, type ou statut (`50035`). Pas de `STAGE_INSTANCE_CREATE` avant M4-REST-07D. **À confirmer (UR-240)** : SI1 à SI3, SI6, SI7 ; code de champ `GUILD_SCHEDULED_EVENT_INVALID` inventé |
+| DELETE | `/stage-instances/{channel_id}` | delete_stage_instance | `DeleteStageInstanceAsync` | 🟡 | ✅ | M4-REST-07B : **204** ; l'événement lié passe à `COMPLETED`. `10003`, `50001`, `50013` puis `10067`. Pas de `STAGE_INSTANCE_DELETE` avant M4-REST-07D. **À confirmer (UR-240)** : SI3, SI4, SI6 |
+| GET | `/stage-instances/{channel_id}` | get_stage_instance | `GetStageInstanceAsync` | 🟡 | ✅ | M4-REST-07B : **200** ; l'accès au salon suffit (`10003`, `50001`), aucune permission de modérateur ; `10067` pour un salon sans scène, quel que soit son type ; `discoverable_disabled` toujours `false`. **À confirmer (UR-240)** : SI2, SI3, SI9 |
+| PATCH | `/stage-instances/{channel_id}` | update_stage_instance | `ModifyStageInstanceAsync` | 🟡 | ✅ | M4-REST-07B : **200** ; `topic` 1 à 120, `privacy_level` 1 ou 2, l'événement lié n'est pas modifié. `10003`, `50001`, `50013` puis `10067`. Pas de `STAGE_INSTANCE_UPDATE` avant M4-REST-07D. **À confirmer (UR-240)** : SI3, SI7 |
 
 ## /sticker-packs
 
