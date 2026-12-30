@@ -86,7 +86,10 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   par `SetPermissionOverwrite` et `RemovePermissionOverwrite`),
   [ADR 0020](adr/0020-threads.md) § 10 (proposée ; livré par M4-REST-01A à 01D : `Thread`, `PrivateThread` et
   `ThreadFromMessage` d'un salon texte ou d'annonces (`PrivateThread` : texte seulement), `Post` d'un forum ou d'un
-  media, qui rendent un `SeededThread` avec ses messages, ses membres et son archivage ; `Tag` d'un forum ou d'un media).
+  media, qui rendent un `SeededThread` avec ses messages, ses membres et son archivage ; `Tag` d'un forum ou d'un media),
+  [ADR 0021](adr/0021-polls.md), « API publique proposée » (proposée ; livré par M4-REST-06A : sondage d'un message
+  seedé, `SeededMessageOptions.Poll` ; `Vote`, `RemoveVote` et `EndPoll` sur `SeededTextChannel`, `SeededVoiceChannel`,
+  `SeededDMChannel` et `SeededThread`).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -116,9 +119,12 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   de la liste des salons, avec ses membres, un archivage jugé paresseusement sur l'horloge, les posts de forum et de
   media, les webhooks et les interactions dans un fil ; détail dans [`state.md`](technical/state.md) et
   [`rest-validation.md`](technical/rest-validation.md), « Fils (M4-REST-01) » ; dispatchs : voir « Gateway »).
-- Sondages : [ADR 0021](adr/0021-polls.md) (proposée ; à implémenter, M4-REST-06A à 06C) : votes posés par le seed, fin
-  par la route `expire`, par `EndPoll` ou à l'échéance, jugée paresseusement sur l'horloge comme l'archivage d'un fil,
-  message de résultat (type 46), `MESSAGE_POLL_VOTE_*` ; un message à sondage ne se modifie plus (`520003`).
+- Sondages : [ADR 0021](adr/0021-polls.md) (proposée ; livré par M4-REST-06A : état, seed et les deux routes de
+  `Rest/Routes/Polls/`, votants et `expire`) : votes posés par le seed, fin par la route `expire`, par `EndPoll` ou à
+  l'échéance, jugée paresseusement sur l'horloge comme l'archivage d'un fil, message de résultat (type 46) ; un message à
+  sondage ne se modifie plus (`520003`). Détail dans [`state.md`](technical/state.md) et
+  [`rest-validation.md`](technical/rest-validation.md), « Sondages (M4-REST-06) » ; dispatchs de vote (06B) : voir
+  « Gateway » ; sondage d'une interaction (06C) : voir « Interactions ».
 - Détail : [`state.md`](technical/state.md).
 
 ### REST
@@ -170,7 +176,9 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   masqué et son contenu tu, events de ban et d'invitation réservés aux permissions documentées, op 4 ignorée sans
   `CONNECT` ou dans un salon plein) ; fils : [ADR 0020](adr/0020-threads.md), § 8 (proposée, livré par M4-REST-01E et
   01G : rien d'un fil que le bot ne voit pas n'est dispatché, sauf son retrait du fil, `INTERACTION_CREATE` et un
-  éphémère).
+  éphémère) ; sondages : [ADR 0021](adr/0021-polls.md), § 8 (proposée, livré par M4-REST-06B : un event par vote posé ou
+  retiré, sans `MESSAGE_UPDATE` ; la fin d'un sondage part par `MESSAGE_UPDATE` puis `MESSAGE_CREATE`, sans traduction
+  propre).
 - Détail : [`gateway.md`](technical/gateway.md) ; pour les permissions, [`state.md`](technical/state.md), « Ce que la
   Gateway dit au bot ».
 - Livré : connexion, handshake, `READY`, `RESUME`, pompe, barrières ; `GUILD_CREATE` initiaux et à
@@ -179,9 +187,10 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   (M3-04B) ; traduction des faits en dispatchs
   (`Gateway/Dispatch/`) pour les salons, messages, réactions, pins, saisie, utilisateur, guilde, membres,
   rôles, bans, permissions de commandes, emojis et stickers (`GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE`, M3-03E),
-  invitations (M3-03F), webhooks (`WEBHOOKS_UPDATE`, M3-03G) et fils (`THREAD_CREATE`, `THREAD_UPDATE`,
+  invitations (M3-03F), webhooks (`WEBHOOKS_UPDATE`, M3-03G), fils (`THREAD_CREATE`, `THREAD_UPDATE`,
   `THREAD_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE`, `threads` de `GUILD_CREATE`, M4-REST-01E ;
-  `THREAD_LIST_SYNC` quand le bot gagne la vue d'un salon, M4-REST-01G) ; `INTERACTION_CREATE` (M3-08) ; journal
+  `THREAD_LIST_SYNC` quand le bot gagne la vue d'un salon, M4-REST-01G) et votes de sondage (`MESSAGE_POLL_VOTE_ADD`,
+  `MESSAGE_POLL_VOTE_REMOVE`, M4-REST-06B) ; `INTERACTION_CREATE` (M3-08) ; journal
   interne des frames (M3-01B) et sa projection publique (M3-10A, voir « Enregistrements ») ; protocole de
   session aligné sur l'amendement 09C (PAR-GW-06) ; commandes de test
   `discord.Gateway.Disconnect`, `RequestReconnect` et `InvalidateSession` (close codes, op 7, op 9 ; M3-05) et
@@ -214,8 +223,11 @@ une photographie détachée (réponse, followups, modal, choix, refus), avec `Ge
   (proposé, livré par M3-08C : `DispatchAsync` relance l'exception d'un handler, `WaitForAsync` celle qui arrive après ;
   le handler du harnais Services laisse sortir celle du module) ; dans un fil : [ADR 0020](adr/0020-threads.md), § 4 et
   § 9 (proposée, livré par M4-REST-01A, 01F et 01H : permissions du salon parent, interaction refusée dans un fil archivé
-  et commande dans un fil privé que l'utilisateur ne voit pas, fil désarchivé par une réponse non éphémère).
-- Détail : [`interactions.md`](technical/interactions.md) (dont « `Interaction.Guild` ») ; état :
+  et commande dans un fil privé que l'utilisateur ne voit pas, fil désarchivé par une réponse non éphémère) ; sondage
+  dans une réponse : [ADR 0021](adr/0021-polls.md), § 2 et § 3 (proposée, livré par M4-REST-06C : `poll` du callback 4,
+  d'un followup et de `@original` d'une réponse différée, refusé dans un message éphémère ; `520003` au callback 7 et aux
+  modifications par jeton).
+- Détail : [`interactions.md`](technical/interactions.md) (dont « `Interaction.Guild` » et « Sondages ») ; état :
   [`state.md`](technical/state.md), « Interactions dans l'état » ; assertions sur `InteractionResult` :
   amendement 12B de l'[ADR 0012](adr/0012-agnostic-assertions.md), accepté et livré
   ([`assertions.md`](technical/assertions.md)).
@@ -271,10 +283,11 @@ cette livraison est en cours, les routes à jeton de l'interaction attendent sa 
   `ShouldHaveSent…` sur une suite de frames Gateway (`RecordedGatewayFrameAssertions`), après la barrière `FlushAsync`.
   Détail : [`assertions.md`](technical/assertions.md) (dont « Assertions sur les frames Gateway »),
   [`services.md`](technical/services.md).
-- **Messages d'un salon** (amendement 12E de l'[ADR 0012](adr/0012-agnostic-assertions.md), proposé, à implémenter par
+- **Messages d'un salon** (amendement 12E de l'[ADR 0012](adr/0012-agnostic-assertions.md), proposé, livré par
   M5-ERGO-01P, 01A et 01B) : `discord.Messages.In(channelId)` photographie ce que le salon contient et ce que le bot y a
-  écrit, `WaitForAsync` attend un changement de l'état, `ShouldHaveSent…` l'affirme ; détail :
-  [`assertions.md`](technical/assertions.md), « Messages d'un salon ».
+  écrit (`ChannelMessages`), `WaitForAsync` attend un changement de l'état, `ShouldHaveSent`, `ShouldHaveSentOnce` et
+  `ShouldNotHaveSent` l'affirment (`ChannelMessagesAssertions`). Détail : [`assertions.md`](technical/assertions.md),
+  « Messages d'un salon » ; lecture de l'état : [`state.md`](technical/state.md), « Lecture d'un salon par le test ».
 - **Options** : `FakeDiscordOptions` fixe l'identité (jeton, application), l'horloge, le générateur
   d'IDs, le traitement des routes non implémentées (ADR 0005) et, pour la Gateway, les intents
   privilégiés et l'intervalle de heartbeat (ADR 0009).
@@ -302,7 +315,7 @@ les tests de l'outil de sonde).
 ## Arborescence `src/Enx.NetCord.Testing/`
 
 ```
-FakeDiscord.cs  FakeDiscordOptions.cs
+FakeDiscord.cs  FakeDiscordOptions.cs  FakeDiscordMessages.cs
 State/        (entités dont l'interaction et son jeton, FakeDiscordState, StateChange, ISnowflakeGenerator)
 Rest/         (FakeDiscordRest, RestEffect, FakeRestRequestHandler, RouteTable, FakeRestRequest/Response,
                DiscordError, RateLimitHeaders, gestionnaire de rate limit sans attente)
@@ -316,10 +329,11 @@ Interactions/ (FakeDiscordInteractions, requêtes par type d'interaction, exécu
                traitement des callbacks, InteractionResult)
 Interactions/Http/  (signature Ed25519 managée, envoi HTTP signé, fin de la réponse du bot)
 Seed/         (builders d'état fluents)
-Recording/    (DiscordRecording, RecordedRestRequest, RecordedGatewayFrame, GatewayFrameDirection ;
-               journal interne des frames Gateway et masquage de leurs jetons)
+Recording/    (DiscordRecording, RecordedRestRequest, RecordedGatewayFrame, GatewayFrameDirection, ChannelMessages ;
+               journal interne des frames Gateway et masquage de leurs jetons ; projection d'un message vers
+               RestMessage et relais des attentes du test, partagés par les interactions et discord.Messages)
 Assertions/   (FakeDiscordAssertionException, RecordedRequestAssertions, InteractionResultAssertions,
-               RecordedGatewayFrameAssertions, motif de route, messages d'échec)
+               RecordedGatewayFrameAssertions, ChannelMessagesAssertions, motif de route, messages d'échec)
 Serialization/ (FakeDiscordJsonContext, DTO internes du protocole Discord)
 ```
 

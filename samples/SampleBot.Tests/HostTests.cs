@@ -90,9 +90,7 @@ public sealed class HostTests
         bot.General.Message("!roll", bot.Alice);
         await bot.Discord.Gateway.FlushAsync(ct);
 
-        bot.Discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{bot.General.Id}/messages", request =>
-            request.RequestBody?.GetProperty("content").GetString() == "You rolled 4 (d6)."
-        );
+        bot.Discord.Messages.In(bot.General.Id).ShouldHaveSentOnce(m => m.Content == "You rolled 4 (d6).");
     }
 
     [Fact(Timeout = 30_000)]
@@ -105,9 +103,7 @@ public sealed class HostTests
         await bot.Discord.Gateway.FlushAsync(ct);
 
         // The module did not run. NetCord.Hosting answers a failure itself, which the harness of discord.Services() does not.
-        bot.Discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{bot.General.Id}/messages", request =>
-            request.RequestBody?.GetProperty("content").GetString()!.Contains("ManageMessages") == true
-        );
+        bot.Discord.Messages.In(bot.General.Id).ShouldHaveSentOnce(m => m.Content.Contains("ManageMessages", StringComparison.Ordinal));
     }
 
     [Fact(Timeout = 30_000)]
@@ -121,9 +117,7 @@ public sealed class HostTests
 
         // As in production, the exception does not reach the test: NetCord.Hosting logs it and tells the user its message.
         // Assert on what the bot sent.
-        bot.Discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{bot.General.Id}/messages", request =>
-            request.RequestBody?.GetProperty("content").GetString() == "The die rolled under the table."
-        );
+        bot.Discord.Messages.In(bot.General.Id).ShouldHaveSentOnce(m => m.Content == "The die rolled under the table.");
     }
 
     [Fact(Timeout = 30_000)]

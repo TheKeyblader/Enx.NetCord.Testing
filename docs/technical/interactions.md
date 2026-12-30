@@ -40,8 +40,8 @@
 | `InteractionCallbackValidators`, `InteractionCallbackPeek`, `InteractionCallbackRefusals` | `Rest/Routes/Interactions/` | lecteur structurel partagé, lecture indulgente du type, table refus → erreur |
 | `InteractionRoutes`, `WebhookRoutes`, `WebhookValidators` | `Rest/Routes/{Interactions,Webhooks}/` | les huit liaisons de routes, chacune avec son crochet de rattachement `AttachToInteraction` |
 | `DiscordRecording.AttachedTo` | `Recording/DiscordRecording.cs` | requêtes du journal rattachées à une interaction, mêmes instances que `Recorded.Requests` |
-| `RestMessageProjection` | `Recording/RestMessageProjection.cs` | interne, statique : `ToRestMessage(message, state, client)`, seul chemin d'un message de l'état vers le `RestMessage` d'une photographie ; à partager avec `discord.Messages` (M5-ERGO-01A) ([`assertions.md`](assertions.md), « Messages d'un salon ») |
-| `SignalWait` | `Recording/SignalWait.cs` | interne, statique : `WaitAsync(signal, otherSignal, disposal, cancellationToken)`, relais des attentes du test (voir « Attentes ») ; à partager avec `discord.Messages` (M5-ERGO-01A) |
+| `RestMessageProjection` | `Recording/RestMessageProjection.cs` | interne, statique : `ToRestMessage(message, state, client)`, seul chemin d'un message de l'état vers le `RestMessage` d'une photographie ; partagé avec `discord.Messages` ([`assertions.md`](assertions.md), « Messages d'un salon ») |
+| `SignalWait` | `Recording/SignalWait.cs` | interne, statique : `WaitAsync(signal, otherSignal, disposal, cancellationToken)`, relais des attentes du test (voir « Attentes ») ; partagé avec `discord.Messages` |
 
 ## Requêtes
 

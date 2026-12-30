@@ -2668,26 +2668,28 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   6. La lecture constate les échéances du salon (archivage d'un fil, fin d'un sondage), comme `GetResult`.
   7. Le message d'échec cite les dix dernières requêtes refusées, sans filtre par salon.
   8. Un handler `MESSAGE_CREATE` qui lève n'interrompt pas `WaitForAsync`, qui attend jusqu'au délai du test (à traiter avec UR-156 si tu veux l'inverse).
-- **Si différent** : réviser l'amendement 12E avant M5-ERGO-01A.
+- **Livré** : M5-ERGO-01A et 01B (`4758cb07`) ; utilisé dans les samples par M5-ERGO-01C.
+- **Retours d'usage** (M5-ERGO-01C) : rien ne dit « le bot n'a rien envoyé nulle part » (`ShouldNotHaveSent` juge un seul salon ; `Recorded.ShouldNotHaveRequested` reste la voie) ; la note d'échec conseille `FlushAsync` même quand l'attente est déjà faite.
+- **Si différent** : réviser l'amendement 12E, puis le code, les samples et les guides.
 - **Réponse** : _(à remplir)_
 
 ### UR-234 — Fichiers admis par un `FileUpload` : `file_types` (`test-manuel`, complète UR-195)
 
 - **Statut** : Ouvert
-- **Origine** : PAR-INT-HTTP-03 (`3258aaf3`), PAR-INT-11 (`c42b7ff7`)
-- **Concerne** : `interaction:5`, `component:19`, `option:11` ; tests `ModalSubmitTests`, `CommandRegistryValidationTests`
+- **Origine** : PAR-INT-HTTP-03 (`3258aaf3`), PAR-INT-11 (`c42b7ff7`), PAR-INT-13 (`c43297bb`)
+- **Concerne** : `interaction:5`, `component:19`, `option:11` ; tests `ModalSubmitTests`, `CommandRegistryValidationTests`, `CommandFileTypesTests`
 - **Hypothèse / décision** : seule l'extension du nom compte, sans tenir compte de la casse (documenté) ; une extension composée est comparée à la fin du nom ; une liste vide accepte tout fichier. Les groupes `image`, `video` et `audio` sont recopiés des docs, qui préviennent qu'ils changeront (« Do not hardcode ») : à comparer à chaque synchro. Le fake lève une exception, car le client Discord ne laisserait pas soumettre le fichier.
-- **Procédure** : afficher un modal avec chacune de ces listes, puis tenter les fichiers : `[".pdf"]` avec `a.PDF`, `a.txt` et un `.txt` renommé en `.pdf` ; `[".tar.gz"]` avec `a.tar.gz` ; `[]` avec n'importe quel fichier ; `["image"]` avec `a.heic`.
-- **Résultat attendu** : `a.PDF`, le fichier renommé, `a.tar.gz` et tout fichier avec `[]` acceptés ; `a.txt` et `a.heic` refusés avant l'envoi de l'interaction.
+- **Procédure** : afficher un modal avec chacune de ces listes, puis tenter les fichiers : `[".pdf"]` avec `a.PDF`, `a.txt` et un `.txt` renommé en `.pdf` ; `[".tar.gz"]` avec `a.tar.gz` ; `[]` avec n'importe quel fichier ; `["image"]` avec `a.heic`. Puis enregistrer une commande à option `ATTACHMENT` avec `["Image"]`, `["pdf"]`, `[""]`, `[".pdf",".PDF"]`, et enfin `[".PDF"]` : relever statut, champ et casse rendue (PAR-INT-13).
+- **Résultat attendu** : `a.PDF`, le fichier renommé, `a.tar.gz` et tout fichier avec `[]` acceptés ; `a.txt` et `a.heic` refusés avant l'envoi de l'interaction ; à l'enregistrement, 400 `50035` à `options.0.file_types` pour les quatre premières listes, `[".PDF"]` accepté.
 - **Si différent** : `FileTypeFilter.Check`.
 - **Réponse** : _(à remplir)_
 
 ### UR-232 — Sondages : édition refusée, fin automatique, votes par le seed (`décision`)
 
 - **Statut** : Ouvert
-- **Origine** : M4-ADR-21 (`e42cf582`, `07e26376`, `55858d7d`), [ADR 0021](adr/0021-polls.md) « Proposée » ; rien n'est encore implémenté
+- **Origine** : M4-ADR-21 (`e42cf582`, `07e26376`, `55858d7d`), [ADR 0021](adr/0021-polls.md) « Proposée » ; livré par M4-REST-06A à 06C
 - **Concerne** : `SeededMessageOptions.Poll`, `Vote`, `RemoveVote`, `EndPoll` ; `520003` ; message de résultat (type 46)
-- **Hypothèse / décision** : (1) toute modification d'un message à sondage rend 400 `520003` ; aujourd'hui le fake accepte de modifier le reste du message (UR-104). (2) Un sondage échu se termine à l'opération suivante du fake, sans minuteur ; le message de résultat date de cette opération, ce qui peut changer ce qu'un ban purge. (3) Un membre vote par `channel.Vote(messageId, answerId, userId)`, une voix par appel ; en choix unique, voter pour une autre réponse sans `RemoveVote` lève. (4) Le décompte est exact et définitif dès la fin ; `520002` et `520004` ne sont jamais produits.
+- **Hypothèse / décision** : (1) toute modification d'un message à sondage rend 400 `520003` (UR-104). (2) Un sondage échu se termine à l'opération suivante du fake, sans minuteur ; le message de résultat date de cette opération, ce qui peut changer ce qu'un ban purge. (3) Un membre vote par `channel.Vote(messageId, answerId, userId)`, une voix par appel ; en choix unique, voter pour une autre réponse sans `RemoveVote` lève. (4) Le décompte est exact et définitif dès la fin ; `520002` et `520004` ne sont jamais produits.
 - **Alternatives** : (1) garder l'édition des autres champs ; (2) fin explicite seule, ou un minuteur sur l'horloge du fake ; (3) un second vote qui remplace le premier ; un geste `channel.Poll(question, answers, author)`.
 - **Réponse** : _(à remplir)_
 
@@ -2731,7 +2733,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 ### UR-229 — Seed : DM refusés, invitations, emojis d'une autre guilde (`décision`)
 
 - **Statut** : Ouvert
-- **Origine** : lot ADR-SEED (`bb96c01e`, `388cd86a`, `58dbd615`) ; amendements 04S et 04H de l'ADR 0004, 19B de l'ADR 0019 ; rien n'est encore implémenté
+- **Origine** : lot ADR-SEED (`bb96c01e`, `388cd86a`, `58dbd615`) ; amendements 04S et 04H de l'ADR 0004, 19B de l'ADR 0019 ; 04S livré par M1-06K, le reste à implémenter
 - **Concerne** : `Seed.SetAcceptsDirectMessages`, `channel.Invite`, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite`, contenu des messages
 - **Hypothèse / décision** : (1) refuser les DM se règle par utilisateur, par un geste (`Seed.SetAcceptsDirectMessages(userId, false)`) ; l'ouverture du DM réussit, l'envoi rend 403 `50007`. (2) `general.Invite(inviterId, options)` rend le code ; un membre entre par `InviteCode`, ce qui compte une utilisation. (3) Sans `USE_EXTERNAL_EMOJIS`, l'emoji d'une autre guilde devient `:nom:` dans le texte, sans refus.
 - **Alternatives** : (1) réglage par guilde, comme sur Discord, ou option à la création ; (2) `guild.Invite(...)`, ou compteur réglé à la main ; (3) refuser le message, ou ne rien juger.

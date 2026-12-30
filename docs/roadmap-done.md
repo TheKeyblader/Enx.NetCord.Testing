@@ -327,6 +327,7 @@ Implémentation :
 - [x] DOC-POLL-02 — Fait (merge M4-REST-06C, commits `3414c2f6`, `cd256ddc`, `9f55e997` ; APPROVE) — Retouches hors du périmètre de 06C : `rest-validation.md` (« Sondages », « Champs hérités », « Champs d'une exécution », tableau `IS_COMPONENTS_V2`, « À implémenter »), doc de `CheckLegacyFields`, commentaire de `PollStateTests.cs` — rest-implementer — M4-REST-06C
 - [x] MP-POLL-01 — Fait (merge MP-POLL-01, commits `080c2a19`, `57b370d8`, `ab29c786`, `77201384`, `2ef1a5fe`, `1536d749` ; CHANGES_REQUESTED, cinq MAJOR, puis APPROVE ; lancement en MP-RUN-22 ; UR-236) — Scénarios de sonde d'UR-233 (P1 à P23) et d'UR-104 — discord-prober — M4-ADR-21
 - [x] MP-UR230 — Fait (merge MP-POLL-01, commits `080c2a19`, `57b370d8`, `ab29c786`, `77201384`, `2ef1a5fe`, `1536d749` ; CHANGES_REQUESTED, cinq MAJOR, puis APPROVE ; lancement en MP-RUN-22 ; UR-236) — Scénario de sonde d'UR-230 (DM refusés, invitation épuisée, emoji externe) — discord-prober — M4-ADR-04H
+- [x] DOC-ARCH-02 — Fait (merge DOC-ARCH-02, commits `4eb21b4e`, `5bb4ed9` ; APPROVE, NIT traités) — `architecture.md` et `docs/technical/README.md` : sondages (06A à 06C) et `discord.Messages` (12E) livrés ; joindre `docs/technical/interactions.md`, `RestMessageProjection` et `SignalWait` « partagé avec `discord.Messages` » — architect — M4-REST-06C, M5-ERGO-01B
 
 ## M5 — Hosting
 
@@ -349,6 +350,7 @@ Implémentation :
 - [x] M5-ERGO-01P — Fait (merge M5-ERGO-01P, commits `87fbd0c0`, `5e353349` ; APPROVE) — Amendement 12E, préparation : projection vers `RestMessage` et relais d'attente de `FakeDiscordInteractions` vers deux types internes de `Recording/`, sans changement de comportement — interactions-implementer — M5-ERGO-01
 - [x] M5-ERGO-01A — Fait (merge M5-ERGO-01A, commits `4758cb07`, `21921a0f` ; APPROVE, MINOR traité ; UR-235) — Amendement 12E : lecture d'état et signal, `discord.Messages`, `ChannelMessages`, `WaitForAsync`, parité `harness:channel-messages` ; joindre : `assertions.md`, la lecture peut aussi publier la fin d'un sondage échu (`MESSAGE_UPDATE`, puis type 46) ; tableau « Lots » (01P livré, `RestMessageProjection` et `SignalWait`, « Seule la préparation (01P) est livrée », paragraphe « 01P peut être fondue » à supprimer) ; `rest-pipeline.md`, trois mentions de `FakeDiscordInteractions.ToRestMessage` ; passer à `SignalWait` le jeton de fermeture et celui du test **séparément** (`assertions.md` dit un jeton lié : à corriger), et tester sa branche sans second signal — rest-implementer — M5-ERGO-01P, M4-REST-06A
 - [x] M5-ERGO-01B — Fait (merge M5-ERGO-01A, commits `4758cb07`, `21921a0f` ; APPROVE, MINOR traité ; UR-235) — Amendement 12E : `ChannelMessagesAssertions`, message d'échec ; même branche que 01A — rest-implementer — M5-ERGO-01A
+- [x] M5-ERGO-01C — Fait (merge M5-ERGO-01C, commits `cf3b5d58`, `4f5059d0` ; APPROVE) — `HostTests` et `TextCommandTests.AssertReplied` par `discord.Messages` — test-engineer — M5-ERGO-01B
 
 ## M6 — Qualité, docs, release
 
