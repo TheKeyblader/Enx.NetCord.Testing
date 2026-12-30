@@ -1,7 +1,9 @@
+using System.Net;
 using Enx.NetCord.Testing;
 using Enx.NetCord.Testing.Services;
 using NetCord;
 using NetCord.Gateway;
+using NetCord.Rest;
 using NetCord.Services;
 using NetCord.Services.ApplicationCommands;
 using NetCord.Services.Commands;
@@ -110,11 +112,27 @@ public sealed class ServicesGuideTests
         var result = await bot.WaitForCommandAsync(message, Ct);
 
         result.ShouldHaveSucceeded();
-        var request = discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{general.Id}/messages");
-        Assert.Equal("42", request.RequestBody!.Value.GetProperty("content").GetString());
+        discord.Messages.In(general.Id).ShouldHaveSentOnce(m => m.Content == "42");
 
         var unknown = general.Message("!nothing", alice);
         (await bot.WaitForCommandAsync(unknown, Ct)).ShouldHaveFailed<NotFoundResult>();
+    }
+
+    // "Intents", a user who refuses the direct messages of the bot: the guide gives a call and a claim, not a snippet.
+    [Fact]
+    public async Task SendMessageAsync_UserRefusingDirectMessages_OpensTheChannelAndRefusesTheMessage()
+    {
+        await using var discord = FakeDiscord.Create();
+        var userId = discord.Seed.Guild("Test").Member("alice");
+        using var rest = discord.CreateRestClient();
+
+        discord.Seed.SetAcceptsDirectMessages(userId, false);
+
+        var channel = await rest.GetDMChannelAsync(userId, cancellationToken: Ct);
+        var error = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(channel.Id, "hello", cancellationToken: Ct));
+
+        Assert.Equal(HttpStatusCode.Forbidden, error.StatusCode);
+        Assert.Equal(50007, error.Error!.Code);
     }
 
     // "Intents": a configuration given to ConnectGateway is taken as it is.

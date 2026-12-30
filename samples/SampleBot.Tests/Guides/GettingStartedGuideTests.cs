@@ -53,6 +53,62 @@ public sealed class GettingStartedGuideTests
         discord.Recorded.ShouldNotHaveRequested("POST /webhooks/{webhook_id}/{webhook_token}");
     }
 
+    // "Lire ce que le bot a écrit dans un salon": the two snippets, the second on the setup of the first.
+    [Fact]
+    public async Task Messages_ReplyThenSlowHandler_AreReadInTheChannel()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+        using var client = discord.CreateGatewayClient(
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent }
+        );
+        client.MessageCreate += async message =>
+        {
+            if (message.Content == "!hello")
+            {
+                await message.ReplyAsync("Hello!", cancellationToken: Ct);
+            }
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var command = general.Message("!hello", alice);
+        await discord.Gateway.FlushAsync(Ct);
+
+        var messages = discord.Messages.In(general.Id);
+        Assert.Equal(["!hello", "Hello!"], messages.All.Select(message => message.Content));
+        var reply = messages.ShouldHaveSentOnce(message => message.Content == "Hello!");
+        Assert.Equal(command, reply.MessageReference!.MessageId);
+        messages.ShouldNotHaveSent(message => message.MentionEveryone);
+
+        await client.Rest.DeleteMessageAsync(general.Id, reply.Id, cancellationToken: Ct);
+
+        discord.Messages.In(general.Id).ShouldNotHaveSent(); // a deleted message is gone
+        messages.ShouldHaveSent(); // an earlier snapshot never changes
+        discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{general.Id}/messages"); // the request stays
+
+        var gate = new TaskCompletionSource();
+        client.MessageCreate += async message =>
+        {
+            if (message.Content == "!slow")
+            {
+                await gate.Task; // stands for a database or an HTTP call
+                await message.ReplyAsync("Done", cancellationToken: Ct);
+            }
+        };
+
+        general.Message("!slow", alice);
+        await discord.Gateway.FlushAsync(Ct);
+        discord.Messages.In(general.Id).ShouldNotHaveSent(); // the handler is still waiting
+
+        var waiting = discord.Messages.WaitForAsync(general.Id, channel => channel.Sent.Count == 1, Ct);
+        gate.SetResult();
+
+        (await waiting).ShouldHaveSentOnce(message => message.Content == "Done");
+    }
+
     // "Un bouton", button of a seeded message: "discord" is a new fake, and "bot" a harness built on it with ButtonModule.
     [Fact]
     public async Task Button_OnASeededMessageOfTheBot_ReachesTheModule()
