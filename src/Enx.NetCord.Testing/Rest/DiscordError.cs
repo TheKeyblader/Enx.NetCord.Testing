@@ -439,8 +439,8 @@ internal sealed class DiscordError
     public static DiscordError CannotUpdateFinishedEvent() => new(HttpStatusCode.BadRequest, 180000, "Cannot update a finished event");
 
     /// <summary>
-    /// 400 with code 200000: an auto moderation rule blocked the message. The code and message are documented; the status is a hypothesis.
-    /// The fake judges no content: a test injects this error (ADR 0022, § 6).
+    /// 400 with code 200000: an auto moderation rule blocked the message. The code and message are documented; the status is a hypothesis
+    /// (UR-241). The fake judges no content: a test injects this error (ADR 0022, § 6).
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError MessageBlockedByAutoModeration() =>
@@ -448,7 +448,7 @@ internal sealed class DiscordError
 
     /// <summary>
     /// 400 with code 200001: an auto moderation rule blocked the title of a post. The code and message are documented; the status is a
-    /// hypothesis. The fake judges no content: a test injects this error (ADR 0022, § 6).
+    /// hypothesis (UR-241). The fake judges no content: a test injects this error (ADR 0022, § 6).
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError TitleBlockedByAutoModeration() =>

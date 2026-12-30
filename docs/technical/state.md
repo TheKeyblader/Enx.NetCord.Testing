@@ -2686,10 +2686,9 @@ projection. Trois points d'entrée, pour qu'aucune opération n'ait à y penser 
 2. **`ResolveOperationGuildUnderLock(caller, guildId, profile)`**, pendant de `ResolveOperationChannelUnderLock` :
    `RunDeadlinesUnderLock(null, …)` puis `_access.ResolveGuild`. Elle lance les passes des sondages et des événements,
    **pas** l'archivage : la règle des fils (ADR 0020, § 5) ne change pas. Toute opération de guilde y passe, résolveurs
-   privés compris
-   (`ResolveMember`, ceux des rôles, des emojis, des stickers, des webhooks, `CheckCommandScope`). `_access.ResolveGuild`
-   ne reste appelé directement que par la portée d'une route (`RouteScopes.cs`, qui n'écrit rien) et par le filtre de
-   `ListCurrentUserGuilds`.
+   privés compris (`ResolveMember`, ceux des rôles, des emojis, des stickers, des webhooks, `CheckCommandScope`).
+   `_access.ResolveGuild` ne reste appelé directement que par la portée d'une route (`RouteScopes.cs`, qui n'écrit rien)
+   et par le filtre de `ListCurrentUserGuilds`.
 3. **Appels explicites** de `RunDeadlinesUnderLock(null, …)`, là où rien n'est résolu par 1 ou 2 : `ExecuteWebhook`,
    après le jeton (la passe d'archivage le saute, mais il crée un message) ; `ProjectUnderLock`, une fois, avant la
    boucle des guildes et avant de lire `_lastChangeNumber` ; `GetOrCreateDmChannel` et `GetOrCreateUserDmChannel`, qui
@@ -2898,10 +2897,9 @@ Toutes commencent par `ResolveOperationGuildUnderLock` (donc la passe), puis che
   `ScheduledEventDeleted`.
 - **Inscrits.** `AddScheduledEventUser` : `UnknownUser`, `UnknownMember`, bot, celui du fake compris
   (`ScheduledEventSubscriberIsBot`) ; déjà inscrit ⇒ `false`, rien d'écrit ; sinon `ScheduledEventUserAdded`.
-  `RemoveScheduledEventUser` : `UnknownUser`
-  seulement (l'inscrit peut avoir quitté la guilde) ; absent ⇒ `false` ; sinon `ScheduledEventUserRemoved`. Le départ,
-  l'expulsion ou le ban d'un membre ne touche à aucune inscription (ADR 0022, § 3), ni aux événements qu'il a créés,
-  qui gardent leur `creator` (hypothèse).
+  `RemoveScheduledEventUser` : `UnknownUser` seulement (l'inscrit peut avoir quitté la guilde) ; absent ⇒ `false` ;
+  sinon `ScheduledEventUserRemoved`. Le départ, l'expulsion ou le ban d'un membre ne touche à aucune inscription
+  (ADR 0022, § 3), ni aux événements qu'il a créés, qui gardent leur `creator` (hypothèse).
   `ListScheduledEventUsers` : ID d'utilisateur croissant ; `before` l'emporte sur `after` et rend les `limit` plus
   grands ID inférieurs, en ordre croissant ; `ScheduledEventSubscriber(User, Member?)`, `Member` nul pour qui n'est
   plus membre.
