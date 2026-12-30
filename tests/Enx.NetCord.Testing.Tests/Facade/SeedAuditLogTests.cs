@@ -63,6 +63,36 @@ public sealed class SeedAuditLogTests
     }
 
     [Fact]
+    public async Task Ban_ByThemself_WritesTheirEntry()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+
+        guild.Ban(alice, moderatorId: alice);
+
+        var entry = await rest.GetGuildAuditLogAsync(guild.Id).SingleAsync(Ct);
+        Assert.Equal((AuditLogEvent.GuildUserBanAdd, alice, alice), (entry.ActionType, entry.TargetId!.Value, entry.UserId!.Value));
+    }
+
+    [Fact]
+    public async Task Ban_AlreadyBannedUserWithAModerator_WritesNoEntry()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var moderator = guild.Member("moderator");
+        var alice = guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+        guild.Ban(alice);
+
+        guild.Ban(alice, "again", moderator);
+
+        Assert.Empty(await rest.GetGuildAuditLogAsync(guild.Id).ToListAsync(Ct));
+        Assert.Equal("again", (await rest.GetGuildBanAsync(guild.Id, alice, cancellationToken: Ct)).Reason);
+    }
+
+    [Fact]
     public async Task BanAndRemoveMember_ModeratorWhoIsNotAMember_ThrowAndWriteNothing()
     {
         await using var discord = FakeDiscord.Create();

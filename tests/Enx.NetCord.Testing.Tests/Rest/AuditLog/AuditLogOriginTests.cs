@@ -239,16 +239,23 @@ public sealed class AuditLogOriginTests
         var alice = guild.Member("alice");
         var bob = guild.Member("bob");
         using var rest = discord.CreateRestClient();
-        guild.Ban(guild.Member("carol"));
+        var carol = guild.Member("carol");
+        guild.Ban(carol);
         using var subscription = discord.State.SubscribeGateway();
 
         allowed = 0;
         Assert.Throws<InvalidOperationException>(() => guild.Ban(alice, "x", moderatorId: bob));
         Assert.Throws<InvalidOperationException>(() => guild.RemoveMember(alice, bob));
-        await Assert.ThrowsAnyAsync<Exception>(() => rest.UnbanGuildUserAsync(guild.Id, guild.Id + 3, cancellationToken: Ct));
+        var unban = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            rest.UnbanGuildUserAsync(guild.Id, carol, cancellationToken: Ct)
+        );
         allowed = 1; // the first entry of the bulk ban is prepared, the second fails: nobody is banned
-        await Assert.ThrowsAnyAsync<Exception>(() => rest.BanGuildUsersAsync(guild.Id, [alice, bob], cancellationToken: Ct));
+        var bulkBan = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            rest.BanGuildUsersAsync(guild.Id, [alice, bob], cancellationToken: Ct)
+        );
 
+        Assert.Equal(("No more IDs.", "No more IDs."), (unban.Message, bulkBan.Message));
+        Assert.NotNull(discord.State.FindBan(guild.Id, carol));
         Assert.NotNull(discord.State.FindMember(guild.Id, alice));
         Assert.NotNull(discord.State.FindMember(guild.Id, bob));
         Assert.Null(discord.State.FindBan(guild.Id, alice));
