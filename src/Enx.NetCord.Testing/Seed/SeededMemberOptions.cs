@@ -35,7 +35,8 @@ public sealed class SeededMemberOptions
     /// The invite (see <see cref="SeededTextChannel.Invite"/>) is used once more, and the use that reaches its maximum deletes it: the
     /// Gateway then sends <c>INVITE_DELETE</c> before <c>GUILD_MEMBER_ADD</c>. The membership does not keep the code: neither
     /// <c>GUILD_MEMBER_ADD</c> nor the member search says which invite it was, so a bot tells it, as with Discord, from the uses of the
-    /// invites. The bot itself does not join this way.
+    /// invites. The bot itself does not join this way. The roles of an invite (<c>role_ids</c> of
+    /// <c>POST /channels/{channel_id}/invites</c>) are not given to the member, unlike with Discord: list them in <see cref="RoleIds"/>.
     /// </remarks>
     public string? InviteCode { get; init; }
 }

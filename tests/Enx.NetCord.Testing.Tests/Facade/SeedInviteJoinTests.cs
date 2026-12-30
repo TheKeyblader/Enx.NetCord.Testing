@@ -40,6 +40,42 @@ public sealed class SeedInviteJoinTests
     }
 
     [Fact]
+    [Parity("POST /channels/{channel_id}/invites")]
+    // That the last use deletes the invite is a hypothesis (UR-230).
+    public async Task Member_ThroughAnInviteCreatedByTheRoute_CountsItsUsesUntilItIsUsedUp()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var created = await rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { MaxUses = 2 }, cancellationToken: Ct);
+
+        guild.Member("bob", options: new() { InviteCode = created.Code });
+
+        var invite = Assert.Single(await rest.GetGuildChannelInvitesAsync(general.Id, cancellationToken: Ct));
+        Assert.Equal((created.Code, 1), (invite.Code, invite.Uses!.Value));
+
+        guild.Member("carol", options: new() { InviteCode = created.Code });
+
+        Assert.Empty(await rest.GetGuildChannelInvitesAsync(general.Id, cancellationToken: Ct));
+        var error = await Assert.ThrowsAsync<RestException>(() => rest.GetInviteAsync(created.Code, cancellationToken: Ct));
+        AssertError(error, HttpStatusCode.NotFound, 10006);
+    }
+
+    [Fact]
+    public async Task Member_ThroughAnInviteAtTheLargestCount_DoesNotWrapAround()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var code = guild.TextChannel("general").Invite(discord.ApplicationId, new() { Uses = int.MaxValue });
+        using var rest = discord.CreateRestClient();
+
+        guild.Member("bob", options: new() { InviteCode = code });
+
+        Assert.Equal(int.MaxValue, Assert.Single(await rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct)).Uses);
+    }
+
+    [Fact]
     [Parity("GET /channels/{channel_id}/invites")]
     [Parity("GET /invites/{code}")]
     public async Task Member_ExistingUserThroughAnInvite_CountsOneUseAndOneMember()

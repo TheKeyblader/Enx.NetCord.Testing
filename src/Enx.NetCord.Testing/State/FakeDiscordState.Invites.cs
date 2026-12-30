@@ -314,7 +314,12 @@ internal sealed partial class FakeDiscordState
             return;
         }
 
-        invite.Uses++;
+        // The seed may start an unlimited invite at any count: it stops at the last one instead of wrapping around.
+        if (invite.Uses < int.MaxValue)
+        {
+            invite.Uses++;
+        }
+
         if (invite.MaxUses > 0 && invite.Uses >= invite.MaxUses)
         {
             _invites.Remove(invite.Code);

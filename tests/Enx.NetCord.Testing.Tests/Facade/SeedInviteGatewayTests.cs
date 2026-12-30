@@ -70,7 +70,7 @@ public sealed class SeedInviteGatewayTests
         );
         await discord.Gateway.FlushAsync(Ct);
 
-        // The uses of the event are not looked at here.
+        // The uses of the event are not looked at here: M4-REST-03E will make them the constant 0.
         var invite = Assert.Single(created);
         Assert.Equal((code, (ulong?)guild.Id, general.Id), (invite.Code, invite.GuildId, invite.ChannelId));
         Assert.Equal((alice, 3600, 5, true), (invite.Inviter!.Id, invite.MaxAge, invite.MaxUses, invite.Temporary));

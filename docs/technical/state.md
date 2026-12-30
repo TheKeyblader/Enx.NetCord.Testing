@@ -3973,6 +3973,10 @@ Puis `fake.ThrowIfDisposed()` et `CreateChannelInvite(StateCaller.Fixture, …)`
   l'invitation sort de `_invites`. Faits, dans l'ordre : `UserCreated` (utilisateur nouveau), `InviteDeleted` (épuisement
   seulement, avec le `Uses` final), `MemberAdded`. Aucune route ne passe `InviteCode`. `MemberEntity` ne garde pas le code :
   `source_invite_code`, `join_source_type` et `inviter_id` de `POST /guilds/{guild_id}/members-search` n'en dépendent pas.
+  `Uses` plafonne à `int.MaxValue`.
+- **Limite : les rôles d'une invitation.** Les `role_ids` d'une invitation créée par `POST /channels/{channel_id}/invites`
+  ne sont pas stockés : le membre qui entre par elle ne les reçoit pas, alors que Discord les donne. Leur attribution reste à
+  implémenter (M4-REST-03F) ; en attendant, le test les donne par `SeededMemberOptions.RoleIds`.
 - **`DeleteInvite`** reçoit la guilde attendue du seed (`expectedGuildId`, nul par REST) : invitation d'une autre guilde ⇒
   `UnknownInvite`. `Fixture` passe l'accès et la permission.
 
@@ -3988,7 +3992,7 @@ Puis `fake.ThrowIfDisposed()` et `CreateChannelInvite(StateCaller.Fixture, …)`
 Un refus à l'adhésion ne crée ni utilisateur ni membre et ne consomme aucun ID.
 
 **Lectures et Gateway** : `uses` réel dans `GET /channels/{channel_id}/invites` et `GET /guilds/{guild_id}/invites` (masqué
-sans `MANAGE_GUILD`, comme aujourd'hui) ; `approximate_member_count` suit l'adhésion. `InviteDeleted` passe par la règle de
+sans `MANAGE_GUILD`) ; `approximate_member_count` suit l'adhésion. `InviteDeleted` passe par la règle de
 permission existante (« Ce que la Gateway dit au bot »), sans code Gateway. **`INVITE_CREATE` (M4-REST-03E,
 gateway-implementer), à implémenter** : `InviteDispatches.CreateOf` écrit `invite.Uses`, donc le compteur d'une
 invitation seedée déjà utilisée ; il doit écrire la constante `0` (`gateway-events.mdx` : « always will be 0 »), seule ligne
