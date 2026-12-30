@@ -23,6 +23,7 @@ public sealed class ChannelVisibilityTests
         | GatewayIntents.GuildInvites
         | GatewayIntents.GuildVoiceStates
         | GatewayIntents.GuildWebhooks
+        | GatewayIntents.GuildScheduledEvents
         | GatewayIntents.GuildMessages
         | GatewayIntents.GuildMessageReactions
         | GatewayIntents.GuildMessagePolls
@@ -731,6 +732,78 @@ public sealed class ChannelVisibilityTests
             await DispatchesOfAsync(discord, () => discord.State.CreateWebhook(StateCaller.Fixture, input).ValueOrThrow())
         );
         Assert.Equal((guild.Id, general.Id), (received!.GuildId, received.ChannelId));
+    }
+
+    [Fact]
+    [Parity("channel-visibility")]
+    [Parity("GUILD_CREATE")]
+    [Parity("GUILD_SCHEDULED_EVENT_CREATE")]
+    [Parity("GUILD_SCHEDULED_EVENT_UPDATE")]
+    [Parity("GUILD_SCHEDULED_EVENT_DELETE")]
+    [Parity("GUILD_SCHEDULED_EVENT_USER_ADD")]
+    [Parity("GUILD_SCHEDULED_EVENT_USER_REMOVE")]
+    [Parity("STAGE_INSTANCE_CREATE")]
+    [Parity("STAGE_INSTANCE_UPDATE")]
+    [Parity("STAGE_INSTANCE_DELETE")]
+    public async Task ScheduledEvent_OfAnUnseenChannel_IsNotToldButItsStageIs()
+    {
+        // Hypotheses: the silence of the event (UR-239), the stage told like a voice state (UR-240). The two do not come in pairs.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var stage = guild.StageChannel("stage");
+        var alice = guild.Member("alice");
+        var start = DateTimeOffset.UnixEpoch.AddYears(100);
+
+        void Hold()
+        {
+            var id = stage.ScheduledEvent("Town hall", alice, start);
+            guild.SubscribeToScheduledEvent(id, alice);
+            guild.UnsubscribeFromScheduledEvent(id, alice);
+            guild.StartScheduledEvent(id);
+            // The bot cannot modify the stage of a channel it does not see, and the seed has no gesture for it: another moderator does.
+            discord.State.UpdateStageInstance(StateCaller.Fixture, stage.Id, "Questions", privacyLevel: null).ValueOrThrow();
+            guild.EndScheduledEvent(id);
+            guild.DeleteScheduledEvent(id);
+        }
+
+        using var client = await StartAsync(discord);
+        var seen = await DispatchesOfAsync(discord, Hold);
+        Assert.Equal(
+            [
+                "GUILD_SCHEDULED_EVENT_CREATE",
+                "GUILD_SCHEDULED_EVENT_USER_ADD",
+                "GUILD_SCHEDULED_EVENT_USER_REMOVE",
+                "STAGE_INSTANCE_CREATE",
+                "GUILD_SCHEDULED_EVENT_UPDATE",
+                "STAGE_INSTANCE_UPDATE",
+                "STAGE_INSTANCE_DELETE",
+                "GUILD_SCHEDULED_EVENT_UPDATE",
+                "GUILD_SCHEDULED_EVENT_DELETE",
+            ],
+            seen
+        );
+
+        stage.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+        Assert.Equal(["STAGE_INSTANCE_CREATE", "STAGE_INSTANCE_UPDATE", "STAGE_INSTANCE_DELETE"], await DispatchesOfAsync(discord, Hold));
+
+        // Nothing brings the events back with the view, unlike the threads: the next change is the first the bot hears of one.
+        var missed = stage.ScheduledEvent("Missed", alice, start);
+        Assert.Equal(
+            [$"CHANNEL_UPDATE {stage.Id} stage"],
+            await DispatchesOfAsync(discord, () => stage.RemovePermissionOverwrite(guild.Id))
+        );
+        Assert.Empty(client.Cache.Guilds[guild.Id].ScheduledEvents);
+        Assert.Equal(["GUILD_SCHEDULED_EVENT_UPDATE"], await DispatchesOfAsync(discord, () => guild.CancelScheduledEvent(missed)));
+        Assert.Equal([missed], client.Cache.Guilds[guild.Id].ScheduledEvents.Keys);
+        stage.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+
+        // GUILD_CREATE follows the same rule; an external event has no channel to see.
+        var live = stage.ScheduledEvent("Live", alice, start);
+        guild.StartScheduledEvent(live);
+        var external = guild.ScheduledEvent("Picnic", alice, "Paris", start, start.AddHours(1));
+        using var late = await StartAsync(discord);
+        Assert.Equal([external], late.Cache.Guilds[guild.Id].ScheduledEvents.Keys);
+        Assert.Equal(stage.Id, Assert.Single(late.Cache.Guilds[guild.Id].StageInstances).Value.ChannelId);
     }
 
     [Fact, Parity("channel-visibility"), Parity("INTERACTION_CREATE"), Parity("MESSAGE_CREATE")]

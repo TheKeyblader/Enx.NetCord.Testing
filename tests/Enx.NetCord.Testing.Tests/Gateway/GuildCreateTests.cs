@@ -105,7 +105,7 @@ public sealed class GuildCreateTests
             discord.ApplicationId.ToString(System.Globalization.CultureInfo.InvariantCulture),
             member.GetProperty("user").GetProperty("id").GetString()
         );
-        // This guild has no emoji and no sticker; Identify_GuildWithEmojis_… and EmojiGuildObjectTests have some.
+        // This guild has none of these; Identify_GuildWithEmojis_…, Identify_GuildWithEventsAndStages_… and EmojiGuildObjectTests have some.
         foreach (
             var empty in new[]
             {
@@ -147,6 +147,63 @@ public sealed class GuildCreateTests
             ],
             d.GetProperty("emojis").EnumerateArray().Select(emoji => emoji.GetRawText())
         );
+    }
+
+    [Fact, Parity("GUILD_CREATE")]
+    public async Task Identify_GuildWithEventsAndStages_GuildCreateCarriesTheOnesUnderWay()
+    {
+        // The objects of the dispatches, so without user_count, and no completed or canceled event: hypotheses (UR-239).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var stage = guild.StageChannel("stage");
+        var voice = guild.VoiceChannel("lounge");
+        var start = DateTimeOffset.UnixEpoch.AddYears(100);
+        var live = stage.ScheduledEvent("Town hall", alice, start);
+        guild.StartScheduledEvent(live);
+        var planned = voice.ScheduledEvent("Games", alice, start);
+        guild.SubscribeToScheduledEvent(planned, alice);
+        var (canceled, completed) = (voice.ScheduledEvent("No", alice, start), voice.ScheduledEvent("Over", alice, start));
+        guild.CancelScheduledEvent(canceled);
+        guild.StartScheduledEvent(completed);
+        guild.EndScheduledEvent(completed);
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds }); // no GUILD_SCHEDULED_EVENTS
+
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var cached = client.Cache.Guilds[guild.Id];
+        var open = Assert.Single(cached.StageInstances).Value;
+        Assert.Equal((stage.Id, "Town hall"), (open.ChannelId, open.Topic));
+        Assert.Equal(new[] { live, planned }.Order(), cached.ScheduledEvents.Keys.Order());
+        Assert.Equal(
+            (GuildScheduledEventStatus.Active, (ulong?)open.Id),
+            (cached.ScheduledEvents[live].Status, cached.ScheduledEvents[live].EntityId)
+        );
+
+        var d = Assert.Single(discord.Recorded.GatewayFrames, frame => frame.EventName == "GUILD_CREATE").Data!.Value;
+        Assert.Equal(
+            DispatchTestSupport.Id(live),
+            Assert.Single(d.GetProperty("stage_instances").EnumerateArray()).GetProperty("guild_scheduled_event_id").GetString()
+        );
+        Assert.All(d.GetProperty("guild_scheduled_events").EnumerateArray(), item =>
+            Assert.False(item.TryGetProperty("user_count", out _))
+        );
+
+        // Interaction.Guild of a direct execution is read from the same shape.
+        Guild? ofInteraction = null;
+        await discord
+            .Interactions.SlashCommand("ping", alice, guild.TextChannel("general").Id)
+            .ExecuteAsync(
+                interaction =>
+                {
+                    ofInteraction = interaction.Guild;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
+        Assert.Equal(cached.ScheduledEvents.Keys.Order(), ofInteraction!.ScheduledEvents.Keys.Order());
+        Assert.Equal(cached.StageInstances.Keys, ofInteraction.StageInstances.Keys);
     }
 
     [Fact, Parity("GUILD_CREATE"), Parity("CHANNEL_UPDATE")]

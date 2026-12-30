@@ -576,6 +576,25 @@ internal sealed class ClientStatusPayload
     public string? Web { get; init; }
 }
 
+/// <summary>
+/// The <c>d</c> of <c>GUILD_SCHEDULED_EVENT_USER_ADD</c> and <c>GUILD_SCHEDULED_EVENT_USER_REMOVE</c> (« Guild Scheduled Event User Add Event
+/// Fields »).
+/// </summary>
+internal sealed class ScheduledEventUserPayload
+{
+    /// <summary>Gets the scheduled event ID.</summary>
+    [JsonPropertyName("guild_scheduled_event_id")]
+    public required string GuildScheduledEventId { get; init; }
+
+    /// <summary>Gets the user ID.</summary>
+    [JsonPropertyName("user_id")]
+    public required string UserId { get; init; }
+
+    /// <summary>Gets the guild ID.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+}
+
 /// <summary>The <c>d</c> of <c>THREAD_DELETE</c> (« Thread Delete »): « a subset of the channel object ».</summary>
 internal sealed class ThreadDeletePayload
 {

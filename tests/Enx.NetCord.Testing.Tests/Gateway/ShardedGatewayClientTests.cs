@@ -111,7 +111,8 @@ public sealed class ShardedGatewayClientTests
         await discord.Gateway.WaitForReadyAsync(sharded, Ct);
         var mark = discord.GatewayServer.Frames.Snapshot().Count;
 
-        // One gesture per domain on each guild: channel, message, reaction, poll vote, role, emoji, sticker, member, ban, invite, webhook.
+        // One gesture per domain on each guild: channel, message, reaction, poll vote, role, emoji, sticker, scheduled event, stage, member,
+        // ban, invite, webhook.
         foreach (var guild in guilds)
         {
             var channel = guild.TextChannel("general");
@@ -123,6 +124,13 @@ public sealed class ShardedGatewayClientTests
             guild.Role("Helper");
             guild.Emoji("wave");
             guild.Sticker("hello");
+            var stage = guild.StageChannel("stage");
+            var scheduled = stage.ScheduledEvent("Town hall", alice, DateTimeOffset.UnixEpoch.AddYears(100));
+            guild.SubscribeToScheduledEvent(scheduled, alice);
+            guild.UnsubscribeFromScheduledEvent(scheduled, alice);
+            guild.StartScheduledEvent(scheduled);
+            await sharded.Rest.ModifyStageInstanceAsync(stage.Id, options => options.Topic = "Questions", cancellationToken: Ct);
+            guild.DeleteScheduledEvent(scheduled);
             guild.Ban(alice);
             var invite = await sharded.Rest.CreateGuildChannelInviteAsync(channel.Id, cancellationToken: Ct);
             await sharded.Rest.DeleteInviteAsync(invite.Code, cancellationToken: Ct);
@@ -156,6 +164,15 @@ public sealed class ShardedGatewayClientTests
             "GUILD_ROLE_CREATE",
             "GUILD_EMOJIS_UPDATE",
             "GUILD_STICKERS_UPDATE",
+            "CHANNEL_CREATE",
+            "GUILD_SCHEDULED_EVENT_CREATE",
+            "GUILD_SCHEDULED_EVENT_USER_ADD",
+            "GUILD_SCHEDULED_EVENT_USER_REMOVE",
+            "STAGE_INSTANCE_CREATE",
+            "GUILD_SCHEDULED_EVENT_UPDATE",
+            "STAGE_INSTANCE_UPDATE",
+            "STAGE_INSTANCE_DELETE",
+            "GUILD_SCHEDULED_EVENT_DELETE",
             "GUILD_MEMBER_REMOVE",
             "GUILD_BAN_ADD",
             "INVITE_CREATE",

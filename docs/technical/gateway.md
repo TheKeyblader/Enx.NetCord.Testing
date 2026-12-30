@@ -23,7 +23,8 @@
 > `presences` de `GUILD_CREATE` et de `GUILD_MEMBERS_CHUNK` (M3-07C) ; invitations (M3-03F, M4-REST-03E).
 > Emojis et stickers : dans l'objet guilde et les réactions (M4-REST-04A, M4-REST-04), `GUILD_EMOJIS_UPDATE` et
 > `GUILD_STICKERS_UPDATE` (M3-03E). Webhooks : `WEBHOOKS_UPDATE` (M3-03G). Sondages :
-> `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` (M4-REST-06B). API de branchement d'un client que le fake ne
+> `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` (M4-REST-06B). Événements planifiés et scènes : `GUILD_SCHEDULED_EVENT_*`,
+> `STAGE_INSTANCE_*` et leurs deux tableaux de `GUILD_CREATE` (M4-REST-07D). API de branchement d'un client que le fake ne
 > construit pas : `Token`, `PublicKey`, `Create…Configuration` (M5-01A). Le reste est marqué
 > « à implémenter (ID) » (dernière section).
 
@@ -66,9 +67,11 @@
 | `MessageDispatches` | `Dispatch/MessageDispatches.cs` | `MESSAGE_CREATE`/`_UPDATE` (`WriteMessage`), `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK` ; éphémères |
 | `ReactionDispatches` | `Dispatch/ReactionDispatches.cs` | `MESSAGE_REACTION_ADD`/`_REMOVE`/`_REMOVE_ALL`/`_REMOVE_EMOJI` |
 | `PollDispatches` | `Dispatch/PollDispatches.cs` | `MESSAGE_POLL_VOTE_ADD` (`AddOf`), `MESSAGE_POLL_VOTE_REMOVE` (`RemoveOf`) |
+| `ScheduledEventDispatches` | `Dispatch/ScheduledEventDispatches.cs` | `GUILD_SCHEDULED_EVENT_CREATE`/`_UPDATE`/`_DELETE` (`CreateOf`, `UpdateOf`, `DeleteOf`), `_USER_ADD`/`_USER_REMOVE` (`UserAddOf`, `UserRemoveOf`) ; élément de `GUILD_CREATE.guild_scheduled_events` (`ObjectOf`) |
+| `StageInstanceDispatches` | `Dispatch/StageInstanceDispatches.cs` | `STAGE_INSTANCE_CREATE`/`_UPDATE`/`_DELETE` |
 | `UserDispatches` | `Dispatch/UserDispatches.cs` | `USER_UPDATE` |
 | `InteractionDispatches` | `Dispatch/InteractionDispatches.cs` | `INTERACTION_CREATE` (`CreateOf`) |
-| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, `PollVotePayload` partagé par les deux events de vote, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`, `GuildEmojisUpdatePayload`, `GuildStickersUpdatePayload`, `InviteCreatePayload`, `InviteDeletePayload`, `WebhooksUpdatePayload`, `ThreadDeletePayload`, `VoiceStatePayload`, `GuildMembersChunkPayload`, `PresencePayload` et ses `PresenceUserPayload`, `ActivityPayload`, `ClientStatusPayload`), inscrits dans `GatewayJsonContext` |
+| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, `PollVotePayload` partagé par les deux events de vote, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`, `GuildEmojisUpdatePayload`, `GuildStickersUpdatePayload`, `InviteCreatePayload`, `InviteDeletePayload`, `WebhooksUpdatePayload`, `ThreadDeletePayload`, `VoiceStatePayload`, `GuildMembersChunkPayload`, `PresencePayload` et ses `PresenceUserPayload`, `ActivityPayload`, `ClientStatusPayload`, `ScheduledEventUserPayload` partagé par les deux events d'inscription), inscrits dans `GatewayJsonContext` |
 | `DispatchJson` | `Dispatch/DispatchJson.cs` | `CopyProperties` (recopie d'un DTO REST sérialisé, sauf des noms), `Id`, `OptionalId`, `FullMember` (membre avec `user` d'une réaction ou d'une saisie) |
 
 ## Connexion en mémoire
@@ -525,7 +528,8 @@ intents rendus. La pompe appelle `Allows(dispatch, intents)` ; la commande `Disp
 | --- | --- | --- |
 | `GUILD_CREATE`, `GUILD_UPDATE`, `GUILD_DELETE`, `GUILD_ROLE_*` | `GUILDS` | (toujours de guilde) |
 | `THREAD_CREATE`, `_UPDATE`, `_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_LIST_SYNC` | `GUILDS` | (toujours de guilde) |
-| `STAGE_INSTANCE_*` †, `VOICE_CHANNEL_STATUS_UPDATE` †, `VOICE_CHANNEL_START_TIME_UPDATE` † | `GUILDS` | (toujours de guilde) |
+| `STAGE_INSTANCE_*` | `GUILDS` | (toujours de guilde) |
+| `VOICE_CHANNEL_STATUS_UPDATE` †, `VOICE_CHANNEL_START_TIME_UPDATE` † | `GUILDS` | (toujours de guilde) |
 | `THREAD_MEMBERS_UPDATE` | `GUILD_MEMBERS` ; `GUILDS` **ou** `GUILD_MEMBERS` si le bot lui-même est ajouté ou retiré (« Caveats ») | (toujours de guilde) |
 | `GUILD_MEMBER_ADD`, `GUILD_MEMBER_REMOVE` | `GUILD_MEMBERS` (privilégié) | (toujours de guilde) |
 | `GUILD_MEMBER_UPDATE` | `GUILD_MEMBERS` ; **aucun** pour le bot lui-même (`gateway.mdx`, « Caveats ») | (toujours de guilde) |
@@ -536,7 +540,7 @@ intents rendus. La pompe appelle `Allows(dispatch, intents)` ; la commande `Disp
 | `INVITE_CREATE`, `INVITE_DELETE` | `GUILD_INVITES` | `GUILD_INVITES` (seul intent listé ; jamais émis : le fake n'a que des invitations de guilde) |
 | `VOICE_STATE_UPDATE`, `VOICE_CHANNEL_EFFECT_SEND` † | `GUILD_VOICE_STATES` | (toujours de guilde) |
 | `PRESENCE_UPDATE` | `GUILD_PRESENCES` (privilégié) | (toujours de guilde) |
-| `GUILD_SCHEDULED_EVENT_*` (utilisateurs compris) † | `GUILD_SCHEDULED_EVENTS` | (toujours de guilde) |
+| `GUILD_SCHEDULED_EVENT_*` (utilisateurs compris) | `GUILD_SCHEDULED_EVENTS` | (toujours de guilde) |
 | `AUTO_MODERATION_RULE_*` † | `AUTO_MODERATION_CONFIGURATION` | (toujours de guilde) |
 | `AUTO_MODERATION_ACTION_EXECUTION` † | `AUTO_MODERATION_EXECUTION` | (toujours de guilde) |
 | `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE` | `GUILDS` | `GUILDS` (group DM, UR-022) |
@@ -602,6 +606,9 @@ le met en file (`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contex
 | `GuildEmojisUpdated`, `GuildStickersUpdated` | `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` (la guilde) |
 | `ApplicationEmojisUpdated` | aucun (Discord n'a pas d'event) |
 | `WebhooksUpdated` | `WEBHOOKS_UPDATE` (la guilde) ; un par fait, donc deux pour un déplacement |
+| `ScheduledEventCreated`, `ScheduledEventUpdated`, `ScheduledEventDeleted` | `GUILD_SCHEDULED_EVENT_CREATE`, `_UPDATE`, `_DELETE` (la guilde) |
+| `ScheduledEventUserAdded`, `ScheduledEventUserRemoved` | `GUILD_SCHEDULED_EVENT_USER_ADD`, `_USER_REMOVE` (la guilde) |
+| `StageInstanceCreated`, `StageInstanceUpdated`, `StageInstanceDeleted` | `STAGE_INSTANCE_CREATE`, `_UPDATE`, `_DELETE` (la guilde) |
 | tout autre fait (`BotIdentityCreated`, `UserCreated`, `GuildCreated` sans le bot, `ApplicationInstalled`…) | aucun |
 
 `GatewayDispatch.Shaped(nom, guilde, shape)` crée un dispatch dont le `d` dépend de la session : une
@@ -926,7 +933,11 @@ Forme :
      will only contain your bot and users in voice channels » ; `Interaction.Guild.Presences` de la voie directe suit ce cas ;
 6. `threads` : les fils actifs que le bot voit, déjà choisis par la projection (« Fils ») ; dans le JSON, il précède
    `presences` ;
-7. `stage_instances`, `guild_scheduled_events`, `soundboard_sounds` vides.
+7. `stage_instances` : toutes les scènes ouvertes (`GuildProjection.StageInstances`), même d'un salon non vu (SI8) ;
+   `guild_scheduled_events` : les événements `SCHEDULED` et `ACTIVE` que le bot voit (`GuildProjection.ScheduledEvents`, SE16),
+   sans `user_count`, même sans l'intent `GUILD_SCHEDULED_EVENTS` (hypothèse : à confirmer, UR-239) ; les deux par ID
+   croissant, avec les objets des dispatchs ;
+   `soundboard_sounds` vide (non modélisé).
 
 Seuls les champs documentés (`gateway-events.mdx`, « Guild Create Extra Fields ») sont écrits ; les
 champs non documentés vus le 2026-12-06 ne sont pas imités.
@@ -1132,55 +1143,82 @@ Tests : `PollDispatchTests` ; `ShardedGatewayClientTests` (trois shards) ; `Chan
 `Gateway/`, `Facade/SeedPrivateChannelGatewayTests` (salon privé sans le bot), `Facade/SeedPollGatewayTests` (guilde sans
 le bot) et `Rest/Polls/PollExpiryTests` (chaque opération qui lance la passe).
 
-## Événements planifiés, stages et auto-modération — à implémenter (M4-REST-07D, 07E)
+## Événements planifiés, stages et auto-modération
 
-Décision : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md), § 8 (proposée). Rien n'est livré. Les
-faits, la passe des échéances, le silence d'un événement non vu et la réserve de `MANAGE_GUILD` sont dans l'état
-(M4-REST-07A à 07C ; [`state.md`](state.md), section de même nom) : la Gateway ne fait que traduire, sans relire ni
-l'état ni une permission. **07D** : événements et scènes ; **07E** : auto-modération. Chaque lot retire ses † de la
-table des intents (`EventIntents` connaît déjà les douze events) et récrit sa partie telle que livrée.
+Décision : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md), § 8 (proposée). Les faits, la passe des
+échéances et le silence d'un événement non vu sont dans l'état ([`state.md`](state.md), section de même nom) : la
+Gateway ne fait que traduire, sans relire ni l'état ni une permission. L'auto-modération reste à implémenter
+(M4-REST-07E, plus bas).
 
-| Fait | Dispatch | `d` | Lot |
-| --- | --- | --- | --- |
-| `ScheduledEventCreated`, `ScheduledEventUpdated`, `ScheduledEventDeleted` | `GUILD_SCHEDULED_EVENT_CREATE`, `_UPDATE`, `_DELETE` | l'objet de la route (`rest-validation.md`, « Rendu »), **sans** `user_count` (SE14) | 07D |
-| `ScheduledEventUserAdded`, `ScheduledEventUserRemoved` | `GUILD_SCHEDULED_EVENT_USER_ADD`, `_USER_REMOVE` | `guild_scheduled_event_id`, `user_id`, `guild_id` | 07D |
-| `StageInstanceCreated`, `StageInstanceUpdated`, `StageInstanceDeleted` | `STAGE_INSTANCE_CREATE`, `_UPDATE`, `_DELETE` | l'objet de la route | 07D |
-| `AutoModerationRuleCreated`, `…Updated`, `…Deleted` | `AUTO_MODERATION_RULE_CREATE`, `_UPDATE`, `_DELETE` | l'objet de la route | 07E |
-| `AutoModerationActionExecuted` | `AUTO_MODERATION_ACTION_EXECUTION` | `guild_id`, `action` (`type`, `metadata`), `rule_id`, `rule_trigger_type`, `user_id`, `channel_id`, `message_id` (omis sans message), `alert_system_message_id` (omis hors de l'action 2), `content`, `matched_keyword`, `matched_content` (ces deux-là `null` quand le test ne les donne pas) | 07E |
+### Événements planifiés et scènes (`ScheduledEventDispatches`, `StageInstanceDispatches`)
 
-- **Fichiers** : `Gateway/Dispatch/ScheduledEventDispatches.cs`, `StageInstanceDispatches.cs`,
-  `AutoModerationDispatches.cs`, et leurs lignes dans la table de « Traduction ». Guilde du dispatch : `GuildId` du
-  fait, donc son shard. Tous sont « toujours de guilde ».
+| Dispatch | `d` |
+| --- | --- |
+| `GUILD_SCHEDULED_EVENT_CREATE`, `_UPDATE`, `_DELETE` | l'objet de la route ([`rest-validation.md`](rest-validation.md), « Rendu »), par `ScheduledEventWire.ToEvent`, **sans** `user_count`, même quand il y a des inscrits (SE14) ; le `_DELETE` porte l'événement tel qu'il était, `entity_id` de sa scène compris |
+| `GUILD_SCHEDULED_EVENT_USER_ADD`, `_USER_REMOVE` | `guild_scheduled_event_id`, `user_id`, `guild_id` (`ScheduledEventUserPayload`), sans `GUILD_SCHEDULED_EVENT_UPDATE` (SE15) |
+| `STAGE_INSTANCE_CREATE`, `_UPDATE`, `_DELETE` | l'objet de la route, par `StageInstanceWire.ToStageInstance` ; le `_DELETE` porte la scène telle qu'elle était |
+
+- **Une seule forme** : `GUILD_CREATE` (point 7 de sa forme) écrit les mêmes objets
+  (`ScheduledEventDispatches.ObjectOf`, `StageInstanceWire.ToStageInstance`), avec `FakeDiscordJsonContext`.
+  `InteractionGuildCache` lit cette forme : `Interaction.Guild.ScheduledEvents` et `StageInstances` suivent.
+- **Début, fin et annulation** d'un événement sont des `_UPDATE`.
+- **Intents** : `GUILD_SCHEDULED_EVENTS` pour les uns, `GUILDS` pour les autres, tous deux dans les intents par défaut de
+  NetCord. Sans `GUILD_SCHEDULED_EVENTS`, une session a encore `guild_scheduled_events` dans `GUILD_CREATE` (hypothèse : à
+  confirmer, UR-239).
+- **Vue** : l'état ne met pas en file le fait d'un événement dont le bot ne voit pas le salon (SE4, SE15) ; ceux d'une
+  scène passent toujours (SI8). Les deux ne vont donc **pas** par paires : un événement de stage démarré dans un salon non vu
+  donne `STAGE_INSTANCE_CREATE` seul. Un événement externe est vu de tous.
+- **Vue perdue ou rendue** : aucun event ne le dit pour les événements planifiés, au contraire des fils. Un événement créé
+  pendant que le salon était caché n'est annoncé qu'à son prochain changement, par un `_UPDATE` sans `_CREATE` ; un
+  événement supprimé pendant ce temps reste dans le cache de NetCord. Même règle si un `PATCH` change le salon : l'état
+  juge le seul salon d'arrivée (cas que le bot ne peut pas provoquer, la route exigeant ses permissions des deux côtés).
+- **Ordres**, tous fixés par l'état : scène puis événement quand l'un entraîne l'autre (SI6) ; **à l'inverse** à la
+  suppression d'un salon, les `GUILD_SCHEDULED_EVENT_DELETE` (événements terminés compris, par ID) puis
+  `STAGE_INSTANCE_DELETE`, avant `CHANNEL_DELETE` (SE11, SI9). Aucun `MESSAGE_CREATE` de type 27, 28, 29 ou 31
+  n'accompagne une scène (SI10).
+- **Échéance d'un événement externe** (SE12) : comme la fin d'un sondage (« Sondages »). Avancer l'horloge puis appeler
+  `FlushAsync` ne dispatche rien ; il faut une opération REST ou un geste du seed entre les deux. Une session qui
+  s'identifie après l'heure voit l'événement `ACTIVE` dans `GUILD_CREATE`, sans event ; celles déjà connectées reçoivent
+  l'`_UPDATE`.
+- **NetCord** : `Guild.ScheduledEvents` et `Guild.StageInstances` de son cache suivent `GUILD_CREATE` puis les events ; il ne
+  retire un événement qu'au `_DELETE`, un événement terminé ou annulé y reste donc. Il ne lit ni
+  `guild_scheduled_event_id` d'une scène, ni `guild_scheduled_event_exceptions` : à vérifier sur la frame
+  (`discord.Recorded.GatewayFrames`).
+
+Hypothèses SE4, SE10 à SE12, SE14 à SE16 (UR-239), SI5, SI6, SI8 à SI10 (UR-240) :
+[`rest-validation.md`](rest-validation.md), section de même nom.
+
+Tests : `ScheduledEventDispatchTests`, `StageInstanceDispatchTests` ; `ChannelVisibilityTests` (salon non vu, vue rendue) ;
+`GuildCreateTests` (les deux tableaux, `Interaction.Guild`) ; `ShardedGatewayClientTests` (trois shards) ; hors de `Gateway/`,
+`Facade/SeedScheduledEventTests` et `ScheduledEventAndStageEventsConformanceTests` (formes jugées contre la spec).
+
+### Auto-modération — à implémenter (M4-REST-07E)
+
+La réserve de `MANAGE_GUILD` est dans l'état (M4-REST-07C). Le lot retire ses † de la table des intents (`EventIntents`
+connaît déjà les quatre events) et récrit cette partie telle que livrée.
+
+| Fait | Dispatch | `d` |
+| --- | --- | --- |
+| `AutoModerationRuleCreated`, `…Updated`, `…Deleted` | `AUTO_MODERATION_RULE_CREATE`, `_UPDATE`, `_DELETE` | l'objet de la route |
+| `AutoModerationActionExecuted` | `AUTO_MODERATION_ACTION_EXECUTION` | `guild_id`, `action` (`type`, `metadata`), `rule_id`, `rule_trigger_type`, `user_id`, `channel_id`, `message_id` (omis sans message), `alert_system_message_id` (omis hors de l'action 2), `content`, `matched_keyword`, `matched_content` (ces deux-là `null` quand le test ne les donne pas) |
+
+- **Fichier** : `Gateway/Dispatch/AutoModerationDispatches.cs`, et ses lignes dans la table de « Traduction ». Guilde du
+  dispatch : `GuildId` du fait, donc son shard. Tous sont « toujours de guilde ».
 - **Intents** : ceux de la table, déjà en place ; tous sont dans `AllNonPrivileged`, donc dans les intents par défaut
   de NetCord.
-- **Aucun filtre dans la Gateway** : l'état ne met pas en file le fait d'un événement dont le bot ne voit pas le
-  salon, ni un fait d'auto-modération sans `MANAGE_GUILD` ; les faits de scène passent toujours (SI8).
-- **`MESSAGE_CONTENT`** (07E) : `AUTO_MODERATION_ACTION_EXECUTION` est un `GatewayDispatch.Shaped`. Sans l'intent,
+- **Aucun filtre dans la Gateway** : l'état ne met pas en file un fait d'auto-modération sans `MANAGE_GUILD`.
+- **`MESSAGE_CONTENT`** : `AUTO_MODERATION_ACTION_EXECUTION` est un `GatewayDispatch.Shaped`. Sans l'intent,
   `content` et `matched_content` valent `""` (AM10) ; `matched_keyword` reste. Retirer alors la puce qui l'annonce
   sous la table des intents. L'alerte de type 24 et le message non bloqué passent par
   `MessageDispatches.WriteMessage`, sans cas particulier : sans l'intent, l'alerte d'un tiers perd ses `embeds`.
-- **`GUILD_CREATE`** (07D), point 7 de sa forme : `guild_scheduled_events` = `GuildProjection.ScheduledEvents`
-  (`SCHEDULED` et `ACTIVE` vus, par ID, même objet que le dispatch) ; `stage_instances` =
-  `GuildProjection.StageInstances` ; `soundboard_sounds` reste vide. `InteractionGuildCache` lit la même forme :
-  `Interaction.Guild.ScheduledEvents` et `StageInstances` suivent, sans code de plus. Aucune règle d'auto-modération
-  dans `GUILD_CREATE`.
-- **Ordres**, tous fixés par l'état : scène puis événement quand l'un entraîne l'autre (SI6) ; `MESSAGE_CREATE` du
-  message non bloqué, puis par action l'effet (`MESSAGE_CREATE` de l'alerte, `GUILD_MEMBER_UPDATE` du timeout) avant
-  son `AUTO_MODERATION_ACTION_EXECUTION` (AM10, AM12) ; à la suppression d'un salon, **à l'inverse de SI6**, les
-  `GUILD_SCHEDULED_EVENT_DELETE` puis `STAGE_INSTANCE_DELETE`, avant `CHANNEL_DELETE` (SE11, SI9). Aucun
-  `MESSAGE_CREATE` de type 27, 28, 29 ou 31 n'accompagne une scène (SI10).
-- **Échéance d'un événement externe** : comme la fin d'un sondage (« Sondages »). Avancer l'horloge puis appeler
-  `FlushAsync` ne dispatche rien ; il faut une opération REST ou un geste du seed entre les deux. Une session qui
-  s'identifie après l'heure voit l'événement `ACTIVE` dans `GUILD_CREATE`, sans event.
-- **NetCord** : `Guild.ScheduledEvents` et `Guild.StageInstances` de son cache suivent `GUILD_CREATE` puis les events
-  `CREATE`, `UPDATE`, `DELETE` ; il n'a pas de cache pour les règles ; `JsonStageInstance` ne lit pas
-  `guild_scheduled_event_id`, à vérifier sur la frame (`discord.Recorded.GatewayFrames`).
+- **`GUILD_CREATE`** ne porte aucune règle d'auto-modération ; NetCord n'a pas de cache pour elles.
+- **Ordres**, fixés par l'état : `MESSAGE_CREATE` du message non bloqué, puis par action l'effet (`MESSAGE_CREATE` de
+  l'alerte, `GUILD_MEMBER_UPDATE` du timeout) avant son `AUTO_MODERATION_ACTION_EXECUTION` (AM10, AM12).
 
-Hypothèses SE10 à SE16, SI6, SI8 à SI10, AM9 à AM12 : [`rest-validation.md`](rest-validation.md), section de même nom.
+Hypothèses AM9 à AM12 : [`rest-validation.md`](rest-validation.md), section de même nom.
 
-Tests attendus, avec un vrai `GatewayClient` : `ScheduledEventDispatchTests`, `StageInstanceDispatchTests`,
-`AutoModerationDispatchTests` ; `ChannelVisibilityTests` (événement d'un salon non vu, events d'auto-modération sans
-`MANAGE_GUILD`) ; `GuildCreateTests` (les deux tableaux) ; `ShardedGatewayClientTests`.
+Tests attendus, avec un vrai `GatewayClient` : `AutoModerationDispatchTests` ; `ChannelVisibilityTests` (events
+d'auto-modération sans `MANAGE_GUILD`) ; `ShardedGatewayClientTests`.
 
 ## Barrières
 
@@ -1569,13 +1607,15 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | `MESSAGE_POLL_VOTE_ADD`, `_REMOVE` : champs, intents, un event par réponse votée | documenté (`gateway-events.mdx`, « Message Poll Vote Add », « Message Poll Vote Remove » ; `gateway.mdx`, « List of Intents ») | — |
 | les mêmes : envoyés sans `MESSAGE_CONTENT`, aucun `MESSAGE_UPDATE` pour un vote (P20), tus dans un salon non vu (P21) | hypothèse : à confirmer | UR-233 |
 | fin d'un sondage : un seul `MESSAGE_UPDATE`, puis le `MESSAGE_CREATE` de type 46, par la route comme à l'échéance (P12, P22) | `MESSAGE_UPDATE` documenté (`poll.mdx`) ; unicité, ordre et échéance : hypothèse, à confirmer | UR-233 |
+| `GUILD_SCHEDULED_EVENT_*`, `STAGE_INSTANCE_*` : objets, champs des inscriptions, intents | documenté (`gateway-events.mdx`, « Guild Scheduled Event Create » et suivants, « Stage Instance Create » et suivants ; `gateway.mdx`, « List of Intents ») | — |
+| événement planifié : sans `user_count` ; tu dans un salon non vu, sans event quand la vue change ; aucun `_UPDATE` pour une inscription ; `_UPDATE` à chaque échéance d'un externe ; terminés absents de `GUILD_CREATE` ; `guild_scheduled_events` écrit dans `GUILD_CREATE` même sans l'intent `GUILD_SCHEDULED_EVENTS` ; `creator` (docs : `creator?`) toujours écrit ; `_DELETE` avant `CHANNEL_DELETE` | hypothèse : à confirmer | UR-239 |
+| scène : event avant celui de son événement, sauf à la suppression du salon ; dite même d'un salon non vu ; aucun message système | hypothèse : à confirmer | UR-240 |
 
 ## À implémenter
 
-- **M4-REST-07D, 07E** : ADR 0022, § 8 : douze dispatchs, `guild_scheduled_events` et `stage_instances` de
-  `GUILD_CREATE` (« Événements planifiés, stages et auto-modération »).
+- **M4-REST-07E** : ADR 0022, § 8 : quatre dispatchs `AUTO_MODERATION_*` (« Auto-modération »).
 - **M4-REST-08C** : ADR 0023, § 7 : `GUILD_AUDIT_LOG_ENTRY_CREATE` (« Journal d'audit ») ; après M4-REST-08A, hors de
-  M4-REST-07D et 07E.
+  M4-REST-07E.
 
 Les events non produits sont marqués † dans la table des intents.
 
@@ -1601,7 +1641,7 @@ au fake, providers orphelins, jetons étrangers, deux fakes, fake fermé ; `Toke
 `../Facade/FakeDiscordWiringTests`), `ShardedGatewayClientTests` (`READY` par shard, un dispatch par domaine sur trois
 shards, `num_shards` différents en même temps, deux sessions sur un shard, `ShardRange`, aucun
 `GET /gateway/bot` ; les routes : `../Rest/Gateway/GatewayRoutesTests`), `GuildCreateTests` (initiaux, forme brute
-observée, emojis de la guilde, `last_pin_timestamp` par salon, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, `presences` selon l'intent et la taille, rejeu, shards),
+observée, emojis de la guilde, événements planifiés et scènes, `last_pin_timestamp` par salon, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, `presences` selon l'intent et la taille, rejeu, shards),
 `RequestGuildMembersTests` (op 8 : morceaux, bornes, intents, `presences` par morceau, par ID et par préfixe, shards, deux
 sessions, rejeu, fait committé juste avant, forme brute, `d` mal formé), `PresenceDispatchTests` (`PRESENCE_UPDATE` d'un
 tiers : forme brute par statut, activités et plateformes, cache, intent absent ou désactivé, trois shards, guilde sans le bot,
@@ -1623,6 +1663,9 @@ gardé par l'état, et `Rest/Messages/InteractionResponseReplyContentTests`, lec
 `animated` d'un emoji animé ou non et `name` nul d'un emoji supprimé, bruts et lus par NetCord, `BurstColors` nul d'une réaction normale et `message_author_id` absent pour un message de webhook),
 `PollDispatchTests` (votes en guilde, en DM et dans un fil, forme brute, intents avec et sans `MESSAGE_CONTENT`, fil privé, rejeu ;
 fin par la route, par le seed et à l'échéance ; session neuve après une échéance ; l'exemple de l'ADR 0021),
+`ScheduledEventDispatchTests` (cycle de vie et cache, forme brute comparée à la route, statuts, échéances d'un externe et
+session neuve, salon supprimé, inscriptions, intent, guilde sans le bot, rejeu), `StageInstanceDispatchTests` (cycle de vie et
+cache, forme brute comparée à la route, ordres avec l'événement lié, salon supprimé, intent, rejeu),
 `ExpressionDispatchTests` (emojis et stickers : création, modification, suppression et cache, liste vide, formes brutes, intent, guilde sans
 le bot, emoji d'application, modification sans effet, rôle d'un emoji supprimé), `UserDispatchTests`, `GuildDispatchTests`
 (`GUILD_UPDATE` et cache, `features` et seul dispatch d'un `SetFeatures`, emoji créé après `READY` sans `GUILD_EXPRESSIONS`, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé : `GUILD_UPDATE` puis `CHANNEL_DELETE`,
@@ -1648,7 +1691,7 @@ illisibles, attribution par shard et par client, lecture depuis un handler, pend
 
 Ce que le bot voit : `ChannelVisibilityTests` (salons masqués de `GUILD_CREATE` et cache NetCord, forme brute, sept types de
 salons, vue perdue et rendue par overwrite, catégorie, rôle et vocal, ordre des events, silence du contenu, rejeu, bot parti
-puis revenu, interaction et état vocal d'un salon non vu, bans et invitations réservés, op 4 sans `CONNECT` ou vers un salon
+puis revenu, interaction, état vocal, événement planifié et scène d'un salon non vu, bans et invitations réservés, op 4 sans `CONNECT` ou vers un salon
 plein).
 
 Salon privé sans le bot, hors de `Gateway/` : `Facade/SeedPrivateChannelGatewayTests` (gestes des participants : aucun

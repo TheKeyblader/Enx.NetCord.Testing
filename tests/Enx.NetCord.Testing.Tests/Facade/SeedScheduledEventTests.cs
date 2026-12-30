@@ -223,7 +223,7 @@ public sealed class SeedScheduledEventTests
     }
 
     [Fact]
-    public async Task Gestures_WithAConnectedBot_DispatchNothingYet()
+    public async Task Gestures_WithAConnectedBot_DispatchWhatTheyChange()
     {
         await using var discord = Create();
         var guild = discord.Seed.Guild("Test");
@@ -241,7 +241,14 @@ public sealed class SeedScheduledEventTests
         guild.DeleteScheduledEvent(id);
         await discord.Gateway.FlushAsync(Ct);
 
-        // The events of the scheduled events are M4-REST-07D.
-        Assert.Equal(before, discord.Recorded.GatewayFrames.Count);
+        Assert.Equal(
+            [
+                "GUILD_SCHEDULED_EVENT_CREATE",
+                "GUILD_SCHEDULED_EVENT_USER_ADD",
+                "GUILD_SCHEDULED_EVENT_UPDATE",
+                "GUILD_SCHEDULED_EVENT_DELETE",
+            ],
+            discord.Recorded.GatewayFrames.Skip(before).Select(frame => frame.EventName)
+        );
     }
 }
