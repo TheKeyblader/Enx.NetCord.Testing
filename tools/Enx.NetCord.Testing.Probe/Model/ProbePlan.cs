@@ -158,6 +158,12 @@ internal sealed record ProbeStep(
     public IReadOnlyList<Cost> Costs { get; init; } = [];
 
     /// <summary>
+    /// The reference a gesture ended by Enter gives a value once the user confirmed it, for the steps that <c>Needs</c> it: a
+    /// skipped gesture leaves it without one.
+    /// </summary>
+    public Ref? Confirms { get; init; }
+
+    /// <summary>
     /// For a precondition, the steps (numbers or groups) a selection must name to have it added; empty: any step after it.
     /// </summary>
     public IReadOnlyList<string> Guards { get; init; } = [];

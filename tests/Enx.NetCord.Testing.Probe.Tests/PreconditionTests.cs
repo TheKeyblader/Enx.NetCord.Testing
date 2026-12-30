@@ -226,6 +226,7 @@ public sealed class PreconditionTests
                 ("UR-226", "0.w"),
                 ("UR-228", "0.b"),
                 ("UR-228", "0.c"),
+                ("UR-230", "0.m"),
             ],
             marked.OrderBy(m => m.Id, StringComparer.Ordinal)
         );

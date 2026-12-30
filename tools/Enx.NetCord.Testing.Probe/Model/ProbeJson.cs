@@ -27,6 +27,32 @@ internal sealed record FromNow(TimeSpan Offset)
 internal sealed record CapturedArray(Ref Reference);
 
 /// <summary>
+/// A hole for a custom emoji written inside a string of a body: <c>&lt;:name:id&gt;</c>, the ID being a reference. The name is the
+/// one of the text, which need not be the one of the emoji.
+/// </summary>
+internal sealed record EmojiText
+{
+    /// <summary>Creates the emoji of a text.</summary>
+    /// <exception cref="ScenarioException">The name is not one an emoji can have.</exception>
+    public EmojiText(Ref emoji, string name)
+    {
+        if (name.Length is < 2 or > 32 || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+        {
+            throw new ScenarioException($"'{name}' is not the name of an emoji (2 to 32 ASCII letters, digits or underscores).");
+        }
+
+        Emoji = emoji;
+        Name = name;
+    }
+
+    /// <summary>The ID of the emoji.</summary>
+    public Ref Emoji { get; }
+
+    /// <summary>The name written in the text.</summary>
+    public string Name { get; }
+}
+
+/// <summary>
 /// A hole for a permission mask, sent as the decimal string Discord takes and shown in hexadecimal by a plan: a mask of fifteen
 /// digits or more written in the literal part of a body reads as an ID. The hole is not read by the refusal of literal IDs, so it
 /// only takes permissions NetCord knows: a snowflake holds other bits and is refused.
@@ -68,6 +94,9 @@ internal sealed class ProbeJson
     // The permission masks, by the index of the part each one fills.
     private readonly Dictionary<int, PermissionMask> _masks = new();
 
+    // The names of the custom emojis, by the index of the part that holds their ID.
+    private readonly Dictionary<int, string> _emojis = new();
+
     /// <summary>Creates the handler (called by the compiler).</summary>
     public ProbeJson(int literalLength, int formattedCount) { }
 
@@ -88,6 +117,16 @@ internal sealed class ProbeJson
     /// compiler).
     /// </summary>
     public void AppendFormatted(UserMention value) => _parts.Add((null, value.Account, true, null, false));
+
+    /// <summary>
+    /// Appends a custom emoji, rendered as <c>&lt;:name:id&gt;</c> inside the string the literal part opened (called by the
+    /// compiler).
+    /// </summary>
+    public void AppendFormatted(EmojiText value)
+    {
+        _emojis.Add(_parts.Count, value.Name);
+        _parts.Add((null, value.Emoji, false, null, false));
+    }
 
     /// <summary>Appends a permission mask, rendered as a quoted decimal string (called by the compiler).</summary>
     public void AppendFormatted(PermissionMask value)
@@ -141,6 +180,11 @@ internal sealed class ProbeJson
                 // No quotes of its own: the mention sits in a string. The value is still escaped as string content.
                 var value = JsonEncodedText.Encode(resolve(reference), JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
                 builder.Append("<@").Append(value).Append('>');
+            }
+            else if (_emojis.TryGetValue(index, out var name))
+            {
+                var value = JsonEncodedText.Encode(resolve(reference), JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
+                builder.Append("<:").Append(name).Append(':').Append(value).Append('>');
             }
             else
             {
@@ -223,7 +267,7 @@ internal sealed class ProbeJson
     );
 
     private static readonly System.Text.RegularExpressions.Regex LiteralMention = new(
-        @"<(@[!&]?|#)(?<id>\d{15,})>",
+        @"<(@[!&]?|#|a?:\w+:)(?<id>\d{15,})>",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant
     );
 }

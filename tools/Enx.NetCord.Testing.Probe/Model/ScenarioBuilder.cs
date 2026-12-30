@@ -728,6 +728,7 @@ internal sealed partial class StepBuilder
     private ProbeForm? _form;
     private ProbeRawBytes? _rawBytes;
     private readonly List<Ref> _needs = new();
+    private Ref? _confirms;
     private readonly List<ManualUndo> _leaves = new();
     private readonly List<ManualUndo> _undoes = new();
     private readonly List<ManualUndo> _cleanupUndoes = new();
@@ -1417,6 +1418,18 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Gives <paramref name="done"/> a value once the user confirmed the gesture of this step by Enter, for the steps that
+    /// <see cref="Needs"/> it: what reads the effect of a gesture Discord shows nothing of is not sent when it was skipped. The
+    /// value is the sentinel, never an ID.
+    /// </summary>
+    public StepBuilder Confirm(out Ref done, [CallerArgumentExpression(nameof(done))] string? name = null)
+    {
+        done = new Ref(RefKind.Captured, "{" + CleanName(name) + "}", definedAt: _index);
+        _confirms = done;
+        return this;
+    }
+
     /// <summary>Records the value at <paramref name="path"/> without expecting anything (<c>$</c> is the whole body).</summary>
     public StepBuilder Observe(string name, string path)
     {
@@ -1564,6 +1577,11 @@ internal sealed partial class StepBuilder
         if (_trigger == StepTrigger.Human && _human!.Completion is EnterCompletion && (_captures.Count > 0 || _observes.Count > 0))
         {
             throw new ScenarioException($"Step {Number}: a step ended by Enter has no dispatch to capture or observe.");
+        }
+
+        if (_confirms is not null && (_trigger != StepTrigger.Human || _human!.Completion is not EnterCompletion))
+        {
+            throw new ScenarioException($"Step {Number}: Confirm belongs to a Human step ended by Enter; another one captures.");
         }
 
         if (_body is not null && _rawBody is not null)
@@ -1738,6 +1756,7 @@ internal sealed partial class StepBuilder
         )
         {
             OnRequest = _onRequest,
+            Confirms = _confirms,
             Costs = [.. _costs, .. attributed],
             Guards = [.. _guards],
         };

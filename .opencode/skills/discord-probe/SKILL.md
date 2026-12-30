@@ -550,7 +550,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Étape qui suppose un geste** : un geste passé ou expiré ne bloque rien. Capturer une valeur sur le geste
   (`Capture("guild_id", …)`) et la citer dans le `Scope(...)` des étapes à fenêtre, ou par `.Needs(…)` sur une
   étape `Rest` ; une référence dans un simple `Where` donnerait un `mismatch`. Ne pas retenir ainsi un geste de
-  remise en état. Tester chaque geste passé (`GestureDependencyTests`).
+  remise en état. Un geste terminé par `Entrée` n'a rien à capturer : `.Confirm(out var fait)`, cité par `Needs`,
+  distingue « tenté et refusé par le client » (on juge) de `skip` (`inconclusive`). Un message que l'utilisateur
+  crée se relit avant d'agir dessus (`CaptureIfMatched` sur ce qui le prouve). Tester chaque geste passé
+  (`GestureDependencyTests`, `PollRunTests`).
 - **Précondition que le bot ne crée pas seul** (message d'un tiers, salon forum/media/annonces d'une guilde
   Community) : par défaut, pas de clé de configuration (une clé de `requires` absente fait refuser tout le
   run). Quand le scénario ne peut rien faire sans elle (un compte qui existe sans être membre :
@@ -805,6 +808,11 @@ dotnet run --project tools/Enx.NetCord.Testing.Probe -- report <journal.jsonl>  
 - **Un `Ref` ne se passe jamais en chaîne** : un trou de route n'accepte que `Ref` et `SecretRef` ; un segment
   littéral fait de chiffres (même `1`) est une erreur de plan, `scenario.Unknown` vaut `1` (un emoji
   écrit `1` se passe donc par `Unknown`).
+- **Numéro dans un chemin qui n'est pas un ID** (`answers/5`) : la garde des cibles lit tout segment de
+  chiffres autre que `1` comme un ID et la requête ne part pas. Jouer le cas avec `1`, sinon
+  `NotAutomated` avec la requête à envoyer à la main (UR-233 7.b) ; la garde ne s'assouplit pas.
+- **Emoji dans une chaîne** : `{{new EmojiText(emoji, "nom")}}` part en `<:nom:id>` et se juge par
+  `Json.Kept(préfixe, emoji)` ou, réduit, par `Json.Is("… :nom:")`.
 - **Nettoyage** : il passe toujours par le registre (`Cleanup`, `CleanupEach`, ressources temporaires), jamais par
   une étape de suppression finale ; la suppression est inscrite **avant** toute écriture au journal (`probe.md`,
   « Exécution d'un scénario »).

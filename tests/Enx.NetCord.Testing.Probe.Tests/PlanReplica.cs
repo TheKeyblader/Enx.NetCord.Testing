@@ -157,6 +157,9 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                 case JsonExpectation.IsReference reference:
                     Set(ref root, body.Path, JsonValue.Create(Resolve(reference.Reference)));
                     break;
+                case JsonExpectation.EmojiKept kept:
+                    Set(ref root, body.Path, JsonValue.Create($"{kept.Prefix}<:{kept.Emoji.Name}:{Resolve(kept.Emoji.Emoji)}>"));
+                    break;
                 // Several expectations may read one list of IDs: each one adds its own.
                 case JsonExpectation.Holds holds:
                     if (JsonPath.TryGet(root, body.Path, out var ids) && ids is JsonArray held1)

@@ -570,6 +570,10 @@ internal sealed class ScenarioRunner(
 
         // Removed as soon as the gesture is made: a stop in what follows does not undo the undoing.
         ledger.Undone(step);
+        if (step.Confirms is { } confirmed)
+        {
+            state.Define(confirmed, TargetPolicy.Sentinel);
+        }
 
         if (result.Frame is not { } frame)
         {
