@@ -358,7 +358,8 @@ public sealed class ExternalEmojiWriteTests
             .WithUserInstall()
             .ExecuteAsync(w.RespondAndFollowUpAsync, cancellationToken: Ct);
 
-        Assert.Equal(w.Expected(invokerMay), result.Response!.Content);
+        var expected = w.Expected(invokerMay);
+        Assert.Equal((expected, expected), (result.Response!.Content, Assert.Single(result.Followups).Content));
     }
 
     [Fact]

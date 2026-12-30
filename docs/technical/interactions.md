@@ -871,7 +871,7 @@ Dans un fil, « le salon » est son parent. Un emoji de l'application n'est jama
 | un clic juge un message que l'interaction n'a pas créé | hypothèse (HM4), à confirmer (UR-210, 3.b) |
 | valeurs de la création, valables toute la vie du jeton | hypothèse (HM4), à confirmer (UR-210, 3.c) |
 | salon privé : `@everyone` et `tts` gardés | `MENTION_EVERYONE` documenté dans la valeur envoyée ; `tts` : hypothèse (`permissions.mdx` ne donne `SEND_TTS_MESSAGES` qu'aux salons de guilde, et l'ADR 0019, § 2, exempte les salons privés, comme pour une route de salon), à confirmer (UR-210, 3.d) |
-| clé `"1"` seule : l'invocateur décide des mentions, des emojis externes et du `tts` | hypothèse (`application.mdx`, « User Context » : « forced to respect the user's permissions »), à confirmer (UR-210, 3.e) |
+| clé `"1"` seule : l'invocateur décide des mentions, des emojis externes et du `tts` | hypothèse (`application.mdx`, « User Context » : « forced to respect the user's permissions »), à confirmer (UR-210, 3.e, pour les mentions et le `tts` ; UR-230 pour les emojis externes) |
 | `USE_EXTERNAL_EMOJIS` compte pour une réponse, un followup et leurs éditions | documenté (`change-log.mdx`, 2022-06-29 et 2023-11-01) ; l'absence du bit dans un group DM et un DM entre utilisateurs aussi (`receiving-and-responding.mdx`) |
 | sans ce bit, l'emoji devient `:nom:` au lieu d'un refus | hypothèse (HE1 à HE6 de [`state.md`](state.md)), à confirmer (UR-230, étape 3) |
 
