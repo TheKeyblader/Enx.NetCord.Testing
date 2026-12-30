@@ -56,6 +56,25 @@ public sealed class GuildAuditLogTests
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
+        var system = guild.TextChannel("system");
+        using var rest = discord.CreateRestClient();
+        await rest.ModifyGuildAsync(guild.Id, o => o.SystemChannelId = system.Id, cancellationToken: Ct);
+
+        // NetCord never sends null (every property of GuildOptions is WhenWritingNull): the request is built by hand.
+        using var body = new StringContent("""{"system_channel_id":null}""", System.Text.Encoding.UTF8, "application/json");
+        await using var response = await rest.SendRequestAsync(HttpMethod.Patch, body, $"/guilds/{guild.Id}", cancellationToken: Ct);
+
+        var entries = await ReadLogAsync(rest, guild.Id);
+        Assert.Equal([$"system_channel_id: \"{system.Id}\" -> none"], ChangesOf(entries[1]));
+    }
+
+    [Fact]
+    [Parity(Route)]
+    [Parity(Patch)]
+    public async Task ModifyGuildAsync_EmptiedDescription_KeepsTheEmptyStringAsTheNewValue()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
         await rest.ModifyGuildAsync(guild.Id, o => o.Description = "Old", cancellationToken: Ct);
 

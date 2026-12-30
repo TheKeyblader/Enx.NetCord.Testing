@@ -1,5 +1,6 @@
 using Enx.NetCord.Testing.State;
 using Microsoft.Extensions.Time.Testing;
+using NetCord;
 using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Rest.AuditLog.AuditLogTestSupport;
@@ -51,6 +52,34 @@ public sealed class PositionAuditLogTests
         Assert.Equal(3, merged.Options!.Count);
         var entries = await ReadLogAsync(rest, guild.Id);
         Assert.Equal([(16, (int?)3), (16, 1)], entries.Select(entry => ((int)entry.ActionType, entry.Options!.Count)));
+    }
+
+    [Fact]
+    [Parity(Route)]
+    [Parity(Channels)]
+    public async Task ModifyGuildChannelPositionsAsync_LockPermissions_WritesTheCountAloneForTheCopiedOverwrites()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var muted = guild.Role("Muted");
+        var old = guild.Role("Old");
+        var lobby = guild.Category("lobby");
+        lobby.SetPermissionOverwrite(muted, deny: Permissions.SendMessages);
+        var general = guild.TextChannel("general");
+        general.SetPermissionOverwrite(old, deny: Permissions.SendMessages);
+        using var rest = discord.CreateRestClient();
+
+        await rest.ModifyGuildChannelPositionsAsync(
+            guild.Id,
+            [new(general.Id) { ParentId = lobby.Id, LockPermissions = true }],
+            cancellationToken: Ct
+        );
+
+        // The copy removes one overwrite and adds another: neither has an entry.
+        var moved = Assert.IsType<TextGuildChannel>(await rest.GetChannelAsync(general.Id, cancellationToken: Ct));
+        Assert.Equal([muted], moved.PermissionOverwrites.Keys);
+        var entry = Assert.Single(await ReadLogAsync(rest, guild.Id));
+        Assert.Equal((16, 1), ((int)entry.ActionType, entry.Options!.Count));
     }
 
     [Fact]

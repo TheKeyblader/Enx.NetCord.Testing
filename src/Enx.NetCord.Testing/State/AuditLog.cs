@@ -16,10 +16,6 @@ internal static class AuditLogAction
     public const int ChannelOverwriteUpdate = 14;
     public const int ChannelOverwriteDelete = 15;
     public const int ChannelPositionUpdate = 16;
-    public const int RoleCreate = 30;
-    public const int RoleUpdate = 31;
-    public const int RoleDelete = 32;
-    public const int RolePositionUpdate = 33;
     public const int MemberKick = 20;
     public const int MemberBanAdd = 22;
     public const int MemberBanRemove = 23;
@@ -27,6 +23,10 @@ internal static class AuditLogAction
     public const int MemberRoleUpdate = 25;
     public const int MemberMove = 26;
     public const int MemberDisconnect = 27;
+    public const int RoleCreate = 30;
+    public const int RoleUpdate = 31;
+    public const int RoleDelete = 32;
+    public const int RolePositionUpdate = 33;
     public const int MessageDelete = 72;
     public const int MessageBulkDelete = 73;
     public const int MessagePin = 74;

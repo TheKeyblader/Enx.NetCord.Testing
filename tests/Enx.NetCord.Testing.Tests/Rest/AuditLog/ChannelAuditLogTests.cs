@@ -1,7 +1,9 @@
+using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Rest.AuditLog.AuditLogTestSupport;
+using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
 
 namespace Enx.NetCord.Testing.Tests.Rest.AuditLog;
 
@@ -154,6 +156,25 @@ public sealed class ChannelAuditLogTests
         // The position is counted by the position actions, not compared (ADR 0023, "position").
         await rest.ModifyGuildChannelAsync(general.Id, o => o.Position = 9, cancellationToken: Ct);
 
+        Assert.Empty(await ReadLogAsync(rest, guild.Id));
+    }
+
+    [Fact]
+    [Parity(Route)]
+    [Parity(Patch)]
+    public async Task ModifyGroupDMChannelAsync_Renamed_WritesNothing()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")], "Raid");
+        using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+
+        await rest.ModifyGroupDMChannelAsync(group.Id, o => o.Name = "Raid night", cancellationToken: Ct);
+
+        var facts = Drain(subscription);
+        Assert.Contains(facts, fact => fact is ChannelUpdated);
+        Assert.DoesNotContain(facts, fact => fact is AuditLogEntryCreated);
         Assert.Empty(await ReadLogAsync(rest, guild.Id));
     }
 

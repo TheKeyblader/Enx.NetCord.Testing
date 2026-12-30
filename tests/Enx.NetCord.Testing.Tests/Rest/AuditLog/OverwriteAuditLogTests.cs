@@ -122,7 +122,7 @@ public sealed class OverwriteAuditLogTests
         );
 
         var entries = await ReadLogAsync(rest, guild.Id);
-        // The channel, then the overwrites added or modified in the order of the new list, then those removed (hypothesis, UR-245).
+        // The channel, then the overwrites added or modified in the order of the new list, then those removed (hypothesis, UR-244).
         Assert.Equal(
             [
                 (AuditLogEvent.ChannelUpdate, null),

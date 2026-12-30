@@ -258,7 +258,7 @@ internal sealed partial class FakeDiscordState
     }
 
     // The entries of a whole list that replaces another: the overwrites added or modified, in the order of the new list, then those removed,
-    // in the order of the old one (hypothesis, UR-245). Read before the list is written.
+    // in the order of the old one (hypothesis, UR-244). Read before the list is written.
     private List<AuditDraft?> PrepareOverwriteListAuditUnderLock(
         GuildEntity guild,
         ulong channelId,
