@@ -162,7 +162,8 @@ public sealed class GuildRouteRefusalOrderTests
     [InlineData("PATCH", "{")]
     public async Task MemberRoutes_UserThatDoesNotExist_Return10013BeforeTheGuildAndTheBody(string method, string? body)
     {
-        // UR-019: observed in the guild of the bot and in a guild without it; the unknown guild is extrapolated.
+        // UR-019: observed in the guild of the bot and in a guild without it, with a body of valid JSON and a wrong type. The unknown guild
+        // is extrapolated, and so is 10013 before an unreadable body ("{", otherwise 50109): to confirm (UR-237).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
@@ -262,6 +263,23 @@ public sealed class GuildRouteRefusalOrderTests
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "guild_id")).Code);
         Assert.Equal(["guild_id", second], ErrorKeys(discord));
+    }
+
+    [Theory]
+    [Parity("GET /guilds/{guild_id}/members/{user_id}")]
+    [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
+    [Parity("50035")]
+    [InlineData("GET", null)]
+    [InlineData("PATCH", """{"nick":"x"}""")]
+    public async Task MemberRoutes_MalformedGuildIdAndUserThatDoesNotExist_Return50035(string method, string? body)
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await FailAsync(rest, method, "/guilds/abc/members/1", body);
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
+        Assert.Equal(["guild_id"], ErrorKeys(discord));
     }
 
     // --- Interception ------------------------------------------------------------------------------------------------------------------

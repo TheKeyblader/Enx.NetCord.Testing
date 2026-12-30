@@ -636,7 +636,7 @@ table des codes le cite sans dire quelle requête le rend. Un réglage qui vise 
 | Règle | Statut | Point |
 | --- | --- | --- |
 | les deux salons protégés, code et message | documenté (`channel.mdx` « Delete/Close Channel », `opcodes-and-status-codes.mdx`) | — |
-| statut 400 ; rang après l'accès et `50013` | hypothèse | UR à attribuer (M4-REST-10B) |
+| statut 400 ; rang après l'accès et `50013` | hypothèse | UR-237 |
 
 ## `parent_id`
 
@@ -708,6 +708,8 @@ Ordre commun : (1) forme du chemin et de la query ; (2) préalable, s'il y en a 
   l'accès, tant qu'une sonde ne dit pas autre chose (MP-UR019B) ; `PUT …/members/{user_id}` ne le cherche pas
   (`CheckGuildMemberAdd` ne contrôle que la guilde et le ban). Le membre (`10007`) vient après l'accès, donc
   après la forme du corps : hypothèse, seul `10013` est observé avant elle.
+- Corps illisible : UR-019 n'a envoyé que du JSON valide au mauvais type. `10013` avant un corps qui n'est pas du
+  JSON (`{`, sinon `50109`) est extrapolé, à confirmer (UR-237).
 - Sur une route « corps, puis accès », l'accès précède l'interception et les refus de phase 2 :
   `{"name":"x","type":14}` sur une guilde sans le bot répond l'accès (`50001`), non `50024` ; de même `10004`
   précède `50025`, `10011` et `40032` (observé, UR-019).

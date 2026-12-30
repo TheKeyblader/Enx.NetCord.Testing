@@ -198,4 +198,27 @@ public sealed class CommandFileTypesTests
             : (IReadOnlyList<ApplicationCommand>)await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct);
         Assert.Equal([".png"], Assert.Single(Assert.Single(commands).Options!).FileTypes);
     }
+
+    [Fact]
+    [Parity(Create)]
+    [Parity(Overwrite)]
+    public async Task BulkOverwriteGlobalApplicationCommandsAsync_SameExtensionInAnotherCase_KeepsTheVersion()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+        var created = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            Upload(Attachment(".PNG")),
+            cancellationToken: Ct
+        );
+
+        var overwritten = await rest.BulkOverwriteGlobalApplicationCommandsAsync(
+            discord.ApplicationId,
+            [Upload(Attachment(".png"))],
+            cancellationToken: Ct
+        );
+
+        var command = Assert.Single(overwritten);
+        Assert.Equal((created.Id, created.Version), (command.Id, command.Version));
+    }
 }
