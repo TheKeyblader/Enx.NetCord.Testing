@@ -20,7 +20,7 @@
 > commandes de test `Disconnect`, `RequestReconnect` et `InvalidateSession` (M3-05), `Dispatch` (M3-11) ;
 > `GET /gateway` et `GET /gateway/bot` (M3-06) ; commandes du client identifié, op 3, 4 et 8 :
 > `GUILD_MEMBERS_CHUNK`, `VOICE_STATE_UPDATE` et `voice_states` (M3-07) ; présence d'un tiers : `PRESENCE_UPDATE`,
-> `presences` de `GUILD_CREATE` et de `GUILD_MEMBERS_CHUNK` (M3-07C) ; invitations (M3-03F).
+> `presences` de `GUILD_CREATE` et de `GUILD_MEMBERS_CHUNK` (M3-07C) ; invitations (M3-03F, M4-REST-03E).
 > Emojis et stickers : dans l'objet guilde et les réactions (M4-REST-04A, M4-REST-04), `GUILD_EMOJIS_UPDATE` et
 > `GUILD_STICKERS_UPDATE` (M3-03E). Webhooks : `WEBHOOKS_UPDATE` (M3-03G). Sondages :
 > `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` (M4-REST-06B). API de branchement d'un client que le fake ne
@@ -788,10 +788,18 @@ Décision : [ADR 0017](../adr/0017-custom-emojis-and-stickers.md), § 3 ; faits 
 ### Invitations (`InviteDispatches`)
 
 - **`INVITE_CREATE`** (`InviteCreatePayload`, « Invite Create Event Fields ») : `channel_id`, `code`, `created_at`, `guild_id`,
-  `inviter` (`UserWire.ToUser`), `max_age`, `max_uses`, `target_type` et `target_user` (omis sans cible), `temporary`, `uses`
-  (0), `expires_at` (écrit `null` pour une invitation sans fin). L'objet est plat : ce n'est pas l'invitation des routes REST
+  `inviter` (`UserWire.ToUser`), `max_age`, `max_uses`, `target_type` et `target_user` (omis sans cible), `temporary`, `uses`,
+  `expires_at` (écrit `null` pour une invitation sans fin). L'objet est plat : ce n'est pas l'invitation des routes REST
   (`guild` et `channel` partiels), d'où un DTO propre. `target_user` vient d'`InviteCreated.TargetUser`, joint à la mise en file.
+- **`uses` est la constante 0** (documenté : « always will be 0 »), jamais `InviteSnapshot.Uses` : une invitation seedée avec
+  `Uses = 41` est annoncée à 0, et seules les listes REST rendent 41.
 - **`INVITE_DELETE`** (`InviteDeletePayload`) : `channel_id`, `guild_id`, `code`.
+- **Origine des faits** : `InviteCreated` par `POST /channels/{channel_id}/invites` et `channel.Invite` du seed ; `InviteDeleted`
+  par `DELETE /invites/{code}`, `guild.DeleteInvite` du seed, la suppression du salon et l'épuisement.
+- **Épuisement** : un membre qui prend la dernière utilisation (`SeededMemberOptions.InviteCode`) donne `INVITE_DELETE` puis
+  `GUILD_MEMBER_ADD`, dans l'ordre des faits (hypothèse, UR-230) ; toute autre adhésion, `GUILD_MEMBER_ADD` seul. Chaque event a
+  son propre intent, et le bot sans `MANAGE_CHANNELS` ne reçoit que le second ([`state.md`](state.md), « Invitations par le
+  seed »).
 - **Non écrits** : `target_application` (l'état n'a que son ID, la réponse REST ne le rend pas non plus) et `role_ids` (validés
   puis oubliés) : M4-REST-03B. `type` n'est pas dans la table des docs ; NetCord le lit (`Invite.Type`) et prend son absence
   pour 0, une invitation de guilde, la seule que le fake connaisse.
@@ -1078,9 +1086,7 @@ non vu sont dans l'état ([`state.md`](state.md), « Sondages ») ; la Gateway n
   ([`state.md`](state.md), « Où la passe est lancée ») : un sondage échu avant le départ du bot, ou avant qu'il perde la
   vue du salon, donne ses deux events **avant** `GUILD_DELETE` ou avant ce que la perte de la vue dispatche.
 
-Hypothèses P12 et P20 à P22 : [`rest-validation.md`](rest-validation.md), « Sondages » (UR-233). Écart connu : la note
-« salon non vu » d'un `ShouldHaveDispatched…` sans résultat ([`assertions.md`](assertions.md)) ne cite pas encore ces deux
-events.
+Hypothèses P12 et P20 à P22 : [`rest-validation.md`](rest-validation.md), « Sondages » (UR-233).
 
 Tests : `PollDispatchTests` ; `ShardedGatewayClientTests` (trois shards) ; `ChannelVisibilityTests` (salon non vu) ; hors de
 `Gateway/`, `Facade/SeedPrivateChannelGatewayTests` (salon privé sans le bot), `Facade/SeedPollGatewayTests` (guilde sans
@@ -1399,6 +1405,8 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | suppression d'un salon désigné : `GUILD_UPDATE` (réglage effacé) **avant** `CHANNEL_DELETE` | observé le 2026-12-10 pour le salon système, conforme ; autres réglages : extrapolé | UR-016 |
 | ban d'un membre : `GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`, purge (`MESSAGE_DELETE_BULK` au-delà d'un message par salon) ; re-ban sans second `GUILD_BAN_ADD` | hypothèse : à confirmer | UR-027 |
 | suppression d'un salon : un `INVITE_DELETE` par invitation vivante, avant `CHANNEL_DELETE` ; invitation réutilisée ou expirée : aucun event | hypothèse (docs : « Sent when an invite is deleted », rien sur ces cas) : à confirmer | UR-088 |
+| `uses` d'`INVITE_CREATE` toujours 0 | documenté (`gateway-events.mdx`, « Invite Create Event Fields ») | — |
+| dernière utilisation d'une invitation : `INVITE_DELETE`, puis `GUILD_MEMBER_ADD` | hypothèse (docs muettes) : à confirmer | UR-230 |
 | `WEBHOOKS_UPDATE` à la création, à la modification et à la suppression d'un webhook | documenté (`webhook.mdx`, « Fires a Webhooks Update ») | — |
 | suppression d'un salon qui a des webhooks : aucun `WEBHOOKS_UPDATE` | hypothèse (`channel.mdx`, « Delete/Close Channel », ne cite que `CHANNEL_DELETE`) : à confirmer | UR-187 (6) |
 | webhook déplacé : un `WEBHOOKS_UPDATE` pour l'ancien salon, puis un pour le nouveau ; `PATCH` sans changement : un `WEBHOOKS_UPDATE` | hypothèse : à confirmer | UR-187 (7, 8) |
@@ -1559,6 +1567,10 @@ rien pour une guilde ou un DM sans le bot).
 Tiers en vocal par le seed (amendement 04N de l'ADR 0004), hors de `Gateway/` : `Facade/SeedVoiceGatewayTests` (ordre des
 gestes et des réglages, cache, `PATCH` du bot sur un tiers, `GUILD_CREATE` initial, session sans `GUILD_VOICE_STATES`,
 guilde sans le bot, bot déplacé puis déconnecté, session fermée, invalidée ou remplacée sans effet sur le tiers).
+
+Invitations par le seed (amendement 04H de l'ADR 0004), hors de `Gateway/` : `Facade/SeedInviteGatewayTests` (création annoncée
+avec `uses` à 0, révocation, adhésion qui épuise l'invitation ou par une invitation illimitée, un intent à la fois, bot sans
+`MANAGE_CHANNELS`, guilde sans le bot).
 
 Emojis, hors de `Gateway/` : `Rest/Emojis/EmojiGuildObjectTests` (cache après `GUILD_CREATE` puis `GUILD_UPDATE` ; faits
 d'emojis sans leur intent, l'event suivant arrive).

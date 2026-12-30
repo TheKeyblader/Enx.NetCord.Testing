@@ -279,6 +279,11 @@ Pièges et conventions de test :
 - **Webhook créé, modifié ou supprimé** : un `WEBHOOKS_UPDATE` sous `GatewayIntents.GuildWebhooks`, inclus dans les intents par
   défaut de NetCord (deux pour un déplacement) ; un test qui compte `SequenceNumber` en tient compte. Pour un event que le fake
   ne produit pas, `GUILD_INTEGRATIONS_UPDATE` sert d'exemple aux tests de `Dispatch`.
+- **Invitation** : `channel.Invite(inviterId, options)` dispatche `INVITE_CREATE` (`uses` toujours 0, quel que soit
+  `SeededInviteOptions.Uses`), `guild.DeleteInvite(code)` un `INVITE_DELETE`, sous `GatewayIntents.GuildInvites`, inclus dans les
+  intents par défaut de NetCord. L'adhésion qui prend la dernière utilisation (`SeededMemberOptions.InviteCode`) dispatche
+  `INVITE_DELETE` puis `GUILD_MEMBER_ADD`, ce dernier sous `GuildUsers` seulement ; un test qui compte `SequenceNumber` en tient
+  compte. Modèle : `SeedInviteGatewayTests`.
 - **Fil** : `channel.Thread(…)` dispatche `THREAD_CREATE` sous `GUILDS`, le `THREAD_MEMBERS_UPDATE` de son créateur sous
   `GuildUsers` seulement, puis le `MESSAGE_CREATE` du message système ; l'entrée du bot, un `THREAD_CREATE` de plus. Un test
   qui compte `SequenceNumber` en tient compte. Un fil que le bot ne voit pas ne dispatche rien (parent non vu, ou fil privé
