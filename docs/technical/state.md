@@ -2335,7 +2335,7 @@ comportement des messages de webhook (UR-187).
   `allowed_mentions`, que le fake notifie. « Selon la création » reste jugé le plus probable, avec une confiance
   faible : aucune source officielle ne l'établit.
 - **Pièces conservées par une édition** (`RetainedAttachment(Id, Index)`, `State/Inputs.cs`) : `null` garde tout,
-  sinon seules les pièces nommées restent (`RetainAttachments`, `KeptAttachmentCount`). Un ID que le message n'a
+  sinon seules les pièces nommées restent (`PrepareEditedMediaUnderLock`, `KeptAttachmentCount`). Un ID que le message n'a
   pas refuse l'édition avant toute écriture (`UnknownAttachmentIndex`, la première faute seulement) : `400` `50035`
   `ATTACHMENT_NOT_FOUND` à `attachments.N` (`N` = position dans le tableau envoyé), observé sur l'édition d'un
   message de salon (UR-011, 4.d) et extrapolé au callback 7 (`data.attachments.N`,
@@ -2343,6 +2343,13 @@ comportement des messages de webhook (UR-187).
   (`InteractionWebhookRefusal.UnknownAttachment`) ; les issues portent `AttachmentIndex`. Il est jugé après l'auteur
   (`50005`) et avant les composants et `50006` (hypothèse). Une **création** (envoi, callback 4, followup) ignore
   encore un tel ID (non observé).
+- **ID d'une édition** (M4-REST-01I) : `EditMessage`, le callback 7 et les éditions par jeton (webhook entrant, interaction,
+  followup qui complète un callback 5) appellent, après tous les contrôles et avant toute écriture,
+  `PrepareEditedMediaUnderLock` : il rend les pièces que le message aura (conservées puis nouvelles) et les composants
+  complétés contre elles, et alloue tous les ID, ceux des fichiers puis ceux des médias. `ApplyEditedMedia` écrit
+  ensuite pièces, embeds (`attachment://` réécrit) et composants, sans rien allouer. Une faute du générateur laisse donc le
+  message tel quel, ne publie rien et, pour un callback 7, laisse l'interaction sans réponse initiale
+  (`Interactions/EditAllocationTests`).
 - **Drapeaux d'une édition** (`EditedFlags`, une seule fonction pour `EditMessage`, le callback 7 et les
   éditions par jeton) : une édition qui envoie `flags` change `SUPPRESS_EMBEDS` (posé ou retiré) et peut **poser**
   `IS_COMPONENTS_V2` (`1 << 15`), jamais le retirer (`message.mdx`, Edit Message : « the `IS_COMPONENTS_V2` flag
@@ -2391,8 +2398,8 @@ comportement des messages de webhook (UR-187).
   `divider` vrai et `spacing` 1 ; conteneur : `accent_color` `null`, `spoiler` faux ; miniature, galerie :
   `description` `null`, `spoiler` faux ; fichier : `name` et `size` `null`). Une miniature n'écrit pas `size` (le
   schéma de réponse ne l'a pas). `FakeDiscordState.CompleteComponents` — appelée par les sites qui
-  écrivent des composants (`CreateMessage`, `EditMessage`, `CreateResponseUnderLock`, `UpdateSourceMessageUnderLock`,
-  le followup, `ApplyInteractionEditUnderLock`, l'exécution d'un webhook), **après** le règlement des pièces jointes —
+  écrivent des composants (`CreateMessage`, `CreateResponseUnderLock`, le followup, l'exécution d'un webhook et, pour toute
+  édition, `PrepareEditedMediaUnderLock`), **après** le règlement des pièces jointes —
   complète d'abord les emojis personnalisés (`MessageComponents.HasCustomEmoji`, `CompleteEmojis`, voir le
   point suivant), puis appelle
   `MessageComponents.ResolveMedia`, qui donne à chaque média un `id` du générateur (`ResolveNewId` + `_assigned`,
@@ -3385,8 +3392,8 @@ seed les ont lus avant) :
   `CompleteComponents(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty` (la résolution des
   médias, « Médias des composants V2 », vaut pour le seed comme pour une route : un message seedé V2 qui a une miniature,
   une galerie ou un fichier **consomme des IDs du générateur**, un par média après l'ID du message, dans l'ordre du
-  document ; sans média, aucun ; un refus n'en consomme aucun). `CompleteComponents` a deux surcharges, `JsonElement?`
-  (entrée d'une création) et `JsonElement` (liste déjà connue, écrite par une édition).
+  document ; sans média, aucun ; un refus n'en consomme aucun). `CompleteComponents` rend `null` pour une
+  entrée `null` : `[]` à une création, « inchangés » à une édition.
 - `FindMessageComponentUnderLock` rend toujours le composant ou lève : un clic sur un composant que le message n'a pas
   est refusé pour **tout** message, seedé compris (`InvalidOperationException`, « it has no component » quand la liste est
   vide). `ComponentInteractionData.ComponentId` est un `int` non nul : `MessageComponents.IdOf` d'un composant trouvé est

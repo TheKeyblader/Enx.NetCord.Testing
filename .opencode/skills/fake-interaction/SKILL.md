@@ -202,6 +202,10 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   par `CheckTakesInteractions` (fil archivé, salon sans messages). Test : ordre des faits lu par `State.SubscribeGateway()`,
   et générateur d'ID qui échoue sur la pièce jointe (rien d'écrit, fil toujours archivé ; `ThreadInteractionTests`). Une
   interaction dans un fil privé demande `thread.AddMember(user)`. Détail : `state.md`, « Webhooks et interactions ».
+- **Éditer un message** (M4-REST-01I) : après les contrôles et avant toute écriture (acquittement compris),
+  `PrepareEditedMediaUnderLock` alloue tous les ID (pièces, puis médias des composants) ; `ApplyEditedMedia` écrit ensuite.
+  Jamais `AllocateAttachments` ni `CompleteComponents` une fois le message touché. Un nouveau chemin d'édition entre dans
+  `EditAllocationTests`. Détail : `state.md`, « ID d'une édition ».
 - **Refus gardés** : une liste par interaction (`InteractionEntity.RefusedAttempts`), écrite par
   celui qui refuse, **sous le verrou, avant** que la main revienne au bot. Le type d'une tentative
   refusée se lit **toujours** par `InteractionCallbackPeek.PeekType`, jamais par un second lecteur.

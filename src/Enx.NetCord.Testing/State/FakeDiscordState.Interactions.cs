@@ -1030,13 +1030,16 @@ internal sealed partial class FakeDiscordState
             return Refuse(interaction, input, InteractionCallbackRefusal.EmptyMessage, elapsed);
         }
 
-        // Allocated before anything is written: a fault of the generator leaves the interaction unacknowledged and the message as it was.
-        List<AttachmentValue> added = deferred || input.Message is not { } toUpload ? [] : AllocateAttachments(toUpload.Attachments, now);
+        // Before anything is written: a fault of the generator also leaves the interaction unacknowledged.
+        var data = deferred ? null : input.Message;
+        var media = data is null
+            ? default
+            : PrepareEditedMediaUnderLock(message, data.RetainedAttachments, data.Attachments, data.Components, now);
         var callback = new InteractionCallbackValue(input.Type, input.Data, now, deferred, ephemeral, input.Entry);
         interaction.Callback = callback;
         interaction.ResponseMessageId = message.Id;
         _interactionMessageIds.Add(message.Id);
-        if (deferred || input.Message is not { } data)
+        if (data is null)
         {
             // Nothing to write (a 6, or a 7 whose data is absent or null), but the message is still returned: the spec requires
             // resource.message for an UpdateMessageInteractionCallbackResponse (7), and the route reads response_message_loading from
@@ -1054,20 +1057,7 @@ internal sealed partial class FakeDiscordState
             message.Content = data.Content ?? string.Empty;
         }
 
-        RetainAttachments(message, data.RetainedAttachments);
-        message.Attachments.AddRange(added);
-        if (data.Embeds is { } embeds)
-        {
-            // The attachments are settled first: an embed refers to a file the message has once the update is applied (UR-107).
-            message.Embeds.Clear();
-            message.Embeds.AddRange(AttachmentLinks.Rewrite(embeds, channel.Id, message.Attachments));
-        }
-
-        if (data.Components is { } components)
-        {
-            message.Components = CompleteComponents(components, channel.Id, message.Attachments, now);
-        }
-
+        ApplyEditedMedia(message, media, data.Embeds);
         message.Flags = EditedFlags(message, data.Flags);
         RebuildEditedMentions(
             message,

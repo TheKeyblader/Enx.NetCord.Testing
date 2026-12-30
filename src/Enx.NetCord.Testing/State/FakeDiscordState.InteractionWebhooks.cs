@@ -420,27 +420,13 @@ internal sealed partial class FakeDiscordState
         var channel = _channels[message.ChannelId];
         var addsPoll = AddsPoll(message, input);
 
-        // Allocated first: a fault of the generator leaves the message unchanged.
-        var added = AllocateAttachments(input.Attachments, now);
+        var media = PrepareEditedMediaUnderLock(message, input.RetainedAttachments, input.Attachments, input.Components, now);
         if (input.ChangeContent)
         {
             message.Content = input.Content ?? string.Empty;
         }
 
-        RetainAttachments(message, input.RetainedAttachments);
-        message.Attachments.AddRange(added);
-        if (input.Embeds is { } embeds)
-        {
-            // The attachments are settled first: an embed refers to a file the message has once the edit is applied (UR-107).
-            message.Embeds.Clear();
-            message.Embeds.AddRange(AttachmentLinks.Rewrite(embeds, channel.Id, message.Attachments));
-        }
-
-        if (input.Components is { } components)
-        {
-            message.Components = CompleteComponents(components, channel.Id, message.Attachments, now);
-        }
-
+        ApplyEditedMedia(message, media, input.Embeds);
         message.Flags = EditedFlags(message, input.Flags);
         RebuildEditedMentions(
             message,
@@ -461,7 +447,6 @@ internal sealed partial class FakeDiscordState
 
         if (unarchived is not null)
         {
-            // The components may have allocated the IDs of their media: only now can nothing fail any more.
             UnarchiveForNewMessageUnderLock(unarchived, now);
         }
 

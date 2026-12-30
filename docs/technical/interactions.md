@@ -796,8 +796,9 @@ Effets d'une acceptation, en un commit :
   allouées avant les embeds, dont les URL `attachment://nom` sont réécrites par `AttachmentLinks.Rewrite`
   (voir « Réécriture `attachment://` »).
 - **6 et 7** : agissent sur `SourceMessageId` (éphémère ou non), qui devient la réponse originale
-  (`ResponseMessageId`, inscrit dans `_interactionMessageIds`) ; les pièces nouvelles sont allouées
-  **avant** toute écriture (l'acquittement compris) ; un 7 applique contenu, pièces conservées
+  (`ResponseMessageId`, inscrit dans `_interactionMessageIds`) ; les ID des pièces nouvelles et des médias de composants
+  sont alloués **avant** toute écriture (l'acquittement compris), par `PrepareEditedMediaUnderLock`
+  ([`state.md`](state.md), « ID d'une édition ») ; un 7 applique contenu, pièces conservées
   (toutes connues du message : `UnknownAttachment` sinon) et ajoutées,
   **puis** les embeds envoyés, réécrits contre les pièces que le message a après la mise à jour,
   composants envoyés, `SUPPRESS_EMBEDS`, mentions (si le texte est réécrit : « Mentions »), `edited_timestamp`
@@ -958,8 +959,8 @@ Lecture et refus (`WebhookValidators`, `WebhookRoutes`) :
   corps `username`, `avatar_url`, `thread_name` et `applied_tags` sont lus **par leur type, sans
   leurs bornes**, puis ignorés : un champ que Discord ignore pour un followup ne doit pas faire
   refuser la requête (ADR 0007, § 5). Le reste du corps passe par `MessageFormReaders`.
-- Édition : `SUPPRESS_EMBEDS` est le seul drapeau modifiable ; les pièces jointes sont allouées
-  **avant** toute écriture.
+- Édition : `SUPPRESS_EMBEDS` est le seul drapeau modifiable, `IS_COMPONENTS_V2` peut être posé ; les ID des pièces et des
+  médias de composants sont alloués **avant** toute écriture.
 - Les refus de l'état sont des `InteractionWebhookRefusal`, traduits par `WebhookRoutes.ToError` ;
   ils n'utilisent pas `StateFailureKind`.
 
@@ -1621,7 +1622,8 @@ quand seul un autre shard est prêt — IDs comptés par un `ISnowflakeGenerator
 conséquences listées dans « Voie Gateway » et la relance d'« Exceptions des handlers » ; le dispatch lui-même est testé par
 `Gateway/InteractionDispatchTests`, l'attribution d'une exception par `Gateway/InteractionHandlerFaultTests`),
 `ThreadInteractionTests` (fil archivé : chaque famille refusée, désarchivage par les trois voies, éphémères, `50083`,
-générateur qui échoue), `ThreadChannelPayloadTests` et `ThreadCommandVisibilityTests` (« Dans un fil »), et `Http/`
+générateur qui échoue), `EditAllocationTests` (générateur qui échoue à chaque ID d'une édition, sur les six chemins qui
+éditent un message : rien d'écrit, rien de publié), `ThreadChannelPayloadTests` et `ThreadCommandVisibilityTests` (« Dans un fil »), et `Http/`
 (voie HTTP, retenue : [`hosting.md`](hosting.md), « Voie HTTP »). Gardes :
 `Architecture/AsynchronousContinuationsTests` (tout `TaskCompletionSource` de `src/` est créé avec
 `RunContinuationsAsynchronously` ; voir « Attentes »),
