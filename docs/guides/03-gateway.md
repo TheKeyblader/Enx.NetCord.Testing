@@ -576,11 +576,18 @@ Plusieurs de ces règles restent à confirmer sur Discord (UR-210, UR-214). Dét
   ```
 
 - La mise à jour de présence du bot est acceptée mais ne produit aucun event.
-- Des events ne sont pas encore envoyés : intégrations, événements planifiés, auto-modération, instances
-  de stage, droits et abonnements (`ENTITLEMENT_*`, `SUBSCRIPTION_*`), journal d'audit,
-  effets de salon vocal et `RATE_LIMITED`. Ceux du soundboard, `CHANNEL_INFO` et le statut ou l'heure de
-  début d'un salon vocal sont hors périmètre. Voir la [matrice de parité](../parity/gateway.md). Un test
-  peut écrire un event avec [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).
+- Des events ne sont pas encore envoyés : intégrations, droits et abonnements (`ENTITLEMENT_*`,
+  `SUBSCRIPTION_*`), journal d'audit, effets de salon vocal et `RATE_LIMITED`. Ceux du soundboard,
+  `CHANNEL_INFO` et le statut ou l'heure de début d'un salon vocal sont hors périmètre. Voir la
+  [matrice de parité](../parity/gateway.md). Un test peut écrire un event avec
+  [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).
+- Événements planifiés : `GUILD_SCHEDULED_EVENT_*` (intent `GuildScheduledEvents`), inscriptions comprises,
+  par REST, seed et [horloge](07-recipes.md#événement-externe-et-horloge). Un événement dont le bot ne voit
+  pas le salon n'envoie rien.
+- Scènes : `STAGE_INSTANCE_*` (intent `Guilds`), [liées à leur événement](07-recipes.md#ouvrir-et-fermer-une-scène).
+- Auto-modération : `AUTO_MODERATION_RULE_*` (intent `AutoModerationConfiguration`) et
+  `AUTO_MODERATION_ACTION_EXECUTION` (intent `AutoModerationExecution`), pour un bot qui a `MANAGE_GUILD` ;
+  les exécutions viennent du seul [`TriggerAutoModeration`](07-recipes.md#tester-un-bot-de-modération-automatique).
 - Emojis et stickers : `GUILD_EMOJIS_UPDATE` et `GUILD_STICKERS_UPDATE` (intent
   `GuildEmojisAndStickers`) suivent leur création, leur modification et leur suppression par REST, ainsi
   que `guild.Emoji` et `guild.Sticker`. Ils portent la liste complète de la guilde. Un emoji

@@ -1,4 +1,6 @@
+using System.Net; // HttpStatusCode, for the auto moderation recipe
 using Enx.NetCord.Testing;
+using Enx.NetCord.Testing.Rest; // RestEffect, for the auto moderation recipe
 using Microsoft.Extensions.Time.Testing; // FakeTimeProvider, package Microsoft.Extensions.TimeProvider.Testing
 using NetCord;
 using NetCord.Gateway;
@@ -496,5 +498,204 @@ public sealed class RecipesGuideTests
 
         Assert.Equal([player], announced!);
         Assert.Equal([player], joined!);
+    }
+
+    // "Réagir au début d'un événement".
+    [Fact]
+    public async Task GuildScheduledEventUpdate_EventStarted_MentionsTheSubscribers()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = clock });
+        var guild = discord.Seed.Guild("Test");
+        var (alice, bob) = (guild.Member("alice"), guild.Member("bob"));
+        var lounge = guild.VoiceChannel("lounge");
+        var general = guild.TextChannel("general");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildScheduledEvents });
+
+        // The bot under test: it mentions the subscribers when an event starts.
+        var announced = new HashSet<ulong>();
+        client.GuildScheduledEventUpdate += async item =>
+        {
+            if (item.Status != GuildScheduledEventStatus.Active || !announced.Add(item.Id))
+            {
+                return;
+            }
+
+            var mentions = new List<string>();
+            await foreach (var subscriber in client.Rest.GetGuildScheduledEventUsersAsync(item.GuildId, item.Id).WithCancellation(Ct))
+            {
+                mentions.Add($"<@{subscriber.User.Id}>");
+            }
+
+            await client.Rest.SendMessageAsync(
+                general.Id,
+                new() { Content = $"{item.Name} starts: {string.Join(' ', mentions)}" },
+                cancellationToken: Ct
+            );
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var night = lounge.ScheduledEvent("Game night", alice, clock.GetUtcNow().AddHours(1));
+        guild.SubscribeToScheduledEvent(night, alice);
+        guild.SubscribeToScheduledEvent(night, bob);
+        guild.StartScheduledEvent(night);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal($"Game night starts: <@{alice}> <@{bob}>", Assert.Single(discord.Messages.In(general.Id).Sent).Content);
+    }
+
+    // "Événement externe et horloge".
+    [Fact]
+    public async Task GetGuildScheduledEventAsync_ExternalEventAtItsStartTime_IsActive()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = clock });
+        var guild = discord.Seed.Guild("Test");
+        var picnic = guild.ScheduledEvent(
+            "Picnic",
+            guild.Member("alice"),
+            "The park",
+            clock.GetUtcNow().AddHours(1),
+            clock.GetUtcNow().AddHours(3)
+        );
+        using var rest = discord.CreateRestClient();
+
+        clock.Advance(TimeSpan.FromHours(1));
+        var started = await rest.GetGuildScheduledEventAsync(guild.Id, picnic, cancellationToken: Ct);
+
+        Assert.Equal(GuildScheduledEventStatus.Active, started.Status);
+    }
+
+    // "Ouvrir et fermer une scène".
+    [Fact]
+    public async Task DeleteStageInstanceAsync_StageOpenedByItsEvent_CompletesTheEvent()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild(
+            "Test",
+            botPermissions: Permissions.ViewChannel
+                | Permissions.Connect
+                | Permissions.ManageChannels
+                | Permissions.MuteUsers
+                | Permissions.MoveUsers
+                | Permissions.ManageEvents
+        );
+        var stage = guild.StageChannel("stage");
+        var talk = stage.ScheduledEvent("Town hall", guild.Member("alice"), new DateTimeOffset(2030, 1, 1, 20, 0, 0, TimeSpan.Zero));
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildScheduledEvents });
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        await client.Rest.ModifyGuildScheduledEventAsync(
+            guild.Id,
+            talk,
+            options => options.Status = GuildScheduledEventStatus.Active,
+            cancellationToken: Ct
+        );
+        await discord.Gateway.FlushAsync(Ct);
+        Assert.Equal("Town hall", Assert.Single(client.Cache.Guilds[guild.Id].StageInstances.Values).Topic);
+
+        await client.Rest.DeleteStageInstanceAsync(stage.Id, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Empty(client.Cache.Guilds[guild.Id].StageInstances);
+        var ended = await client.Rest.GetGuildScheduledEventAsync(guild.Id, talk, cancellationToken: Ct);
+        Assert.Equal(GuildScheduledEventStatus.Completed, ended.Status);
+    }
+
+    // "Tester un bot de modération automatique".
+    [Fact]
+    public async Task TriggerAutoModeration_BlockingRule_BlocksAlertsAndAllowsAnInjectedRefusal()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test"); // the bot is an administrator
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+        var log = guild.TextChannel("mod-log");
+        using var client = discord.CreateGatewayClient(
+            new()
+            {
+                Intents =
+                    GatewayIntents.Guilds
+                    | GatewayIntents.GuildMessages
+                    | GatewayIntents.MessageContent
+                    | GatewayIntents.AutoModerationExecution,
+            }
+        );
+        var executed = new List<AutoModerationActionType>();
+        client.AutoModerationActionExecution += execution =>
+        {
+            executed.Add(execution.Action.Type);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var rule = await client.Rest.CreateAutoModerationRuleAsync(
+            guild.Id,
+            new(
+                "No spoilers",
+                AutoModerationRuleEventType.MessageSend,
+                AutoModerationRuleTriggerType.Keyword,
+                [
+                    new(AutoModerationActionType.BlockMessage),
+                    new(AutoModerationActionType.SendAlertMessage) { Metadata = new() { ChannelId = log.Id } },
+                ]
+            )
+            {
+                Enabled = true,
+                TriggerMetadata = new() { KeywordFilter = ["*spoiler*"] },
+            },
+            cancellationToken: Ct
+        );
+
+        var message = general.TriggerAutoModeration(rule.Id, "a big spoiler", alice, matchedKeyword: "*spoiler*");
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Null(message); // blocked
+        Assert.Equal([AutoModerationActionType.BlockMessage, AutoModerationActionType.SendAlertMessage], executed);
+        Assert.Equal(MessageType.AutoModerationAction, Assert.Single(discord.Messages.In(log.Id).All).Type);
+
+        using var blocked = discord.Rest.Intercept(
+            "POST /channels/{channel_id}/messages",
+            RestEffect.Error(HttpStatusCode.BadRequest, 200000)
+        );
+        var error = await Assert.ThrowsAsync<RestException>(() =>
+            client.Rest.SendMessageAsync(general.Id, new() { Content = "a spoiler" }, cancellationToken: Ct)
+        );
+        Assert.Equal(200000, error.Error!.Code);
+    }
+
+    // "Le piège de la modification d'une règle".
+    [Fact]
+    public async Task ModifyAutoModerationRuleAsync_OneTriggerParameter_ReplacesTheWholeMetadata()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+        var rule = await rest.CreateAutoModerationRuleAsync(
+            guild.Id,
+            new(
+                "Mentions",
+                AutoModerationRuleEventType.MessageSend,
+                AutoModerationRuleTriggerType.MentionSpam,
+                [new(AutoModerationActionType.BlockMessage)]
+            )
+            {
+                TriggerMetadata = new() { MentionTotalLimit = 5, MentionRaidProtectionEnabled = true },
+            },
+            cancellationToken: Ct
+        );
+        Assert.True(rule.TriggerMetadata.MentionRaidProtectionEnabled);
+
+        var modified = await rest.ModifyAutoModerationRuleAsync(
+            guild.Id,
+            rule.Id,
+            options => options.TriggerMetadata = new() { MentionTotalLimit = 10 },
+            cancellationToken: Ct
+        );
+
+        Assert.False(modified.TriggerMetadata.MentionRaidProtectionEnabled);
     }
 }
