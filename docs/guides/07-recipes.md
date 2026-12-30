@@ -1296,6 +1296,7 @@ using var rest = discord.CreateRestClient();
 guild.Ban(alice, "spam"); // banned, but nothing in the audit log
 guild.Ban(bob, "raid", moderator);
 
+Assert.Equal("spam", (await rest.GetGuildBanAsync(guild.Id, alice, cancellationToken: Ct)).Reason);
 var entry = await rest.GetGuildAuditLogAsync(guild.Id).SingleAsync(Ct);
 Assert.Equal(moderator, entry.UserId);
 Assert.Equal(bob, entry.TargetId);
