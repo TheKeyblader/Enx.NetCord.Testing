@@ -362,6 +362,7 @@ Implémentation :
 - [x] M4-REST-08C — Fait (merge M4-REST-08C, commits `0f0539e9`, `16482885`, `6f495f22` ; APPROVE ; UR-242, UR-245) — ADR 0023 : `GUILD_AUDIT_LOG_ENTRY_CREATE` — gateway-implementer — M4-REST-08A, M4-REST-07E
 - [x] M4-REST-08B — Fait (merge M4-REST-08B, commits `e2b538ca`, `9d9c48cd`, `453ea9c3`, `7eac5513`, `4766d5ed` ; APPROVE en seconde revue ; UR-242, UR-244) — ADR 0023 : membres, messages, fusion des entrées ; `SetMember*`, `DeleteMessage`, `Pin` — rest-implementer — M4-REST-08A
 - [x] M4-REST-08G — Fait (merge M4-REST-08B, commit `5bbcfbbe` ; APPROVE) — `PermissionNote` : `GUILD_AUDIT_LOG_ENTRY_CREATE` (`VIEW_AUDIT_LOG`, et un geste du seed n'écrit une entrée que s'il nomme son auteur), test, `assertions.md` ; `state.md` : « aucune traduction avant 08C » ; `AuditLogEntryResponse` en `sealed` et `rest-validation.md` : le dispatch recopie l'entrée, il n'en hérite pas — rest-implementer — M4-REST-08C
+- [x] DOC-AUDIT-01 — Fait (merge DOC-AUDIT-01, commits `2bd6975b`, `3324e73`, `50298dbc`, `a7f377ab`, `7604ea32` ; APPROVE, MINOR traité ; UR-243 à UR-245) — Recette : bot de modération et journal d'audit ; dire qu'un ban seedé sans modérateur n'écrit rien ; guides 01 (vers la ligne 491) et 03 (vers la ligne 580) : l'event du journal est envoyé — docs-writer, test-engineer — M4-REST-08C
 
 ## M5 — Hosting
 
