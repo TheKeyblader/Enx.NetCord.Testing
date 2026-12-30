@@ -2673,8 +2673,8 @@ Règle (ADR 0021, § 6) : avant toute opération sur une guilde, un salon, un me
 projection. Trois points d'entrée, pour qu'aucune opération n'ait à y penser :
 
 1. **`RunDeadlinesUnderLock(GuildEntity? guild, ref DateTimeOffset? now)`** (`State/FakeDiscordState.Deadlines.cs`) :
-   `EndDuePollsUnderLock`, puis `ArchiveDueThreadsUnderLock(guild, ref now)` si la guilde est donnée ; c'est le seul
-   appelant de cette dernière. `RunDeadlinesOfChannelUnderLock(channelId, ref now)` l'appelle pour la guilde d'un salon,
+   `EndDuePollsUnderLock`, `StartAndEndDueScheduledEventsUnderLock` (« Événements : la passe »), puis
+   `ArchiveDueThreadsUnderLock(guild, ref now)` si la guilde est donnée ; c'est le seul appelant des deux dernières. `RunDeadlinesOfChannelUnderLock(channelId, ref now)` l'appelle pour la guilde d'un salon,
    **même privé ou inconnu**, avec une guilde nulle. Une opération qui a lu l'horloge avant lui passe cet instant, car le
    message de résultat alloue un ID. Parmi ses appelants, **`TrackBotViewUnderLock`**
    (`FakeDiscordState.BotView.cs`), qui ouvre le commit de toute opération pouvant changer ce que le bot voit : la passe
@@ -2738,8 +2738,8 @@ guilde.
 
 `Architecture/OperationResolverTests` garde la règle : dans `State/FakeDiscordState*.cs`, `_access.ResolveGuild(` et
 `_access.ResolveChannel(` n'apparaissent que dans les deux résolveurs d'opération et `ListCurrentUserGuilds` (la portée
-d'une route, `State/RouteScopes.cs`, n'est pas dans ces fichiers), `ArchiveDueThreadsUnderLock(` que dans
-`RunDeadlinesUnderLock`. **Limite** : le test ne voit que les appels de ces membres ; une opération qui lit `_guilds`,
+d'une route, `State/RouteScopes.cs`, n'est pas dans ces fichiers), `ArchiveDueThreadsUnderLock(` et
+`StartAndEndDueScheduledEventsUnderLock(` que dans `RunDeadlinesUnderLock`. **Limite** : le test ne voit que les appels de ces membres ; une opération qui lit `_guilds`,
 `_channels` ou `_messages` directement, sans rien résoudre, le passe. La relecture reste le seul garde de ce cas.
 
 **Un seul instant par opération.** La passe alloue l'ID d'un message de résultat : une opération qui a déjà lu l'horloge
@@ -2809,38 +2809,42 @@ NetCord), `Rest/Polls/PollVotersRouteTests`, `PollExpireRouteTests` et `PollExpi
 « Où la passe est lancée »), `Rest/Messages/PollMessageTests` (`520003`), `Rest/Threads/ForumPostPollTests`,
 `Architecture/OperationResolverTests`, et `PollsConformanceTests` (projet de conformité).
 
-## Événements planifiés, stages et auto-modération — à implémenter (M4-REST-07A à 07C)
+## Événements planifiés, stages et auto-modération
 
-Décision : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md) (proposée). Rien n'est livré. Trois lots
-écrivent ici, l'un après l'autre : **07A** (événements), **07B** (stage instances), **07C** (auto-modération). Routes,
+Décision : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md) (proposée). Les **événements planifiés**
+sont livrés (M4-REST-07A) ; les **stage instances (07B)** et l'**auto-modération (07C)** sont à implémenter. Routes,
 corps, refus et hypothèses SE1 à SE17, SI1 à SI10, AM1 à AM12 : [`rest-validation.md`](rest-validation.md), section de
 même nom ; dispatchs (07D, 07E) : [`gateway.md`](gateway.md), section de même nom. Chaque lot récrit sa partie telle
-que livrée et retire sa ligne de « À implémenter ».
+que livrée et retire son ID de « À implémenter ».
 
-### Événements : modèle (07A)
+### Événements : modèle
 
-`State/ScheduledEvents.cs` (entité, instantané, faits) et `FakeDiscordState.ScheduledEvents.cs` (opérations).
+`State/ScheduledEvents.cs` (entité, `ScheduledEventInput`, `ScheduledEventUpdate`, instantanés, faits) et
+`FakeDiscordState.ScheduledEvents.cs` (opérations).
 
 - **`ScheduledEventEntity`** : `Id`, `GuildId`, `ChannelId` (nul pour un externe), `CreatorId`, `Name`, `Description`,
   `EntityType` (1, 2, 3), `Location` (externe seulement), `StartsAt`, `EndsAt`, `Status` (1 à 4), `ImageHash`,
   `Subscribers` (`SortedSet<ulong>`). Ni `privacy_level` (toujours 2 au rendu), ni récurrence, ni `entity_id`
   (rendu `null`, SE14).
-- **Rangement** : `_scheduledEvents` (par ID, pour le fake entier) et, par guilde, l'ensemble trié de ses ID. Un
-  événement terminé y reste (SE2).
+- **Rangement** : `_scheduledEvents` (par ID, pour le fake entier) et `GuildEntity.ScheduledEventIds`, l'ensemble trié
+  des ID d'une guilde. Un événement terminé y reste (SE2).
 - **Échéances** : `_dueScheduledEvents`, un `SortedSet<(DateTimeOffset Due, ulong EventId)>` qui ne nomme que les
   événements **externes** `SCHEDULED` (`Due` = `StartsAt`) ou `ACTIVE` (`Due` = `EndsAt`). Une seule fonction y écrit,
   `TrackScheduledEventUnderLock(entity)`, appelée après toute écriture de `Status`, `StartsAt`, `EndsAt` ou
-  `EntityType` : elle retire l'entrée de l'événement puis la remet s'il y a lieu. Un événement de stage ou vocal n'y
-  entre jamais (ADR 0022, § 2).
+  `EntityType` : elle retire l'entrée de l'événement (`ScheduledEventEntity.TrackedDue`) puis la remet s'il y a lieu.
+  Un événement de stage ou vocal n'y entre jamais (ADR 0022, § 2).
 - **Invariants par type**, jugés à la création et après toute modification : stage ⇒ salon de type 13 de la guilde ;
   vocal ⇒ salon de type 2 ; externe ⇒ `ChannelId` nul, `Location` de 1 à 100 caractères, `EndsAt` non nul. `EndsAt`,
   quand il existe, est strictement après `StartsAt`.
-- **Événement vu** : `IsScheduledEventSeenUnderLock(entity)` = externe, ou `IsViewedUnderLock` de son salon. C'est la
-  seule question, pour les lectures de l'appelant `Bot`, la projection et le silence des faits.
+- **Événement vu** : `IsScheduledEventSeenUnderLock(guild, entity, viewer)` = externe, ou `IsViewedUnderLock` de son
+  salon. C'est la seule question pour les lectures de l'appelant `Bot` et la projection ; le silence des faits pose la
+  même sur le `ChannelId` de l'instantané.
 - **Instantané** `ScheduledEventSnapshot` : les champs de l'entité, `Creator` (`UserSnapshot`) et `UserCount`. Les
   faits le portent ; le rendu choisit d'écrire `user_count` ou non.
+- **Entrées** : `ScheduledEventInput` (création) et `ScheduledEventUpdate` (modification, dont les champs effaçables
+  sont des `Change<T>` : description, hash d'image, fin, salon, lieu).
 
-### Événements : opérations (07A)
+### Événements : opérations
 
 ```csharp
 internal StateResult<ScheduledEventSnapshot> CreateScheduledEvent(StateCaller caller, ulong guildId, ScheduledEventInput input);
@@ -2864,9 +2868,11 @@ Toutes commencent par `ResolveOperationGuildUnderLock` (donc la passe), puis che
 | 3 | `Status` 3 ou 4 ⇒ `ScheduledEventFinished` | modifier, inscrire, désinscrire |
 | 4 | **salon d'arrivée**, quand le type d'arrivée est stage ou vocal : absent, ou `"channel_id": null` explicite ⇒ `ScheduledEventFieldRequired` (`channel_id`) ; inconnu ou d'une autre guilde ⇒ `UnknownChannel` ; d'un type qui n'est pas celui de l'événement ⇒ `CannotExecuteOnChannelType`. **Aucun `MissingAccess` ici** : un salon que le bot ne voit pas, ou vocal sans `CONNECT`, est résolu comme un autre | créer ; modifier quand le type ou le salon change |
 | 5 | Bot : permissions **à l'arrivée** ⇒ `MissingPermissions` : dans le salon résolu au rang 4, dans la guilde pour un externe. C'est ici que répond un salon d'arrivée non vu ou sans `CONNECT` : `VIEW_CHANNEL` et `CONNECT` y manquent, donc `50013` et non `50001` | créer ; modifier quand le type ou le salon change |
-| 6 | forme : autres invariants par type, dates, transition de statut, champ figé d'un événement `ACTIVE` ⇒ un `StateFailureKind` par cas, rendu en `50035` (noms, chemins et codes dans `rest-validation.md`, « Corps ») | créer, modifier |
-| 7 | 100 événements `SCHEDULED` ou `ACTIVE` dans la guilde ⇒ `TooManyScheduledEvents` | créer |
-| 8 | début d'un événement de stage dont le salon a déjà une scène ⇒ `StageCreationFailed` | modifier (`status` 2) |
+| 6 | forme, un `StateFailureKind` par cas, rendu en `50035` (noms, chemins et codes dans `rest-validation.md`, « Corps »), le **premier** cas trouvé seul : champ figé d'un événement `ACTIVE` ; `channel_id` absent d'un passage à l'externe ; ce que l'externe exige ou refuse ; début passé ; fin avant le début ; transition de statut | créer, modifier |
+| 7 | 100 événements `SCHEDULED` ou `ACTIVE` dans la guilde (`MaxUncompletedScheduledEvents`) ⇒ `TooManyScheduledEvents` | créer |
+
+À implémenter (07B), au rang 8 : le début d'un événement de stage dont le salon a déjà une scène ⇒
+`StageCreationFailed` (`UpdateScheduledEvent`, `status` 2).
 
 - **Le salon avant ses permissions** (rangs 4 et 5). Type et salon d'arrivée = ceux du corps, sinon ceux de
   l'événement. Une permission ne se lit jamais dans un salon qui n'est pas résolu : un `channel_id` absent, inconnu,
@@ -2876,16 +2882,22 @@ Toutes commencent par `ResolveOperationGuildUnderLock` (donc la passe), puis che
   (`UnknownUser`, `UnknownMember`). Le début dans le passé n'est refusé qu'à `Bot` : le seed doit pouvoir poser un
   événement « dont l'heure est passée » (un externe ainsi seedé est démarré par la passe de l'opération suivante,
   même avec l'horloge figée).
-- **Transitions** (`ChangeStatusUnderLock`, seule fonction qui écrit `Status`, appelée par `UpdateScheduledEvent`, la
-  passe et les opérations de stage) : 1 → 2, 2 → 3, 1 → 4. Elle appelle `TrackScheduledEventUnderLock` et, à partir de
-  07B, ouvre ou ferme la scène (« Stage instances »). **Le statut courant redemandé** dépend de l'appelant, et
-  `UpdateScheduledEvent` le juge avant de l'appeler : `Bot`, accepté, le statut ne change pas (SE7) ; `Fixture`,
-  refusé (`InvalidScheduledEventTransition`), un geste du seed sans effet devant lever sans rien écrire.
+- **Transitions** (`ChangeStatusUnderLock`, seule fonction qui écrit `Status`, appelée par `UpdateScheduledEvent` et la
+  passe) : 1 → 2, 2 → 3, 1 → 4 (`IsScheduledEventTransition`). Elle appelle `TrackScheduledEventUnderLock` et ne publie
+  rien : son appelant le fait. C'est le point d'accroche de 07B (« Stage instances »). **Le statut courant redemandé**
+  dépend de l'appelant, et `UpdateScheduledEvent` le juge avant de l'appeler : `Bot`, accepté, le statut ne change pas
+  (SE7) ; `Fixture`, refusé (`InvalidScheduledEventTransition`), un geste du seed sans effet devant lever sans rien
+  écrire. Un refus portant sur le statut (`ScheduledEventFinished`, `InvalidScheduledEventTransition` de l'état
+  courant) le met dans `StateFailure.Index`, que le message du seed nomme.
+- **Lieu** : un externe le garde tant que le corps ne l'envoie pas ; `entity_metadata` ou `location` à `null` l'efface
+  (ce qu'un externe refuse ensuite), un objet sans `location` le laisse. Un événement qui n'est pas externe n'en a
+  pas : `entity_metadata` y est sans effet.
 - **Modification acceptée** : `ScheduledEventUpdated`, même sans changement (SE10), donc aussi pour le `PATCH` d'un
   bot qui redemande le statut courant. **Suppression** : tout statut ; l'entrée d'échéance part ;
   `ScheduledEventDeleted`.
-- **Inscrits.** `AddScheduledEventUser` : `UnknownUser`, `UnknownMember`, bot (le bot du fake compris) ⇒ refus propre ;
-  déjà inscrit ⇒ `false`, rien d'écrit ; sinon `ScheduledEventUserAdded`. `RemoveScheduledEventUser` : `UnknownUser`
+- **Inscrits.** `AddScheduledEventUser` : `UnknownUser`, `UnknownMember`, bot, celui du fake compris
+  (`ScheduledEventSubscriberIsBot`) ; déjà inscrit ⇒ `false`, rien d'écrit ; sinon `ScheduledEventUserAdded`.
+  `RemoveScheduledEventUser` : `UnknownUser`
   seulement (l'inscrit peut avoir quitté la guilde) ; absent ⇒ `false` ; sinon `ScheduledEventUserRemoved`. Le départ,
   l'expulsion ou le ban d'un membre ne touche à aucune inscription (ADR 0022, § 3).
   `ListScheduledEventUsers` : ID d'utilisateur croissant ; `before` l'emporte sur `after` et rend les `limit` plus
@@ -2895,20 +2907,22 @@ Toutes commencent par `ResolveOperationGuildUnderLock` (donc la passe), puis che
   `GetScheduledEvent` rend aussi un événement terminé.
 - **Salon supprimé** : `DeleteChannel` appelle `DeleteScheduledEventsOfChannelUnderLock` à côté de
   `DeleteInvitesOfChannelUnderLock`, **avant** `RemoveChannelUnderLock` : un `ScheduledEventDeleted` par événement du
-  salon, terminés compris, par ID croissant, jugés sur la vue d'avant (SE11). Elle retire les entités elle-même et
-  **ne passe pas par la fermeture liée** de `DeleteScheduledEvent` : aucun statut ne change, la scène n'est pas fermée
-  par là. Ordre complet : `InviteDeleted`, `ScheduledEventDeleted`, (07B) `StageInstanceDeleted`, `GuildUpdated`,
-  `ChannelDeleted`, `VoiceStateUpdated`. **Exception à SI6** : ici l'événement part avant la scène, les deux étant
-  emportés par le salon sans que l'un entraîne l'autre.
+  salon, terminés compris, par ID croissant, jugés sur la vue d'avant (SE11). Elle retire les entités elle-même, **sans
+  passer par `DeleteScheduledEvent`** : aucun statut ne change. Ordre complet : `InviteDeleted`,
+  `ScheduledEventDeleted`, (07B) `StageInstanceDeleted`, `GuildUpdated`, `ChannelDeleted`, `VoiceStateUpdated`.
+  **Exception à SI6** (07B) : ici l'événement part avant la scène, les deux étant emportés par le salon sans que l'un
+  entraîne l'autre.
 - **Faits** : `ScheduledEventCreated`, `ScheduledEventUpdated`, `ScheduledEventDeleted` (`Number`, `GuildId`,
   l'instantané) ; `ScheduledEventUserAdded`, `ScheduledEventUserRemoved` (`Number`, `GuildId`, `EventId`, `UserId`,
-  `ChannelId` de l'événement). Aucun contexte Gateway à joindre.
+  `ChannelId` de l'événement). Aucun contexte Gateway à joindre. La Gateway ne les traduit pas encore (07D) : ils ne
+  donnent aucun dispatch.
 - **Silence** : `IsWithheldFromBotUnderLock` tait les cinq faits d'un événement dont `ChannelId` est non nul et le salon
   non vu, jugé à la publication. Rien n'est rattrapé quand la vue change : pas de suivi `BotViewCommit` à ouvrir, les
   opérations d'événement ne changent la vue d'aucun salon.
-- **Projection** : `GuildProjection.ScheduledEvents`, ce que `ListScheduledEvents` rend au bot.
+- **Projection** : `GuildProjection.ScheduledEvents`, ce que `ListScheduledEvents` rend au bot
+  (`ListedScheduledEventsUnderLock`). Le payload `GUILD_CREATE` ne l'écrit pas encore (07D).
 
-### Événements : la passe (07A)
+### Événements : la passe
 
 `StartAndEndDueScheduledEventsUnderLock(ref DateTimeOffset? now)`, appelée par `RunDeadlinesUnderLock` **après**
 `EndDuePollsUnderLock` et avant l'archivage des fils, avec la même garde que les sondages (rien tant qu'un
@@ -2918,14 +2932,11 @@ ou vers 3. Donc par échéance puis par ID, et un événement dont le début et 
 `ScheduledEventUpdated` de suite. La passe n'alloue aucun ID : la règle « un seul instant par opération » ne s'y ajoute
 pas.
 
-- Aucun point d'entrée nouveau : toutes les opérations des trois familles résolvent leur guilde ou leur salon par les
-  résolveurs d'opération. Lignes à ajouter au tableau de « Où la passe est lancée », avec leur test
-  (`Rest/ScheduledEvents/ScheduledEventDeadlineTests`) : les six routes d'événements (entrée 2 : `GET` montre `status`
-  2 puis 3) ; un geste du seed (`guild.SubscribeToScheduledEvent` après l'heure : l'événement est déjà actif) ;
-  `ProjectUnderLock` (une session neuve voit l'événement `ACTIVE` dans `GUILD_CREATE`, sans event) ; le départ du bot
-  (`GUILD_SCHEDULED_EVENT_UPDATE` avant `GUILD_DELETE`).
-- `Architecture/OperationResolverTests` : `StartAndEndDueScheduledEventsUnderLock(` n'apparaît que dans
-  `RunDeadlinesUnderLock`.
+- Aucun point d'entrée nouveau : toutes les opérations d'événement résolvent leur guilde par les résolveurs
+  d'opération, comme le reste du fake. Les trois entrées de « Où la passe est lancée » démarrent et terminent donc les
+  événements externes de tout le fake, quelle que soit l'opération
+  (`Rest/ScheduledEvents/ScheduledEventDeadlineTests` : chaque route, un geste du seed, une lecture de salon, le départ
+  du bot, la projection d'une session neuve).
 - **M4-REST-03B** (`GetInvite`, sans résolveur) devra lancer `RunDeadlinesUnderLock(null, …)` avant de lire le statut
   de l'événement qu'il rend.
 - Écart avec l'ADR 0003, celui de l'ADR 0021 : une lecture peut publier, et un refus suit parfois un commit.
@@ -3028,11 +3039,15 @@ internal StateResult<ulong?> TriggerAutoModerationRule(StateCaller caller, ulong
 
 ### Seed (07A à 07C)
 
-API : ADR 0022, « API publique proposée ». Chaque geste est une ligne qui délègue à `SeedGuard`, dans l'ordre de tous
-les autres (arguments, `fake.ThrowIfDisposed()`, opération avec `Fixture`, refus traduit). `ArgumentException` avant
-toute écriture : nom vide ou de plus de 100 caractères, description de plus de 1000, lieu vide ou de plus de 100, `end`
-qui ne suit pas `start`, sujet vide ou de plus de 120, `content` nul ou vide de `TriggerAutoModeration` (règle bloquante
-comprise), ID nul.
+API : ADR 0022, « API publique proposée ». Chaque geste suit l'ordre de tous les autres (arguments,
+`fake.ThrowIfDisposed()`, opération avec `Fixture`, refus traduit). Les gestes d'événement sont dans
+`Seed/SeedScheduledEvents.cs`, qui retombe sur `SeedGuard.Describe` pour les refus communs. `ArgumentException` avant
+toute écriture : nom vide ou de plus de 100 caractères, description vide ou de plus de 1000, lieu vide ou de plus de
+100 (points de code, comme les routes), `end` qui ne suit pas `start`, `id` nul ; à implémenter (07B, 07C) : sujet vide
+ou de plus de 120, `content` nul ou vide de `TriggerAutoModeration` (règle bloquante comprise).
+
+`voice.ScheduledEvent` lit d'abord le salon (`FindChannel`) pour sa guilde et son type : un salon de stage donne un
+événement de type 1, tout autre le type 2, que l'état refuse si ce n'est pas un salon vocal.
 
 | Geste | Opération | Lot |
 | --- | --- | --- |
@@ -3057,7 +3072,7 @@ comprise), ID nul.
   | gestes d'événement | `UnknownScheduledEvent` | « Guild {guildId} has no scheduled event {eventId}. » |
   | `ScheduledEvent` | `TooManyScheduledEvents` | « Guild {guildId} already has 100 scheduled events that are scheduled or active. » |
   | `StartScheduledEvent`, `EndScheduledEvent`, `CancelScheduledEvent` | `InvalidScheduledEventTransition` (statut courant compris) et `ScheduledEventFinished`, **même message** | « Scheduled event {id} is {status}: only a scheduled event can start. » ; « …only an active event can end. » ; « …only a scheduled event can be canceled. » |
-  | `StartScheduledEvent` | `StageCreationFailed` | « Channel {channelId} already has an open stage: close it before starting scheduled event {id}. » |
+  | `StartScheduledEvent` (07B) | `StageCreationFailed` | « Channel {channelId} already has an open stage: close it before starting scheduled event {id}. » |
   | `SubscribeToScheduledEvent`, `UnsubscribeFromScheduledEvent` | `ScheduledEventFinished` | « Scheduled event {id} is {status}: its subscriptions no longer change. » |
   | `SubscribeToScheduledEvent` | inscrit bot | « User {userId} is a bot: apps cannot subscribe to scheduled events. » |
   | `SubscribeToScheduledEvent` | déjà inscrit (`false`) | « User {userId} is already subscribed to scheduled event {id}. » |
@@ -3073,10 +3088,11 @@ comprise), ID nul.
   | `TriggerAutoModeration` | rôle ou salon exempté | « Rule {ruleId} exempts role {roleId} of user {userId}. » ; « Rule {ruleId} exempts channel {channelId}. » |
 
 - Guilde sans le bot : les gestes passent, rien n'est dispatché. Rien dans `Recorded.Requests`.
-- Tests attendus : `State/ScheduledEventStateTests` (statuts, passe, ordre des échéances, horloge non lue sans
-  échéance, invariant de `_dueScheduledEvents`, 100), `State/StageInstanceStateTests` (lien dans les deux sens, salon
-  supprimé), `State/AutoModerationStateTests` (chaque ligne du tableau des actions), et dans `Facade/` un fichier
-  d'API publique et un fichier Gateway par famille.
+- Tests des événements : `State/ScheduledEventStateTests` (faits, passe, ordre des échéances, horloge non lue sans
+  échéance, invariant de `_dueScheduledEvents`, salon supprimé), `Facade/SeedScheduledEventTests`,
+  `Rest/ScheduledEvents/` et, au projet de conformité, `ScheduledEventsConformanceTests`. Attendus des lots suivants :
+  `State/StageInstanceStateTests` (lien dans les deux sens, salon supprimé), `State/AutoModerationStateTests` (chaque
+  ligne du tableau des actions), et dans `Facade/` un fichier d'API publique et un fichier Gateway par famille.
 
 ## Emojis et stickers
 
@@ -4796,7 +4812,7 @@ Aucun ne change une décision.
 
 | ID | Quoi |
 | --- | --- |
-| M4-REST-07A, 07B, 07C | ADR 0022 : événements planifiés, stage instances, règles d'auto-modération et leur déclenchement (« Événements planifiés, stages et auto-modération ») |
+| M4-REST-07B, 07C | ADR 0022 : stage instances, règles d'auto-modération et leur déclenchement (« Événements planifiés, stages et auto-modération ») |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 
 ## Tests
