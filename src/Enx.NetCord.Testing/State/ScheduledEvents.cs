@@ -56,6 +56,7 @@ internal sealed class ScheduledEventEntity(ulong id, ulong guildId, ulong creato
 /// <param name="Status">The status.</param>
 /// <param name="ImageHash">The cover image hash, or <see langword="null"/>.</param>
 /// <param name="UserCount">The number of interested users.</param>
+/// <param name="EntityId">The stage instance that goes with an active stage event, or <see langword="null"/>.</param>
 internal sealed record ScheduledEventSnapshot(
     ulong Id,
     ulong GuildId,
@@ -69,7 +70,8 @@ internal sealed record ScheduledEventSnapshot(
     DateTimeOffset? EndsAt,
     GuildScheduledEventStatus Status,
     string? ImageHash,
-    int UserCount
+    int UserCount,
+    ulong? EntityId
 );
 
 /// <summary>A user interested in a scheduled event.</summary>

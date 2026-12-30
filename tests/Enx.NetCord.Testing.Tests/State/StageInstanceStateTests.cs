@@ -69,19 +69,17 @@ public sealed class StageInstanceStateTests
 
         Update(f, id, Status(GuildScheduledEventStatus.Active)).ValueOrThrow();
 
-        Assert.Collection(
-            Drain(subscription),
-            change =>
-            {
-                var stage = Assert.IsType<StageInstanceCreated>(change).Stage;
-                Assert.Equal(
-                    ("Town hall", StageInstancePrivacyLevel.GuildOnly, f.StageId, f.GuildId),
-                    (stage.Topic, stage.PrivacyLevel, stage.ChannelId, stage.GuildId)
-                );
-                Assert.Equal(id, stage.ScheduledEventId);
-            },
-            change => Assert.Equal(GuildScheduledEventStatus.Active, Assert.IsType<ScheduledEventUpdated>(change).Event.Status)
+        var changes = Drain(subscription);
+        Assert.Equal([typeof(StageInstanceCreated), typeof(ScheduledEventUpdated)], changes.Select(change => change.GetType()));
+        var stage = ((StageInstanceCreated)changes[0]).Stage;
+        Assert.Equal(
+            ("Town hall", StageInstancePrivacyLevel.GuildOnly, f.StageId, f.GuildId),
+            (stage.Topic, stage.PrivacyLevel, stage.ChannelId, stage.GuildId)
         );
+        Assert.Equal(id, stage.ScheduledEventId);
+        // The fact of the event carries the entity of the moment (SE14).
+        var read = ((ScheduledEventUpdated)changes[1]).Event;
+        Assert.Equal((GuildScheduledEventStatus.Active, (ulong?)stage.Id), (read.Status, read.EntityId));
     }
 
     [Theory]
@@ -120,7 +118,9 @@ public sealed class StageInstanceStateTests
         var stage = Open(f, id);
 
         Assert.Equal(("Topic", (ulong?)id), (stage.Topic, stage.ScheduledEventId));
-        Assert.Equal([typeof(StageInstanceCreated), typeof(ScheduledEventUpdated)], Drain(subscription).Select(change => change.GetType()));
+        var changes = Drain(subscription);
+        Assert.Equal([typeof(StageInstanceCreated), typeof(ScheduledEventUpdated)], changes.Select(change => change.GetType()));
+        Assert.Equal(stage.Id, ((ScheduledEventUpdated)changes[1]).Event.EntityId);
         Assert.Equal(GuildScheduledEventStatus.Active, StatusOf(f, id));
     }
 
@@ -134,7 +134,9 @@ public sealed class StageInstanceStateTests
 
         f.State.DeleteStageInstance(StateCaller.Fixture, f.StageId).ValueOrThrow();
 
-        Assert.Equal([typeof(StageInstanceDeleted), typeof(ScheduledEventUpdated)], Drain(subscription).Select(change => change.GetType()));
+        var changes = Drain(subscription);
+        Assert.Equal([typeof(StageInstanceDeleted), typeof(ScheduledEventUpdated)], changes.Select(change => change.GetType()));
+        Assert.Null(((ScheduledEventUpdated)changes[1]).Event.EntityId);
         Assert.Equal(GuildScheduledEventStatus.Completed, StatusOf(f, id));
     }
 

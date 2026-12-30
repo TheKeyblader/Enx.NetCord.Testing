@@ -594,8 +594,8 @@ internal sealed partial class FakeDiscordState
     /// Deleting a category does not delete its children (ADR 0013, § 3): in the same commit each of them, by ascending ID, loses
     /// its parent and publishes a <see cref="ChannelUpdated"/> carrying it after the change, then the category publishes its
     /// <see cref="ChannelDeleted"/>. The live invites of the channel are deleted with it: one <see cref="InviteDeleted"/> each, in creation order,
-    /// before the <see cref="ChannelDeleted"/> (hypothesis, UR-088), and so are its scheduled events, finished ones included (SE11). A guild
-    /// setting that named the channel is cleared, and the
+    /// before the <see cref="ChannelDeleted"/> (hypothesis, UR-088), and so are its scheduled events, finished ones included (SE11), then its
+    /// open stage, after those events (SI9, UR-240). A guild setting that named the channel is cleared, and the
     /// <see cref="GuildUpdated"/> comes before the <see cref="ChannelDeleted"/> (observed, UR-016).
     /// </summary>
     /// <param name="caller">The caller; the bot is refused a channel of a guild it is not a member of.</param>

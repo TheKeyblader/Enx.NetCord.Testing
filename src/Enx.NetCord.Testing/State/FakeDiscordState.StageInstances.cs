@@ -210,14 +210,16 @@ internal sealed partial class FakeDiscordState
         return snapshot;
     }
 
-    // The stage that goes with an event, closed when the event completes or is deleted; nothing for another event, or once it is closed.
+    // The stage that goes with an event: open exactly while the event is active; none for another event.
+    private StageInstanceEntity? StageOfEventUnderLock(ScheduledEventEntity entity) =>
+        entity.ChannelId is { } channelId && _stageInstances.TryGetValue(channelId, out var stage) && stage.ScheduledEventId == entity.Id
+            ? stage
+            : null;
+
+    // Closes it when the event completes or is deleted; nothing for another event, or once it is closed.
     private void CloseStageOfEventUnderLock(ScheduledEventEntity entity)
     {
-        if (
-            entity.ChannelId is { } channelId
-            && _stageInstances.TryGetValue(channelId, out var stage)
-            && stage.ScheduledEventId == entity.Id
-        )
+        if (StageOfEventUnderLock(entity) is { } stage)
         {
             CloseStageUnderLock(stage);
         }

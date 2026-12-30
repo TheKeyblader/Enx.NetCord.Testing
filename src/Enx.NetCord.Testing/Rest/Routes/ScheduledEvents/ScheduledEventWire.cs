@@ -28,6 +28,7 @@ internal static class ScheduledEventWire
             PrivacyLevel = GuildOnlyPrivacyLevel,
             Status = (int)snapshot.Status,
             EntityType = (int)snapshot.EntityType,
+            EntityId = snapshot.EntityId is { } entityId ? UserWire.Id(entityId) : null,
             EntityMetadata = snapshot.Location is { } location ? new ScheduledEventMetadataResponse { Location = location } : null,
             Image = snapshot.ImageHash,
             Exceptions = [],

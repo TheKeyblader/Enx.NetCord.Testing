@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using NetCord;
 using NetCord.Rest;
 using Xunit;
@@ -63,11 +64,12 @@ public sealed class SeedStageInstanceTests
     [Fact]
     public async Task StageEvent_AndItsStage_EndTogetherByTheGesturesOfTheSeed()
     {
-        await using var discord = FakeDiscord.Create();
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = new FakeTimeProvider(now) });
         var guild = discord.Seed.Guild("Test");
         var stage = guild.StageChannel("stage");
         var alice = guild.Member("alice");
-        var start = DateTimeOffset.UtcNow.AddYears(1);
+        var start = now.AddHours(1);
         var first = stage.ScheduledEvent("First", alice, start);
         var second = stage.ScheduledEvent("Second", alice, start);
         using var rest = discord.CreateRestClient();

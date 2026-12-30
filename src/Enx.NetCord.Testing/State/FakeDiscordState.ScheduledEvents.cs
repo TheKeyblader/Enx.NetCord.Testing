@@ -730,6 +730,7 @@ internal sealed partial class FakeDiscordState
             entity.EndsAt,
             entity.Status,
             entity.ImageHash,
-            entity.Subscribers.Count
+            entity.Subscribers.Count,
+            StageOfEventUnderLock(entity)?.Id
         );
 }

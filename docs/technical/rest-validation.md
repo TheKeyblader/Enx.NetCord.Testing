@@ -1878,7 +1878,7 @@ chemin et répond son `50035` **seul**, avant de lire le corps. `POST` : `channe
 `BASE_TYPE_REQUIRED`) ; `topic` de 1 à 120 points de code (`MaxTopicLength`) ; `privacy_level` 1 ou 2
 (`ENUM_TYPE_COERCE` sinon), 2 par défaut ; `guild_scheduled_event_id` Snowflake ; `send_start_notification` booléen ;
 `null` vaut l'absence pour ces trois derniers. `PATCH` : `topic` et `privacy_level` facultatifs, `"topic": null` étant
-un `BASE_TYPE_BAD_TYPE`. NetCord omet les champs nuls des deux corps.
+un `BASE_TYPE_BAD_TYPE` et `"privacy_level": null` étant ignoré. NetCord omet les champs nuls des deux corps.
 
 **Règle** (`AutoModerationValidators.ReadRule`, phase 1, partagé avec le seed). À la création, `name`, `event_type`,
 `trigger_type` et `actions` sont requis.
@@ -1907,7 +1907,8 @@ les docs sur ces deux points.
 ### Rendu
 
 - **Événement** : `id`, `guild_id`, `channel_id`, `creator_id`, `creator` (`UserWire`), `name`, `description`,
-  `scheduled_start_time`, `scheduled_end_time`, `privacy_level` (2), `status`, `entity_type`, `entity_id` (`null`),
+  `scheduled_start_time`, `scheduled_end_time`, `privacy_level` (2), `status`, `entity_type`, `entity_id` (l'ID de la
+  scène d'un événement de stage `ACTIVE`, `null` sinon),
   `entity_metadata` (`{"location": …}` pour un externe, `null` sinon), `image`, `recurrence_rule` (`null`),
   `guild_scheduled_event_exceptions` (`[]`, exigé par la spec), et `user_count` quand la route le demande.
 - **Inscrit** : `guild_scheduled_event_id`, `user_id`, `user`, `response` (1 : la spec exige ces deux champs que les
@@ -1970,16 +1971,16 @@ dépôt. Les lignes de parité restent 🟡 « à confirmer » tant que le point
 | SE11 | supprimer un salon supprime ses événements, terminés compris : un `GUILD_SCHEDULED_EVENT_DELETE` chacun, avant `CHANNEL_DELETE` | hypothèse |
 | SE12 | un événement externe passe `ACTIVE` puis `COMPLETED` à ses heures, par un `GUILD_SCHEDULED_EVENT_UPDATE` chaque fois ; un événement de stage ou vocal ne démarre jamais seul | automatismes de l'externe documentés (« Guild Scheduled Event Status Update Automation ») ; pour un stage ou un vocal, **déduction** : la section ne leur donne aucun début automatique ; les events : hypothèse |
 | SE13 | inscrits : survivent au départ du membre ; liste par ID d'utilisateur croissant, `before` l'emporte ; `member` seulement avec `with_member` et pour qui est encore membre ; liste d'un événement terminé servie | docs pour l'ordre et `before` ; le reste : hypothèse |
-| SE14 | `user_count` rendu par les deux seules routes qui le demandent, jamais par la Gateway ; `creator` toujours rendu ; `entity_id` toujours `null` ; `image` : un hash | docs (`user_count` « if with_user_count ») ; le reste : hypothèse |
+| SE14 | `user_count` rendu par les deux seules routes qui le demandent, jamais par la Gateway ; `creator` toujours rendu ; `entity_id` : l'ID de la scène tant que l'événement de stage est `ACTIVE`, `null` sinon ; `image` : un hash | docs (`user_count` « if with_user_count » ; `entity_id` « the id of an entity associated with a guild scheduled event », sans dire laquelle ni quand) ; le reste : hypothèse |
 | SE15 | `GUILD_SCHEDULED_EVENT_USER_ADD` et `_REMOVE` suivent la visibilité de l'événement ; une inscription ne donne pas de `GUILD_SCHEDULED_EVENT_UPDATE` | hypothèse |
 | SE16 | `GET …/scheduled-events` et `guild_scheduled_events` de `GUILD_CREATE` ne rendent que `SCHEDULED` et `ACTIVE` | hypothèse |
 | SE17 | `PATCH` qui passe à l'externe : sans la clé `channel_id` ⇒ 400 `50035` `BASE_TYPE_REQUIRED` ; avec `"channel_id": null`, accepté ; le salon n'est jamais remis à `null` d'office | docs (« `channel_id` is required and must be set to null ») ; forme du refus : hypothèse. NetCord n'envoie jamais ce `null` |
 | SI1 | statuts : 404 `10067`, 400 `150006`, 400 `180002` | codes documentés ; statuts : hypothèse |
 | SI2 | salon inconnu ⇒ 404 `10003` ; salon sans scène, ou d'un autre type, ⇒ 404 `10067` (`GET`, `PATCH`, `DELETE`) ; `POST` sur un salon qui n'est pas un stage ⇒ 400 `50024` | hypothèse |
 | SI3 | ordre : accès au salon (`50001`, `CONNECT` compris comme pour toute route de salon vocal), modérateur (`50013`), puis `150006` ou `10067` ; lire ne demande que l'accès | modérateur documenté ; ordre et accès : hypothèse |
-| SI4 | `guild_scheduled_event_id` à la création : inconnu ⇒ 404 `10070` ; autre que l'événement de stage `SCHEDULED` du salon ⇒ 400 `50035` inventé ; valide, il **démarre** l'événement | docs : « The guild scheduled event associated with this Stage instance » ; le reste : hypothèse |
+| SI4 | `guild_scheduled_event_id` à la création : inconnu ⇒ 404 `10070` ; autre que l'événement de stage `SCHEDULED` du salon ⇒ 400 `50035` inventé ; valide, il **démarre** l'événement, sans demander de permission sur lui : un modérateur de scène sans `CREATE_EVENTS` ni `MANAGE_EVENTS` démarre ainsi l'événement d'un autre | docs : « The guild scheduled event associated with this Stage instance » ; le reste : hypothèse |
 | SI5 | démarrer un événement de stage crée la scène : sujet = nom de l'événement, `privacy_level` 2 ; scène déjà ouverte ⇒ `180002`, avant toute écriture des champs du même `PATCH` ; renommer l'événement `ACTIVE` ne change pas le sujet | `180002` documenté, sans cas ; le reste : hypothèse |
-| SI6 | fermer la scène termine l'événement lié ; terminer ou supprimer l'événement ferme la scène ; l'event de la scène précède celui de l'événement. **Exception** : à la suppression du salon, les `GUILD_SCHEDULED_EVENT_DELETE` précèdent `STAGE_INSTANCE_DELETE` (SE11, SI9) | hypothèse |
+| SI6 | fermer la scène termine l'événement lié, même d'un autre, par un modérateur de scène sans `CREATE_EVENTS` ni `MANAGE_EVENTS` ; terminer ou supprimer l'événement ferme la scène ; l'event de la scène précède celui de l'événement. **Exception** : à la suppression du salon, les `GUILD_SCHEDULED_EVENT_DELETE` précèdent `STAGE_INSTANCE_DELETE` (SE11, SI9) | hypothèse |
 | SI7 | `privacy_level` 1 (déprécié) accepté et rendu ; `send_start_notification` sans effet, `MENTION_EVERYONE` non jugée | spec pour l'énumération ; écart assumé pour la notification |
 | SI8 | `STAGE_INSTANCE_*` et `stage_instances` de `GUILD_CREATE` ne dépendent pas de la vue du salon | hypothèse, celle des états vocaux (UR-214) |
 | SI9 | ouvrir ou fermer une scène ne change aucun état vocal ; à la suppression du salon, `STAGE_INSTANCE_DELETE` suit les `GUILD_SCHEDULED_EVENT_DELETE` et précède `CHANNEL_DELETE` ; tout `PATCH` accepté est annoncé | hypothèse (UR-144 pour `suppress`) |

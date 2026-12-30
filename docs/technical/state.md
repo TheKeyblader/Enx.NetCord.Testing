@@ -2812,10 +2812,10 @@ NetCord), `Rest/Polls/PollVotersRouteTests`, `PollExpireRouteTests` et `PollExpi
 ## Événements planifiés, stages et auto-modération
 
 Décision : [ADR 0022](../adr/0022-scheduled-events-stages-auto-moderation.md) (proposée). Les **événements planifiés**
-sont livrés (M4-REST-07A), les **stage instances** aussi (M4-REST-07B) ; l'**auto-modération (07C)** est à implémenter. Routes,
-corps, refus et hypothèses SE1 à SE17, SI1 à SI10, AM1 à AM12 : [`rest-validation.md`](rest-validation.md), section de
-même nom ; dispatchs (07D, 07E) : [`gateway.md`](gateway.md), section de même nom. Chaque lot récrit sa partie telle
-que livrée et retire son ID de « À implémenter ».
+sont livrés (M4-REST-07A), les **stage instances** aussi (M4-REST-07B) ; l'**auto-modération (07C)** est à implémenter.
+Routes, corps, refus et hypothèses SE1 à SE17, SI1 à SI10, AM1 à AM12 : [`rest-validation.md`](rest-validation.md),
+section de même nom ; dispatchs (07D, 07E) : [`gateway.md`](gateway.md), section de même nom. Chaque lot récrit sa
+partie telle que livrée et retire son ID de « À implémenter ».
 
 ### Événements : modèle
 
@@ -2824,8 +2824,8 @@ que livrée et retire son ID de « À implémenter ».
 
 - **`ScheduledEventEntity`** : `Id`, `GuildId`, `ChannelId` (nul pour un externe), `CreatorId`, `Name`, `Description`,
   `EntityType` (1, 2, 3), `Location` (externe seulement), `StartsAt`, `EndsAt`, `Status` (1 à 4), `ImageHash`,
-  `Subscribers` (`SortedSet<ulong>`). Ni `privacy_level` (toujours 2 au rendu), ni récurrence, ni `entity_id`
-  (rendu `null`, SE14).
+  `Subscribers` (`SortedSet<ulong>`). Ni `privacy_level` (toujours 2 au rendu), ni récurrence, ni `entity_id` : celui-ci
+  se déduit de la scène (« Stage instances »).
 - **Rangement** : `_scheduledEvents` (par ID, pour le fake entier) et `GuildEntity.ScheduledEventIds`, l'ensemble trié
   des ID d'une guilde. Un événement terminé y reste (SE2).
 - **Échéances** : `_dueScheduledEvents`, un `SortedSet<(DateTimeOffset Due, ulong EventId)>` qui ne nomme que les
@@ -2839,7 +2839,8 @@ que livrée et retire son ID de « À implémenter ».
 - **Événement vu** : `IsScheduledEventSeenUnderLock(guild, entity, viewer)` = externe, ou `IsViewedUnderLock` de son
   salon. C'est la seule question pour les lectures de l'appelant `Bot` et la projection ; le silence des faits pose la
   même sur le `ChannelId` de l'instantané.
-- **Instantané** `ScheduledEventSnapshot` : les champs de l'entité, `Creator` (`UserSnapshot`) et `UserCount`. Les
+- **Instantané** `ScheduledEventSnapshot` : les champs de l'entité, `Creator` (`UserSnapshot`), `UserCount` et
+  `EntityId`, l'ID de la scène liée (`StageOfEventUnderLock`), donc non nul pour un événement de stage `ACTIVE` seul. Les
   faits le portent ; le rendu choisit d'écrire `user_count` ou non.
 - **Entrées** : `ScheduledEventInput` (création) et `ScheduledEventUpdate` (modification, dont les champs effaçables
   sont des `Change<T>` : description, hash d'image, fin, salon, lieu).
@@ -2885,11 +2886,11 @@ Au rang 8, `UpdateScheduledEvent` seul : le début d'un événement de stage don
 - **Transitions** (`ChangeStatusUnderLock`, seule fonction qui écrit `Status`, appelée par `UpdateScheduledEvent` et la
   passe, et les opérations de scène) : 1 → 2, 2 → 3, 1 → 4 (`IsScheduledEventTransition`). Elle appelle
   `TrackScheduledEventUnderLock` et ne publie rien pour l'événement : son appelant le fait. Elle ouvre et ferme la scène
-  liée, dont elle publie le fait (« Stage instances »). **Le statut courant redemandé**
-  dépend de l'appelant, et `UpdateScheduledEvent` le juge avant de l'appeler : `Bot`, accepté, le statut ne change pas
-  (SE7) ; `Fixture`, refusé (`InvalidScheduledEventTransition`), un geste du seed sans effet devant lever sans rien
-  écrire. Un refus portant sur le statut (`ScheduledEventFinished`, `InvalidScheduledEventTransition` de l'état
-  courant) le met dans `StateFailure.Index`, que le message du seed nomme.
+  liée, dont elle publie le fait (« Stage instances »). **Le statut courant redemandé** dépend de l'appelant, et
+  `UpdateScheduledEvent` le juge avant de l'appeler : `Bot`, accepté, le statut ne change pas (SE7) ; `Fixture`, refusé
+  (`InvalidScheduledEventTransition`), un geste du seed sans effet devant lever sans rien écrire. Un refus portant sur le
+  statut (`ScheduledEventFinished`, `InvalidScheduledEventTransition` de l'état courant) le met dans
+  `StateFailure.Index`, que le message du seed nomme.
 - **Lieu** : un externe le garde tant que le corps ne l'envoie pas ; `entity_metadata` ou `location` à `null` l'efface
   (ce qu'un externe refuse ensuite), un objet sans `location` le laisse. Un événement qui n'est pas externe n'en a
   pas : `entity_metadata` y est sans effet.
@@ -2977,6 +2978,10 @@ internal StateResult<StageInstanceSnapshot> DeleteStageInstance(StateCaller call
   - Un seul verrou ; **le fait de la scène d'abord**, puis celui de l'événement (SI6).
   - Renommer un événement `ACTIVE` ne change pas le sujet de la scène, et modifier la scène ne renomme pas
     l'événement.
+  - L'`entity_id` de l'événement (SE14) n'est pas stocké : `SnapshotOf` le lit dans `_stageInstances`
+    (`StageOfEventUnderLock`). La scène s'ouvre avant que le statut change et se ferme avant aussi : le fait
+    `ScheduledEventUpdated` porte la valeur du moment, et `ScheduledEventDeleted` d'un événement `ACTIVE` l'ID de la
+    scène qu'il emporte.
 - **Salon supprimé** : `DeleteStageInstanceOfChannelUnderLock`, après `DeleteScheduledEventsOfChannelUnderLock` et
   avant `RemoveChannelUnderLock`. L'événement lié est déjà retiré : la scène part sans changement de statut, et son
   fait **suit** ceux des événements, à l'inverse de SI6 (« Événements : opérations », « Salon supprimé »).

@@ -11,8 +11,8 @@ namespace Enx.NetCord.Testing.Tests.Rest.StageInstances;
 
 /// <summary>
 /// The four <c>/stage-instances</c> routes through the real <see cref="RestClient"/> (M4-REST-07B, ADR 0022): the order of the refusals, the
-/// link with the stage event and the body validation. The order, the statuses, the link and the permissions of a private case are
-/// hypotheses, to confirm with UR-240.
+/// link with the stage event, the permissions and the body validation. The order of the refusals, their statuses, the link and the access a
+/// stage asks for are hypotheses, to confirm with UR-240.
 /// </summary>
 public sealed class StageInstanceRouteTests
 {
@@ -120,10 +120,15 @@ public sealed class StageInstanceRouteTests
     {
         await using var c = ScheduledEventTestContext.Create();
         var scheduled = await StageEventAsync(c);
+        Assert.Null(scheduled.EntityId);
 
-        await c.ModifyAsync(scheduled.Id, options => options.Status = GuildScheduledEventStatus.Active);
+        var started = await c.ModifyAsync(scheduled.Id, options => options.Status = GuildScheduledEventStatus.Active);
 
         var stage = await ReadAsync(c);
+        // SE14, a hypothesis (UR-240): the entity of an active stage event is its stage instance.
+        Assert.Equal(stage.Id, started.EntityId);
+        Assert.Equal(stage.Id, (await c.GetAsync(scheduled.Id)).EntityId);
+        Assert.Equal(stage.Id, Assert.Single(await c.ListAsync()).EntityId);
         Assert.Equal(("Keynote", StageInstancePrivacyLevel.GuildOnly), (stage.Topic, stage.PrivacyLevel));
         Assert.Equal($"{scheduled.Id}", c.LastResponse.GetProperty("guild_scheduled_event_id").GetString());
 
@@ -137,7 +142,8 @@ public sealed class StageInstanceRouteTests
         }
         else
         {
-            await c.ModifyAsync(scheduled.Id, options => options.Status = GuildScheduledEventStatus.Completed);
+            var completed = await c.ModifyAsync(scheduled.Id, options => options.Status = GuildScheduledEventStatus.Completed);
+            Assert.Null(completed.EntityId);
         }
 
         await RefusedAsync(HttpStatusCode.NotFound, 10067, () => ReadAsync(c));
@@ -241,6 +247,20 @@ public sealed class StageInstanceRouteTests
         await OpenAsync(c);
         await ModifyAsync(c, options => options.Topic = "x");
         await CloseAsync(c);
+
+        // Nor an event permission to start and end the event of another user through its stage (SI4, SI6, UR-240).
+        var scheduled = c.Stage.ScheduledEvent("Keynote", c.Alice, Start.AddHours(1));
+        await RefusedAsync(HttpStatusCode.Forbidden, 50013, () =>
+            c.ModifyAsync(scheduled, options => options.Status = GuildScheduledEventStatus.Active)
+        );
+
+        await c.Rest.CreateStageInstanceAsync(
+            new StageInstanceProperties(c.Stage.Id, "Town hall") { GuildScheduledEventId = scheduled },
+            cancellationToken: Ct
+        );
+        Assert.Equal(GuildScheduledEventStatus.Active, (await c.GetAsync(scheduled)).Status);
+        await CloseAsync(c);
+        Assert.Equal(GuildScheduledEventStatus.Completed, (await c.GetAsync(scheduled)).Status);
     }
 
     [Theory]
