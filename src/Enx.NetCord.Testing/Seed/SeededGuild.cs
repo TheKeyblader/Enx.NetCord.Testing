@@ -418,6 +418,91 @@ public sealed class SeededGuild
     /// </exception>
     public void DeleteInvite(string code) => SeedGuard.DeleteInvite(_fake, Id, code);
 
+    /// <summary>Creates an external scheduled event: it happens at a place that is not a channel, and has an end.</summary>
+    /// <remarks>
+    /// <para>
+    /// Once the clock passes its start, then its end, the next request or seed gesture starts it, then completes it. A start already in the
+    /// past counts, even with the default frozen clock: <see cref="StartScheduledEvent"/> then throws, the event being active.
+    /// </para>
+    /// <para>No permission is checked and no REST request is recorded; a guild without the bot accepts the call.</para>
+    /// </remarks>
+    /// <param name="name">The name, 1 to 100 characters.</param>
+    /// <param name="creatorId">The ID of a member of the guild.</param>
+    /// <param name="location">The place, 1 to 100 characters.</param>
+    /// <param name="start">The scheduled start; it may be in the past.</param>
+    /// <param name="end">The scheduled end, after <paramref name="start"/>.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="description">The description, 1 to 1000 characters, or <see langword="null"/> for none.</param>
+    /// <returns>The event ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> or <paramref name="location"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A length is out of bounds, or <paramref name="id"/> is zero.</exception>
+    /// <exception cref="ArgumentException"><paramref name="end"/> is not after <paramref name="start"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The guild or the user does not exist, the user is not a member of the guild, the guild already has 100 scheduled or active events, or
+    /// the ID was already assigned. Nothing is written.
+    /// </exception>
+    public ulong ScheduledEvent(
+        string name,
+        ulong creatorId,
+        string location,
+        DateTimeOffset start,
+        DateTimeOffset end,
+        ulong? id = null,
+        string? description = null
+    ) => SeedScheduledEvents.CreateExternal(_fake, Id, name, creatorId, location, start, end, id, description);
+
+    /// <summary>Makes a member of the guild mark their interest in a scheduled event, whoever created it. A bot cannot subscribe.</summary>
+    /// <remarks>Like the five other gestures on a scheduled event, it takes the ID of any event of the guild: one the seed created, or one the bot created through REST.</remarks>
+    /// <param name="eventId">The ID of a scheduled or active event of this guild.</param>
+    /// <param name="userId">The ID of a member of the guild.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The guild, the event or the user does not exist, the event is completed or canceled, the user is not a member of the guild, is a bot
+    /// or is already subscribed. Nothing is written.
+    /// </exception>
+    public void SubscribeToScheduledEvent(ulong eventId, ulong userId) => SeedScheduledEvents.Subscribe(_fake, Id, eventId, userId);
+
+    /// <summary>Removes the interest of a member: the counterpart of <see cref="SubscribeToScheduledEvent"/>.</summary>
+    /// <param name="eventId">The ID of a scheduled or active event of this guild.</param>
+    /// <param name="userId">The ID of a subscribed user, who may have left the guild since.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The guild, the event or the user does not exist, the event is completed or canceled, or the user is not subscribed. Nothing is
+    /// written.
+    /// </exception>
+    public void UnsubscribeFromScheduledEvent(ulong eventId, ulong userId) => SeedScheduledEvents.Unsubscribe(_fake, Id, eventId, userId);
+
+    /// <summary>Starts a scheduled event now, as its host would.</summary>
+    /// <remarks>The fake never starts a stage or voice event by itself; an external event also starts when the clock passes its start.</remarks>
+    /// <param name="eventId">The ID of an event of this guild that has not started.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The guild or the event does not exist, or the event is not scheduled: it is active, completed or canceled. Nothing is written.
+    /// </exception>
+    public void StartScheduledEvent(ulong eventId) =>
+        SeedScheduledEvents.ChangeStatus(_fake, Id, eventId, GuildScheduledEventStatus.Active);
+
+    /// <summary>Completes an active scheduled event, as its host would or as Discord does once its channel has emptied.</summary>
+    /// <param name="eventId">The ID of an active event of this guild.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the event does not exist, or the event is not active. Nothing is written.</exception>
+    public void EndScheduledEvent(ulong eventId) =>
+        SeedScheduledEvents.ChangeStatus(_fake, Id, eventId, GuildScheduledEventStatus.Completed);
+
+    /// <summary>Cancels an event that has not started, as a moderator would or as Discord does hours after a missed start.</summary>
+    /// <param name="eventId">The ID of an event of this guild that has not started.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the event does not exist, or the event is not scheduled. Nothing is written.</exception>
+    public void CancelScheduledEvent(ulong eventId) =>
+        SeedScheduledEvents.ChangeStatus(_fake, Id, eventId, GuildScheduledEventStatus.Canceled);
+
+    /// <summary>Deletes a scheduled event, whatever its status, as a moderator would.</summary>
+    /// <param name="eventId">The ID of an event of this guild.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the event does not exist. Nothing is written.</exception>
+    public void DeleteScheduledEvent(ulong eventId) => SeedScheduledEvents.Delete(_fake, Id, eventId);
+
     /// <summary>
     /// Installs the application in this guild without its bot user, as an administrator who authorizes it with the
     /// <c>applications.commands</c> scope alone: guild commands can be registered and interactions are received there.

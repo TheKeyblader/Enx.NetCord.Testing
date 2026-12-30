@@ -13,6 +13,7 @@ using Enx.NetCord.Testing.Rest.Routes.Polls;
 using Enx.NetCord.Testing.Rest.Routes.Reactions;
 using Enx.NetCord.Testing.Rest.Routes.Recipients;
 using Enx.NetCord.Testing.Rest.Routes.Roles;
+using Enx.NetCord.Testing.Rest.Routes.ScheduledEvents;
 using Enx.NetCord.Testing.Rest.Routes.Stickers;
 using Enx.NetCord.Testing.Rest.Routes.Threads;
 using Enx.NetCord.Testing.Rest.Routes.Typing;
@@ -42,6 +43,7 @@ internal static class RestRoutes
         .. RoleRoutes.Bindings,
         .. PinRoutes.Bindings,
         .. PollRoutes.Bindings,
+        .. ScheduledEventRoutes.Bindings,
         .. TypingRoutes.Bindings,
         .. BanRoutes.Bindings,
         .. RecipientRoutes.Bindings,

@@ -418,6 +418,39 @@ internal sealed class DiscordError
     public static DiscordError CannotExpireNonPollMessage() => new(HttpStatusCode.BadRequest, 520006, "Cannot expire a non-poll message");
 
     /// <summary>
+    /// 404 with code 10070: the guild has no such scheduled event. The code and message are documented; the status is a hypothesis (UR-239).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownGuildScheduledEvent() => new(HttpStatusCode.NotFound, 10070, "Unknown Guild Scheduled Event");
+
+    /// <summary>
+    /// 400 with code 30038: the guild already has 100 scheduled or active events. The code and message are documented; the status is a
+    /// hypothesis (UR-239).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError MaximumGuildScheduledEvents() =>
+        new(HttpStatusCode.BadRequest, 30038, "Maximum number of uncompleted guild scheduled events reached (100)");
+
+    /// <summary>
+    /// 400 with code 180000: a completed or canceled scheduled event is not updated. The code and message are documented; the status is a
+    /// hypothesis (UR-239).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError CannotUpdateFinishedEvent() => new(HttpStatusCode.BadRequest, 180000, "Cannot update a finished event");
+
+    private static DiscordError ScheduledEventFieldRequired(string field)
+    {
+        var errors = new FormErrors();
+        FormValidation.AddRequired(errors, field);
+        return InvalidFormBody(errors);
+    }
+
+    // The field errors of the scheduled events (ADR 0022). The codes of the two dates are reported by third parties; GUILD_SCHEDULED_EVENT_INVALID
+    // and its messages are invented (UR-239).
+    private static DiscordError InvalidScheduledEventField(string field, string message) =>
+        InvalidFormBody(new FormErrors().Add(field, "GUILD_SCHEDULED_EVENT_INVALID", message));
+
+    /// <summary>
     /// 400 with code 50068: a thread cannot be started from a message of this type. The code and message are documented; the status and the
     /// types concerned are hypotheses.
     /// </summary>
@@ -1013,6 +1046,31 @@ internal sealed class DiscordError
             StateFailureKind.PollExpired => PollExpired(),
             StateFailureKind.CannotEditPollMessage => CannotEditPollMessage(),
             StateFailureKind.NotAPollMessage => CannotExpireNonPollMessage(),
+            StateFailureKind.UnknownScheduledEvent => UnknownGuildScheduledEvent(),
+            StateFailureKind.TooManyScheduledEvents => MaximumGuildScheduledEvents(),
+            StateFailureKind.ScheduledEventFinished => CannotUpdateFinishedEvent(),
+            StateFailureKind.ScheduledEventFieldRequired => ScheduledEventFieldRequired(
+                failure.Field ?? throw new InvalidOperationException("A ScheduledEventFieldRequired failure carries its field.")
+            ),
+            StateFailureKind.ScheduledEventChannelNotAllowed => InvalidScheduledEventField(
+                "channel_id",
+                "An external event has no channel."
+            ),
+            StateFailureKind.ScheduledEventStartInPast => InvalidFormBody(
+                new FormErrors().Add("scheduled_start_time", "GUILD_SCHEDULED_EVENT_SCHEDULE_PAST", "Cannot schedule event in the past.")
+            ),
+            StateFailureKind.ScheduledEventEndBeforeStart => InvalidFormBody(
+                new FormErrors().Add(
+                    "scheduled_end_time",
+                    "GUILD_SCHEDULED_EVENT_SCHEDULE_INVALID",
+                    "Cannot schedule event to end before it starts."
+                )
+            ),
+            StateFailureKind.InvalidScheduledEventTransition => InvalidScheduledEventField("status", "This status change is not allowed."),
+            StateFailureKind.ScheduledEventFieldFrozen => InvalidScheduledEventField(
+                failure.Field ?? throw new InvalidOperationException("A ScheduledEventFieldFrozen failure carries its field."),
+                "This field cannot be changed once the event is active."
+            ),
 
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
             StateFailureKind.InvalidChannelType => InvalidChannelType(failure.Choices),
@@ -1114,6 +1172,9 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 520001) => PollExpired(),
             (HttpStatusCode.BadRequest, 520003) => CannotEditPollMessage(),
             (HttpStatusCode.BadRequest, 520006) => CannotExpireNonPollMessage(),
+            (HttpStatusCode.NotFound, 10070) => UnknownGuildScheduledEvent(),
+            (HttpStatusCode.BadRequest, 30038) => MaximumGuildScheduledEvents(),
+            (HttpStatusCode.BadRequest, 180000) => CannotUpdateFinishedEvent(),
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),
             (HttpStatusCode.Forbidden, 50021) => CannotDeleteSystemMessage(),
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),

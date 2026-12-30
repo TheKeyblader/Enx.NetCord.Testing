@@ -28,6 +28,35 @@ public sealed class SeededVoiceChannel
     /// <inheritdoc cref="SeededTextChannel.Invite"/>
     public string Invite(ulong inviterId, SeededInviteOptions? options = null) => SeedGuard.CreateInvite(_fake, Id, inviterId, options);
 
+    /// <summary>Creates a scheduled event hosted in this channel: a stage event in a stage channel, a voice event otherwise.</summary>
+    /// <remarks>
+    /// The fake never starts such an event by itself: see <see cref="SeededGuild.StartScheduledEvent"/>. No permission is checked and no
+    /// REST request is recorded.
+    /// </remarks>
+    /// <param name="name">The name, 1 to 100 characters.</param>
+    /// <param name="creatorId">The ID of a member of the guild.</param>
+    /// <param name="start">The scheduled start; it may be in the past.</param>
+    /// <param name="end">The scheduled end, after <paramref name="start"/>, or <see langword="null"/> for none.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="description">The description, 1 to 1000 characters, or <see langword="null"/> for none.</param>
+    /// <returns>The event ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A length is out of bounds, or <paramref name="id"/> is zero.</exception>
+    /// <exception cref="ArgumentException"><paramref name="end"/> is not after <paramref name="start"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel or the user does not exist, the user is not a member of the guild, the guild already has 100 scheduled or active events, or
+    /// the ID was already assigned. Nothing is written.
+    /// </exception>
+    public ulong ScheduledEvent(
+        string name,
+        ulong creatorId,
+        DateTimeOffset start,
+        DateTimeOffset? end = null,
+        ulong? id = null,
+        string? description = null
+    ) => SeedScheduledEvents.CreateInChannel(_fake, Id, name, creatorId, start, end, id, description);
+
     /// <summary>Makes a member join this channel, move to it from another voice channel of the guild, or change their self mute and deafen flags in it.</summary>
     /// <remarks>
     /// <para>

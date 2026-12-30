@@ -63,7 +63,8 @@ internal sealed partial class FakeDiscordState
             members.First(member => member.Member.UserId == botId),
             VoiceStatesOfUnderLock(guild.Id),
             PresencesOfUnderLock(guild.Id),
-            [.. ActiveThreadsUnderLock(guild).Where(thread => !IsUnseenByBotUnderLock(thread)).Select(SnapshotOfChannelUnderLock)]
+            [.. ActiveThreadsUnderLock(guild).Where(thread => !IsUnseenByBotUnderLock(thread)).Select(SnapshotOfChannelUnderLock)],
+            ListedScheduledEventsUnderLock(guild, _members[(guild.Id, botId)])
         );
     }
 
