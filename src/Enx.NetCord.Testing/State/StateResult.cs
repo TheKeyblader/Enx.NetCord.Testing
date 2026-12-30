@@ -236,6 +236,9 @@ internal enum StateFailureKind
     /// <summary>No live invite has this code, or it expired (M4-REST-03): 404 <c>10006</c>.</summary>
     UnknownInvite,
 
+    /// <summary>A seeded invite would be born expired: its creation instant and lifetime end before the clock. Only the seed sets the instant.</summary>
+    InviteAlreadyExpired,
+
     /// <summary>
     /// An edit sends components whose top level the stored message does not allow (M2-05D): 400 <c>50035</c> on <c>components</c> and
     /// <c>components.N.type</c>, carried by <see cref="StateFailure.Components"/> (codes and messages are the hypotheses of phase 1, UR-098).

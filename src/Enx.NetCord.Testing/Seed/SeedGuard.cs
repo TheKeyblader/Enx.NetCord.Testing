@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.Gateway;
@@ -643,10 +644,10 @@ internal static class SeedGuard
     /// <param name="options">The settings of the member, or <see langword="null"/> for none.</param>
     /// <returns>The user ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="username"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">A role of the options is <c>@everyone</c>.</exception>
+    /// <exception cref="ArgumentException">A role of the options is <c>@everyone</c>, or their invite code is empty.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, or the nickname or the timeout of the options is out of bounds.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild or a role does not exist, the member would be a timed out administrator, or the ID was already assigned.</exception>
+    /// <exception cref="InvalidOperationException">The guild or a role does not exist, the member would be a timed out administrator, the invite is not live, or the ID was already assigned.</exception>
     public static ulong CreateUserAndMember(FakeDiscord fake, ulong guildId, string username, ulong? id, SeededMemberOptions? options)
     {
         ArgumentNullException.ThrowIfNull(username);
@@ -655,7 +656,7 @@ internal static class SeedGuard
         fake.ThrowIfDisposed();
 
         var result = fake.State.CreateUserAndMember(StateCaller.Fixture, guildId, new CreateUserInput(username, id), fixture);
-        return UnwrapNewMember(result).UserId;
+        return UnwrapNewMember(result, guildId, fixture.InviteCode).UserId;
     }
 
     /// <summary>Validates the settings of a seeded member, then adds an existing user to the guild through the state, as the fixture caller.</summary>
@@ -664,18 +665,133 @@ internal static class SeedGuard
     /// <param name="userId">The user.</param>
     /// <param name="options">The settings of the member, or <see langword="null"/> for none.</param>
     /// <returns><paramref name="userId"/>.</returns>
-    /// <exception cref="ArgumentException">A role of the options is <c>@everyone</c>.</exception>
+    /// <exception cref="ArgumentException">A role of the options is <c>@everyone</c>, or their invite code is empty or given for the bot.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The nickname or the timeout of the options is out of bounds.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild, the user or a role does not exist, the user is already a member or banned, or the member would be a timed out administrator.</exception>
+    /// <exception cref="InvalidOperationException">The guild, the user or a role does not exist, the user is already a member or banned, the member would be a timed out administrator, or the invite is not live.</exception>
     public static ulong AddMember(FakeDiscord fake, ulong guildId, ulong userId, SeededMemberOptions? options)
     {
         var fixture = ReadMemberOptions(guildId, options);
+        if (fixture.InviteCode is not null && userId == fake.ApplicationId)
+        {
+            throw new ArgumentException("The bot does not join a guild through an invite: leave InviteCode null.", nameof(options));
+        }
+
         fake.ThrowIfDisposed();
 
-        var input = new AddMemberInput(guildId, userId, fixture.Nick, fixture.RoleIds, fixture.JoinedAt, fixture.TimedOutFor);
-        return UnwrapNewMember(fake.State.AddMember(StateCaller.Fixture, input)).UserId;
+        var input = new AddMemberInput(
+            guildId,
+            userId,
+            fixture.Nick,
+            fixture.RoleIds,
+            fixture.JoinedAt,
+            fixture.TimedOutFor,
+            fixture.InviteCode
+        );
+        return UnwrapNewMember(fake.State.AddMember(StateCaller.Fixture, input), guildId, fixture.InviteCode).UserId;
     }
+
+    /// <summary>Validates the arguments of a seeded invite and creates it through the state, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The channel.</param>
+    /// <param name="inviterId">The user who creates the invite.</param>
+    /// <param name="options">The settings, or <see langword="null"/> for the defaults of the route.</param>
+    /// <returns>The code of the invite.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The lifetime, the maximum uses or the uses are out of bounds.</exception>
+    /// <exception cref="ArgumentException">The invite would be born used up.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel or the inviter does not exist, or the invite would already be expired.</exception>
+    public static string CreateInvite(FakeDiscord fake, ulong channelId, ulong inviterId, SeededInviteOptions? options)
+    {
+        var maxAge = options?.MaxAge ?? TimeSpan.FromSeconds(FakeDiscordState.DefaultInviteMaxAge);
+        if (
+            maxAge < TimeSpan.Zero
+            || maxAge.Ticks % TimeSpan.TicksPerSecond != 0
+            || maxAge > TimeSpan.FromSeconds(FakeDiscordState.MaxInviteMaxAge)
+        )
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                maxAge,
+                $"An invite lasts a whole number of seconds, from 0 (it never expires) to {FakeDiscordState.MaxInviteMaxAge}."
+            );
+        }
+
+        var maxUses = options?.MaxUses ?? 0;
+        if (maxUses is < 0 or > FakeDiscordState.MaxInviteMaxUses)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                maxUses,
+                $"An invite is limited to {FakeDiscordState.MaxInviteMaxUses} uses at most; 0 means unlimited."
+            );
+        }
+
+        var uses = options?.Uses ?? 0;
+        if (uses < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), uses, "An invite cannot have been used a negative number of times.");
+        }
+
+        if (maxUses > 0 && uses >= maxUses)
+        {
+            throw new ArgumentException(
+                $"An invite used {uses} times out of {maxUses} no longer exists: seed fewer uses, then let a member join through it.",
+                nameof(options)
+            );
+        }
+
+        var input = new CreateInviteInput(
+            channelId,
+            inviterId,
+            (int)maxAge.TotalSeconds,
+            maxUses,
+            options?.Temporary ?? false,
+            Unique: true,
+            Uses: uses,
+            CreatedAt: options?.CreatedAt?.ToUniversalTime()
+        );
+        fake.ThrowIfDisposed();
+
+        var result = fake.State.CreateChannelInvite(StateCaller.Fixture, input);
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.InviteAlreadyExpired)
+        {
+            throw new InvalidOperationException(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"An invite created at {input.CreatedAt:O} that lasts {input.MaxAge} seconds is already expired at the clock of this fake."
+                )
+            );
+        }
+
+        return Unwrap(result).Invite.Code;
+    }
+
+    /// <summary>Deletes an invite of a guild through the state, as the fixture caller: the operation of <c>DELETE /invites/{code}</c>, with no REST request.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild the invite belongs to.</param>
+    /// <param name="code">The invite code.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="code"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The code is not a live invite of the guild.</exception>
+    public static void DeleteInvite(FakeDiscord fake, ulong guildId, string code)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        fake.ThrowIfDisposed();
+
+        var result = fake.State.DeleteInvite(StateCaller.Fixture, code, guildId);
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UnknownInvite)
+        {
+            throw NotALiveInvite(code, guildId);
+        }
+
+        Unwrap(result);
+    }
+
+    private static InvalidOperationException NotALiveInvite(string code, ulong guildId) =>
+        new(
+            $"Invite '{code}' is not a live invite of guild {guildId}: it does not exist, belongs to another guild, has expired or was used up."
+        );
 
     /// <summary>Replaces the roles of a member through the state, as the fixture caller: the operation of <c>PATCH /guilds/{guild_id}/members/{user_id}</c>, with no REST request.</summary>
     /// <param name="fake">The fake.</param>
@@ -935,9 +1051,15 @@ internal static class SeedGuard
         return values;
     }
 
-    /// <summary>Returns the new membership, or the seed-style error: the one refusal of a timeout at creation has its own message.</summary>
-    private static MemberSnapshot UnwrapNewMember(StateResult<MemberSnapshot> result)
+    /// <summary>Returns the new membership, or the seed-style error: a timeout at creation and a dead invite have their own messages.</summary>
+    private static MemberSnapshot UnwrapNewMember(StateResult<MemberSnapshot> result, ulong guildId, string? inviteCode)
     {
+        // Only a join through an invite can be refused for one.
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UnknownInvite)
+        {
+            throw NotALiveInvite(inviteCode!, guildId);
+        }
+
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.MissingPermissions)
         {
             throw new InvalidOperationException(
@@ -969,7 +1091,16 @@ internal static class SeedGuard
         var roles = options.RoleIds is null ? null : ReadMemberRoles(guildId, options.RoleIds, nameof(options));
         var nick = ReadMemberNickname(options.Nickname, nameof(options));
         var timeout = ReadMemberTimeout(options.TimedOutFor, nameof(options));
-        return new MemberFixture(roles, nick, timeout, options.JoinedAt);
+        var inviteCode = options.InviteCode;
+        if (inviteCode is { Length: 0 })
+        {
+            throw new ArgumentException(
+                "An invite code is not empty: leave InviteCode null for a member who joins without an invite.",
+                nameof(options)
+            );
+        }
+
+        return new MemberFixture(roles, nick, timeout, options.JoinedAt, inviteCode);
     }
 
     private static List<ulong> ReadMemberRoles(ulong guildId, IEnumerable<ulong> roleIds, string paramName)

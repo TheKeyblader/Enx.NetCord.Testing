@@ -501,6 +501,15 @@ public sealed class DiscordErrorTests
     }
 
     [Fact]
+    public void FromStateFailure_SeedOnlyExpiredInvite_HasNoCatalogError()
+    {
+        // Amendment 04H of ADR 0004: no request sets the creation instant of an invite, so no error code is invented for it.
+        Assert.Throws<NotSupportedException>(() =>
+            DiscordError.FromStateFailure(new StateFailure(StateFailureKind.InviteAlreadyExpired, 1))
+        );
+    }
+
+    [Fact]
     public void FromStateFailure_KindWithoutACatalogError_IsRejected()
     {
         Assert.Throws<NotSupportedException>(() =>

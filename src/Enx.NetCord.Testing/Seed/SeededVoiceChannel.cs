@@ -25,6 +25,9 @@ public sealed class SeededVoiceChannel
     /// <inheritdoc cref="SeededTextChannel.RemovePermissionOverwrite"/>
     public void RemovePermissionOverwrite(ulong targetId) => SeedGuard.RemovePermissionOverwrite(_fake, Id, targetId);
 
+    /// <inheritdoc cref="SeededTextChannel.Invite"/>
+    public string Invite(ulong inviterId, SeededInviteOptions? options = null) => SeedGuard.CreateInvite(_fake, Id, inviterId, options);
+
     /// <summary>Makes a member join this channel, move to it from another voice channel of the guild, or change their self mute and deafen flags in it.</summary>
     /// <remarks>
     /// <para>

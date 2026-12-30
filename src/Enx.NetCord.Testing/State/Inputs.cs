@@ -145,13 +145,15 @@ internal sealed record CreateRoleInput(
 // joined a year ago is a legitimate fixture. Unlike an ID it is not validated against the clock or the last
 // allocation, and it never feeds the allocator; null means "the clock's instant of this mutation".
 // TimedOutFor is a duration, not an instant: the state adds it to the instant of the mutation (amendment 04K of ADR 0004).
+// InviteCode is the live invite of the guild the user joins through (amendment 04H of ADR 0004); no route passes it.
 internal sealed record AddMemberInput(
     ulong GuildId,
     ulong UserId,
     string? Nick = null,
     IReadOnlyList<ulong>? RoleIds = null,
     DateTimeOffset? JoinedAt = null,
-    TimeSpan? TimedOutFor = null
+    TimeSpan? TimedOutFor = null,
+    string? InviteCode = null
 );
 
 internal sealed record CreateMessageInput(

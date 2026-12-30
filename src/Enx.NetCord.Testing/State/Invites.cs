@@ -6,7 +6,8 @@ namespace Enx.NetCord.Testing.State;
 
 /// <summary>
 /// An invite to a guild channel, keyed by its code. It leaves the state when it is deleted, when it expires (the state forgets it the next
-/// time any invite operation runs) and when its channel is removed. Nothing accepts an invite yet, so <see cref="Uses"/> stays at zero.
+/// time an invite operation runs), when its channel is removed and when a new member uses it for the last time. No route accepts an
+/// invite: <see cref="Uses"/> grows only when the seed adds a member through it, or starts where the seed says.
 /// </summary>
 /// <param name="code">The invite code.</param>
 /// <param name="guildId">The guild.</param>
@@ -44,9 +45,20 @@ internal sealed class InviteEntity(
     internal ulong? TargetApplicationId { get; set; }
 
     /// <summary>Gets the instant the invite stops working, or <see langword="null"/> when it never expires.</summary>
-    internal DateTimeOffset? ExpiresAt => MaxAge == 0 ? null : CreatedAt.AddSeconds(MaxAge);
+    internal DateTimeOffset? ExpiresAt => ExpiryOf(CreatedAt, MaxAge);
 
     internal bool IsExpiredAt(DateTimeOffset now) => ExpiresAt is { } expiresAt && now >= expiresAt;
+
+    // A seeded creation instant may be any future one: the end of the lifetime stops at the last instant there is.
+    internal static DateTimeOffset? ExpiryOf(DateTimeOffset createdAt, int maxAge)
+    {
+        if (maxAge == 0)
+        {
+            return null;
+        }
+
+        return createdAt > DateTimeOffset.MaxValue.AddSeconds(-maxAge) ? DateTimeOffset.MaxValue : createdAt.AddSeconds(maxAge);
+    }
 
     internal InviteSnapshot ToSnapshot() =>
         new(
@@ -134,8 +146,9 @@ internal sealed record InviteCreated(long Number, InviteSnapshot Invite, UserSna
 }
 
 /// <summary>
-/// An invite was deleted (the Gateway turns it into <c>INVITE_DELETE</c>): by <c>DELETE /invites/{code}</c>, or with its channel, just before the
-/// <see cref="ChannelDeleted"/> (hypothesis, UR-088). An invite that expires is forgotten without a fact (hypothesis, UR-088).
+/// An invite was deleted (the Gateway turns it into <c>INVITE_DELETE</c>): by <c>DELETE /invites/{code}</c> or the seed, with its channel, just
+/// before the <see cref="ChannelDeleted"/> (hypothesis, UR-088), or by its last use, just before the <see cref="MemberAdded"/> (hypothesis,
+/// UR-230). An invite that expires is forgotten without a fact (hypothesis, UR-088).
 /// </summary>
 /// <param name="Number">The change number.</param>
 /// <param name="Invite">The invite as it was.</param>
@@ -143,7 +156,7 @@ internal sealed record InviteDeleted(long Number, InviteSnapshot Invite) : State
 
 /// <summary>A request to create an invite for a guild channel.</summary>
 /// <param name="ChannelId">The channel.</param>
-/// <param name="InviterId">The user who creates the invite (the bot, from REST).</param>
+/// <param name="InviterId">The user who creates the invite (the bot, from REST; any user, from the seed).</param>
 /// <param name="MaxAge">The lifetime in seconds (0 for never).</param>
 /// <param name="MaxUses">The most uses (0 for unlimited).</param>
 /// <param name="Temporary">Whether the invite grants temporary membership.</param>
@@ -151,7 +164,9 @@ internal sealed record InviteDeleted(long Number, InviteSnapshot Invite) : State
 /// <param name="TargetType">The type of target (1 or 2), or <see langword="null"/> for none.</param>
 /// <param name="TargetUserId">The user whose stream the invite shows (target type 1).</param>
 /// <param name="TargetApplicationId">The embedded application the invite opens (target type 2).</param>
-/// <param name="RoleIds">The roles the invite would give; judged against the permissions of the bot and not stored (nothing accepts an invite yet).</param>
+/// <param name="RoleIds">The roles the invite would give; judged against the permissions of the bot and not stored (no route accepts an invite).</param>
+/// <param name="Uses">The uses the invite starts with; seed only.</param>
+/// <param name="CreatedAt">When the invite was created, or <see langword="null"/> for the clock's instant; seed only.</param>
 internal sealed record CreateInviteInput(
     ulong ChannelId,
     ulong InviterId,
@@ -162,5 +177,7 @@ internal sealed record CreateInviteInput(
     int? TargetType = null,
     ulong? TargetUserId = null,
     ulong? TargetApplicationId = null,
-    ImmutableArray<ulong> RoleIds = default
+    ImmutableArray<ulong> RoleIds = default,
+    int Uses = 0,
+    DateTimeOffset? CreatedAt = null
 );

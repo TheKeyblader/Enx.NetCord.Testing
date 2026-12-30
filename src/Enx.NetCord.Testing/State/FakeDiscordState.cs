@@ -346,9 +346,11 @@ internal sealed partial class FakeDiscordState
     /// Creates a user and its membership of an existing guild in one commit (two ordered changes,
     /// <see cref="UserCreated"/> then <see cref="MemberAdded"/>). The member is born with what <paramref name="fixture"/> says:
     /// no <see cref="MemberUpdated"/> follows. An unknown guild, a role that is not of the guild
-    /// (<see cref="StateFailureKind.UnknownRole"/>), the managed role of the bot (<see cref="StateFailureKind.ManagedRole"/>) and a timed out
-    /// administrator (<see cref="StateFailureKind.MissingPermissions"/>) fail before anything is allocated or written; an unavailable ID
-    /// throws before any write.
+    /// (<see cref="StateFailureKind.UnknownRole"/>), the managed role of the bot (<see cref="StateFailureKind.ManagedRole"/>), a timed out
+    /// administrator (<see cref="StateFailureKind.MissingPermissions"/>) and an invite that is not live
+    /// (<see cref="StateFailureKind.UnknownInvite"/>) fail before anything is allocated or written; an unavailable ID throws before any
+    /// write. With <see cref="MemberFixture.InviteCode"/> the invite is used in the same commit (<see cref="UseInviteUnderLock"/>),
+    /// between the two changes.
     /// </summary>
     internal StateResult<MemberSnapshot> CreateUserAndMember(
         StateCaller caller,
@@ -378,7 +380,13 @@ internal sealed partial class FakeDiscordState
             }
 
             var now = ReadClock();
+            if (CheckJoinInviteUnderLock(guild, membership.InviteCode, now, out var invite) is { } deadInvite)
+            {
+                return deadInvite;
+            }
+
             var user = AddUserUnderLock(input, now);
+            UseInviteUnderLock(invite);
             var member = StoreMemberUnderLock(guild, user.Id, membership, now);
 
             var snapshot = member.ToSnapshot();
@@ -755,13 +763,20 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Makes an existing user join a guild. Every refusal comes before the first write, in this order: the guild, the user, a ban,
     /// an existing membership, the first role that is not of the guild, the managed role of the bot
-    /// (<see cref="StateFailureKind.ManagedRole"/>), then a timeout of an administrator. A single <see cref="MemberAdded"/> carries the member
-    /// as born (followed by <see cref="BotJoinedGuild"/> for the bot).
+    /// (<see cref="StateFailureKind.ManagedRole"/>), a timeout of an administrator, then an invite that is not live
+    /// (<see cref="StateFailureKind.UnknownInvite"/>). A single <see cref="MemberAdded"/> carries the member
+    /// as born (followed by <see cref="BotJoinedGuild"/> for the bot), after the <see cref="InviteDeleted"/> of an invite this arrival used up.
     /// </summary>
     internal StateResult<MemberSnapshot> AddMember(StateCaller caller, AddMemberInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var fixture = new MemberFixture(input.RoleIds?.ToArray(), input.Nick, input.TimedOutFor, input.JoinedAt); // copy: the caller's list may change under us
+        var fixture = new MemberFixture(
+            input.RoleIds?.ToArray(), // copy: the caller's list may change under us
+            input.Nick,
+            input.TimedOutFor,
+            input.JoinedAt,
+            input.InviteCode
+        );
 
         lock (_gate)
         {
@@ -793,6 +808,11 @@ internal sealed partial class FakeDiscordState
             }
 
             var now = ReadClock();
+            if (CheckJoinInviteUnderLock(guild, membership.InviteCode, now, out var invite) is { } deadInvite)
+            {
+                return deadInvite;
+            }
+
             if (user.Id == _botId)
             {
                 // Before the guild is one of the bot's: GUILD_CREATE then shows the due threads already archived, and no THREAD_UPDATE
@@ -801,6 +821,7 @@ internal sealed partial class FakeDiscordState
                 RunDeadlinesUnderLock(guild, ref instant);
             }
 
+            UseInviteUnderLock(invite);
             var member = StoreMemberUnderLock(guild, user.Id, membership, now);
 
             var snapshot = member.ToSnapshot();

@@ -1,0 +1,146 @@
+using System.Collections.Concurrent;
+using NetCord;
+using NetCord.Gateway;
+using Xunit;
+using static Enx.NetCord.Testing.Tests.Rest.Invites.InvitesTestSupport;
+
+namespace Enx.NetCord.Testing.Tests.Facade;
+
+/// <summary>What the Gateway sends for a seeded invite, its revocation and the members who join through it (amendment 04H of ADR 0004).</summary>
+public sealed class SeedInviteGatewayTests
+{
+    private const GatewayIntents Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers | GatewayIntents.GuildInvites;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task<GatewayClient> StartAsync(FakeDiscord discord)
+    {
+        var client = discord.CreateGatewayClient(new() { Intents = Intents });
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        await discord.Gateway.FlushAsync(Ct);
+        return client;
+    }
+
+    /// <summary>Records the invite and member arrival events of a client, in order.</summary>
+    private static ConcurrentQueue<string> Observe(GatewayClient client)
+    {
+        var events = new ConcurrentQueue<string>();
+        client.InviteCreate += invite =>
+        {
+            events.Enqueue($"create {invite.Code}");
+            return default;
+        };
+        client.InviteDelete += args =>
+        {
+            events.Enqueue($"delete {args.InviteCode}");
+            return default;
+        };
+        client.GuildUserAdd += user =>
+        {
+            events.Enqueue($"join {user.Id}");
+            return default;
+        };
+        return events;
+    }
+
+    [Fact, Parity("INVITE_CREATE")]
+    public async Task Invite_Seeded_IsAnnouncedWithItsSettings()
+    {
+        await using var discord = CreateWithClock(out _);
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        using var client = await StartAsync(discord);
+        var created = new ConcurrentQueue<Invite>();
+        client.InviteCreate += invite =>
+        {
+            created.Enqueue(invite);
+            return default;
+        };
+
+        var code = general.Invite(
+            alice,
+            new()
+            {
+                MaxAge = TimeSpan.FromHours(1),
+                MaxUses = 5,
+                Temporary = true,
+            }
+        );
+        await discord.Gateway.FlushAsync(Ct);
+
+        // The uses of the event are not looked at here: M4-REST-03E will make them the constant 0.
+        var invite = Assert.Single(created);
+        Assert.Equal((code, (ulong?)guild.Id, general.Id), (invite.Code, invite.GuildId, invite.ChannelId));
+        Assert.Equal((alice, 3600, 5, true), (invite.Inviter!.Id, invite.MaxAge, invite.MaxUses, invite.Temporary));
+    }
+
+    [Fact, Parity("INVITE_DELETE"), Parity("GUILD_MEMBER_ADD")]
+    // The event of an exhausted invite and its place are hypotheses (UR-230).
+    public async Task Member_LastUseOfAnInvite_InviteDeleteThenGuildMemberAdd()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var code = guild.TextChannel("general").Invite(discord.ApplicationId, new() { MaxUses = 2 });
+        var bob = discord.Seed.User("bob");
+        using var client = await StartAsync(discord);
+        var events = Observe(client);
+
+        var carol = guild.Member("carol", options: new() { InviteCode = code });
+        guild.Member(bob, new() { InviteCode = code });
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([$"join {carol}", $"delete {code}", $"join {bob}"], events);
+    }
+
+    [Fact, Parity("INVITE_DELETE")]
+    public async Task DeleteInvite_Seeded_IsAnnounced()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var code = guild.TextChannel("general").Invite(discord.ApplicationId);
+        using var client = await StartAsync(discord);
+        var events = Observe(client);
+
+        guild.DeleteInvite(code);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([$"delete {code}"], events);
+    }
+
+    [Fact, Parity("INVITE_CREATE"), Parity("INVITE_DELETE"), Parity("GUILD_MEMBER_ADD")]
+    public async Task Invites_BotWithoutManageChannels_OnlyTheArrivalIsReceived()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: Permissions.ViewChannel);
+        var general = guild.TextChannel("general");
+        using var client = await StartAsync(discord);
+        var events = Observe(client);
+
+        var revoked = general.Invite(guild.OwnerId);
+        guild.DeleteInvite(revoked);
+        var code = general.Invite(guild.OwnerId, new() { MaxUses = 1 });
+        var bob = guild.Member("bob", options: new() { InviteCode = code });
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([$"join {bob}"], events);
+    }
+
+    [Fact, Parity("INVITE_CREATE"), Parity("INVITE_DELETE")]
+    public async Task Invites_GuildWithoutTheBot_AreNotReceived()
+    {
+        await using var discord = FakeDiscord.Create();
+        var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
+        var general = elsewhere.TextChannel("general");
+        using var client = await StartAsync(discord);
+        var events = Observe(client);
+
+        var code = general.Invite(elsewhere.OwnerId, new() { MaxUses = 1 });
+        elsewhere.Member("bob", options: new() { InviteCode = code });
+        elsewhere.DeleteInvite(general.Invite(elsewhere.OwnerId));
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Empty(events);
+    }
+}

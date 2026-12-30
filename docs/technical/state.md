@@ -116,7 +116,7 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
 | `VoiceStateUpdated` | arrivée, changement ou départ d'un salon vocal ou stage (voir « États vocaux ») |
 | `PresenceUpdated` | `SetPresence` qui change une présence, un fait par guilde de l'utilisateur (voir « Présences ») |
 | `BanAdded`, `BanUpdated`, `BanRemoved` | bans (voir « Bans ») |
-| `InviteCreated`, `InviteDeleted` | invitation créée ; supprimée par son code ou avec son salon (voir « Invitations ») |
+| `InviteCreated`, `InviteDeleted` | invitation créée ; supprimée par son code, avec son salon ou à sa dernière utilisation (voir « Invitations ») |
 | `MessageCreated`, `MessageEdited`, `MessageDeleted`, `MessagesBulkDeleted` | messages ; `MessageDeleted.IsEphemeral` distingue une réponse éphémère, dont le fait ne porte que des IDs |
 | `ChannelPinsUpdated` | pin, unpin, message créé épinglé |
 | `ReactionAdded`, `ReactionRemoved`, `ReactionsCleared`, `ReactionEmojiCleared`, `TypingStarted` | réactions et saisie |
@@ -2003,9 +2003,12 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 (`InviteEntity`, `InviteSnapshot`, `InviteDetails`, faits, `CreateInviteInput`) et `FakeDiscordState.Invites.cs`.
 
 - **`InviteEntity`** : `Code`, `GuildId`, `ChannelId`, `InviterId`, `MaxAge`, `MaxUses`, `Temporary`, `CreatedAt`
-  (ces champs sont fixés à la création), `Uses` (toujours 0 : rien n'accepte encore une invitation), `TargetType`,
-  `TargetUserId`, `TargetApplicationId`. `ExpiresAt` = `CreatedAt + MaxAge` s, `null` quand `MaxAge` est 0 ;
-  `IsExpiredAt(now)` est vrai à `now >= ExpiresAt`. `InviteDetails` joint ce que les routes rendent (guilde, salon,
+  (ces champs sont fixés à la création), `Uses`, `TargetType`,
+  `TargetUserId`, `TargetApplicationId`. Aucune route n'accepte une invitation : `Uses` part de 0, ou de la valeur
+  donnée par le seed, et ne croît qu'à l'adhésion d'un membre par le seed (« Invitations par le seed »).
+  `ExpiresAt` = `CreatedAt + MaxAge` s (`InviteEntity.ExpiryOf`, qui plafonne à `DateTimeOffset.MaxValue` pour un
+  `CreatedAt` lointain), `null` quand `MaxAge` est 0 ; `IsExpiredAt(now)` est vrai à `now >= ExpiresAt`.
+  `InviteDetails` joint ce que les routes rendent (guilde, salon,
   inviteur, utilisateur cible, nombre de membres), pris sous un seul verrou ; `MetadataHidden` dit que le lecteur
   n'a pas droit aux métadonnées.
 - **Expiration paresseuse** : chaque opération d'invitation commence par `PurgeExpiredInvitesUnderLock(now)`
@@ -2019,10 +2022,12 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   (50024) ; texte, annonces, voix, stage, forum et media sont invitables. La guilde se résout avec le profil
   `Denied`, puis exige `MANAGE_GUILD` ou `VIEW_AUDIT_LOG` ; sans `MANAGE_GUILD`, chaque invitation est marquée
   `MetadataHidden`.
-- **`CreateChannelInvite(caller, CreateInviteInput)`** : refus dans l'ordre, salon invitable, cible
+- **`CreateChannelInvite(caller, CreateInviteInput)`** : refus dans l'ordre, salon invitable, inviteur inconnu
+  (`UnknownUser`, atteint par le seed seul), cible
   (`TargetType` sur un salon qui n'est pas de la famille voix ⇒ `CannotExecuteOnChannelType` ; `TargetUserId`
   inconnu ⇒ `UnknownUser`), rôles (`CheckInviteRolesUnderLock` : avec des `RoleIds`, `MANAGE_ROLES` dans la guilde
-  puis `CheckRoleBelowBotUnderLock` sur chacun ; ils ne sont pas stockés), puis, **sans** `Unique`, la
+  puis `CheckRoleBelowBotUnderLock` sur chacun ; ils ne sont pas stockés), invitation déjà échue à son `CreatedAt`
+  (`InviteAlreadyExpired`, seed seul), puis, **sans** `Unique`, la
   réutilisation : la plus ancienne invitation **vivante** de
   même salon, inviteur, `MaxAge`, `MaxUses`, `Temporary` et cible, dont `Uses < MaxUses` (ou `MaxUses` 0), est
   rendue telle quelle, **sans fait**. Sinon `NextInviteCode` alloue un ID du générateur de Snowflakes
@@ -2033,7 +2038,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   à la guilde. `caller` est contrôlé (`Fixture` ou `Bot`) mais ne restreint rien ; il existe pour que la route
   reste dans la règle d'isolation de `RestIsolationTests` (toute opération appelée depuis `Rest/` prend un
   `StateCaller`).
-- **`DeleteInvite(caller, code)`** : `UnknownInvite`, puis l'accès à la guilde de l'invitation (profil `Denied` :
+- **`DeleteInvite(caller, code, expectedGuildId)`** : `UnknownInvite` (code inconnu, expiré, ou d'une autre guilde
+  que `expectedGuildId`, que seul le seed passe), puis l'accès à la guilde de l'invitation (profil `Denied` :
   `MissingAccess` si le bot n'en est plus membre), puis `MANAGE_CHANNELS` dans le salon de l'invitation ou
   `MANAGE_GUILD` dans la guilde (`MissingPermissions`), puis suppression et `InviteDeleted(Invite)`. Rend
   l'invitation telle qu'elle était.
@@ -2046,8 +2052,7 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
     chacune (`DeleteInvitesOfChannelUnderLock`) ou sans fait, ce choix reste à faire avec elle.
   - Catégorie : elle n'a pas d'invitation, ses enfants gardent les leurs.
   - Départ du bot : la guilde, ses salons et ses invitations restent ; aucun `InviteDeleted`.
-- `FindInvite(code)` : lecture sans contrôle, pour les tests (jamais depuis `Rest/`). Pas de seed d'invitation
-  (API publique à décider par l'`architect`).
+- `FindInvite(code)` : lecture sans contrôle, pour les tests (jamais depuis `Rest/`).
 - Faits : `InviteCreated` ⇒ `INVITE_CREATE`, `InviteDeleted` ⇒ `INVITE_DELETE` ([`gateway.md`](gateway.md),
   « Invitations »). Permissions : ordre et hypothèses dans [`rest-validation.md`](rest-validation.md),
   « Permissions ».
@@ -3173,7 +3178,8 @@ prépare ses lectures par le seed. `Gateway/GuildDispatchTests` (dispatch sans i
 Types publics : `DiscordSeed` (`FakeDiscord.Seed`), `SeededGuild`, `SeededCategory`, `SeededTextChannel`
 (texte et annonces), `SeededVoiceChannel` (voix et stage), `SeededForumChannel` (forum et media), `SeededDMChannel`,
 `SeededChannelOptions`, `SeededMessageOptions`, `SeededMemberOptions`, `SeededRoleOptions`,
-`SeededVoiceStateOptions`, `SeededPresenceOptions`, `SeededActivity`, `GuildFeatures`. Décisions : ADR 0004
+`SeededVoiceStateOptions`, `SeededPresenceOptions`, `SeededActivity`, `SeededInviteOptions`, `GuildFeatures`.
+Décisions : ADR 0004
 et ses amendements, ADR 0013, 0014 et 0018.
 
 - Une poignée garde le fake et un ID (et, pour `SeededGuild`, l'ID du propriétaire, fixé à la création : le
@@ -3200,8 +3206,10 @@ et ses amendements, ADR 0013, 0014 et 0018.
 | `SeededGuild.Category`, `TextChannel`, `AnnouncementChannel`, `VoiceChannel`, `StageChannel`, `ForumChannel`, `MediaChannel` | `CreateGuildChannel` | `ChannelCreated` | voir « Seed des salons » |
 | `SeededGuild.Role(name, id, options)` | `CreateRole` | `RoleCreated` | guilde disparue, 250 rôles, ID attribué (« Permissions d'un rôle par le seed ») |
 | `SeededGuild.SetRolePermissions(roleId, permissions)` | `UpdateGuildRole` | `RoleUpdated` si les bits changent | guilde disparue, rôle inconnu ou d'une autre guilde |
-| `SeededGuild.Member(username, id, options)` | `CreateUserAndMember` | `UserCreated`, `MemberAdded` | `ArgumentException` / `ArgumentOutOfRangeException` : options (« Rôles, pseudo et timeout d'un membre ») ; guilde disparue, rôle inconnu, administrateur en timeout, ID attribué ; rien n'est créé |
-| `SeededGuild.Member(userId, options)` | `AddMember` | `MemberAdded` (+ `BotJoinedGuild` pour le bot) | les mêmes arguments ; utilisateur ou rôle inconnu, déjà membre (le bot d'une guilde créée avec lui, le propriétaire), banni, administrateur en timeout |
+| `SeededGuild.Member(username, id, options)` | `CreateUserAndMember` | `UserCreated`, `InviteDeleted` si l'invitation est épuisée, `MemberAdded` | `ArgumentException` / `ArgumentOutOfRangeException` : options (« Rôles, pseudo et timeout d'un membre », `InviteCode` vide) ; guilde disparue, rôle inconnu, administrateur en timeout, invitation qui n'est pas vivante, ID attribué ; rien n'est créé |
+| `SeededGuild.Member(userId, options)` | `AddMember` | `InviteDeleted` si l'invitation est épuisée, `MemberAdded` (+ `BotJoinedGuild` pour le bot) | les mêmes arguments, `InviteCode` pour le bot ; utilisateur ou rôle inconnu, déjà membre (le bot d'une guilde créée avec lui, le propriétaire), banni, administrateur en timeout, invitation qui n'est pas vivante |
+| `Invite(inviterId, options)` (salons texte, annonces, voix, stage, forum, media) | `CreateChannelInvite` | `InviteCreated` | voir « Invitations par le seed » |
+| `SeededGuild.DeleteInvite(code)` | `DeleteInvite` | `InviteDeleted` | code qui n'est pas une invitation vivante de la guilde |
 | `SeededGuild.Ban(userId, reason)` | `BanGuildUser`, sans purge | `MemberRemoved` si membre, puis `BanAdded` (`BanUpdated` si la raison change) | `ArgumentException` : le bot (le seed ne lève pas de ban) ; `InvalidOperationException` : guilde ou utilisateur inconnu, propriétaire |
 | `SeededGuild.RemoveMember(userId)` | `RemoveGuildMember` | `MemberRemoved` | guilde ou utilisateur inconnu, non membre (jamais entré, déjà retiré, banni), propriétaire (bot compris) |
 | `SeededGuild.SetMemberRoles(userId, roleIds)` | `UpdateGuildMember` | `MemberUpdated` si l'ensemble change | `ArgumentException` : `@everyone` ; guilde, utilisateur ou rôle inconnu, non-membre |
@@ -3911,12 +3919,11 @@ jugé d'abord ; édition, suppression, réaction, pin et saisie acceptés ; envo
 | édition, suppression, réaction, pin et saisie non refusés ; écritures par jeton d'interaction non refusées | hypothèse | UR-230 |
 | `50278` jamais produit ; group DM non concerné | décision (aucune source sur leur emploi) | UR-230 |
 
-### Invitations par le seed — à implémenter (M4-REST-03D, 03E)
+### Invitations par le seed
 
 Décision : [amendement 04H de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04h--invitations-par-le-seed)
-(statut « Proposé »). Rien n'est livré ; l'état des invitations tel qu'il est : « Invitations », plus haut. M4-REST-03D
-(rest-implementer) : état et seed, tout ce qui suit sauf la ligne de la traduction Gateway ; M4-REST-03E (gateway-implementer,
-après 03D) : `uses` à 0 dans `INVITE_CREATE` (« Lectures et Gateway »).
+(statut « Proposé »). L'état des invitations : « Invitations », plus haut. Il reste à implémenter la traduction de `uses`
+dans `INVITE_CREATE` (M4-REST-03E, « Lectures et Gateway »).
 
 **Surface publique** :
 
@@ -3937,7 +3944,7 @@ public void DeleteInvite(string code);
 **`SeedGuard.CreateInvite(fake, channelId, inviterId, options)`**, arguments avant l'état (un seul refus rendu, `paramName`
 `options`) :
 
-| Étape | Refus | Message |
+| Cas | Refus | Message |
 | --- | --- | --- |
 | `MaxAge` négatif, non entier en secondes ou au-delà de `FakeDiscordState.MaxInviteMaxAge` | `ArgumentOutOfRangeException` | « An invite lasts a whole number of seconds, from 0 (it never expires) to 5184000. » |
 | `MaxUses` hors de 0 à `MaxInviteMaxUses` | `ArgumentOutOfRangeException` | « An invite is limited to 100 uses at most; 0 means unlimited. » |
@@ -3948,26 +3955,30 @@ Puis `fake.ThrowIfDisposed()` et `CreateChannelInvite(StateCaller.Fixture, …)`
 
 **État** (`State/Invites.cs`, `FakeDiscordState.Invites.cs`) :
 
-- `CreateInviteInput` gagne `Uses = 0` et `CreatedAt = null` (rangé en UTC ; nul = l'horloge). Le seed passe `Unique: true` :
-  jamais de réutilisation. `IsSimilarInvite` ne change pas : un `POST` du bot sans `unique` peut donc rendre une invitation
-  seedée **du bot**, de mêmes réglages et encore utilisable.
+- `CreateInviteInput` porte `Uses` (0 par défaut) et `CreatedAt` (rangé en UTC ; nul = l'horloge), que seul le seed donne.
+  Le seed passe `Unique: true` : jamais de réutilisation. `IsSimilarInvite` ne distingue pas l'origine : un `POST` du bot
+  sans `unique` peut rendre une invitation seedée **du bot**, de mêmes réglages et encore utilisable.
 - `CreateChannelInvite` : l'inviteur inconnu ⇒ `UnknownUser`, pour tout appelant, après le salon et avant la cible (par REST
-  c'est toujours le bot : inatteignable). Une invitation déjà échue (`IsExpiredAt(now)` avec le `CreatedAt` donné) ⇒
+  c'est toujours le bot : inatteignable). Une invitation déjà échue (`now >= InviteEntity.ExpiryOf(createdAt, maxAge)`) ⇒
   `StateFailureKind.InviteAlreadyExpired`, propre au seed, sans fabrique `DiscordError`, avant toute allocation ; message du
-  seed : « An invite created at {createdAt:O} that lasts {maxAge} seconds is already expired at the clock of this fake. ».
-  Un `CreatedAt` **postérieur** à l'horloge est accepté, sans contrôle : `created_at` le rend tel quel et `ExpiresAt` court
-  depuis lui. Le code vient de `NextInviteCode(now)` : **un ID du générateur est consommé**, comme par la route. `Fixture` saute les
-  permissions ; les refus de type de `ResolveInvitableChannel` restent pour tout appelant.
-- **Adhésion par une invitation** : `AddMemberInput` et l'entrée de `CreateUserAndMember` gagnent `InviteCode`. Contrôle commun,
-  sous le verrou, **après** les refus existants (accès, `UnknownUser`, `UserBanned`, `MemberAlreadyExists`, rôles, administrateur
-  en timeout) et avant toute écriture ou allocation : `PurgeExpiredInvitesUnderLock(now)`, puis invitation absente ou d'une
-  autre guilde ⇒ `UnknownInvite`. Écriture, dans le commit de l'adhésion : `Uses + 1` ; si `MaxUses > 0` et `Uses == MaxUses`,
+  seed (culture invariante) : « An invite created at {createdAt:O} that lasts {maxAge} seconds is already expired at the clock
+  of this fake. ». Un `CreatedAt` **postérieur** à l'horloge est accepté, sans contrôle : `created_at` le rend tel quel et
+  `ExpiresAt` court depuis lui. Le code vient de `NextInviteCode(now)` : **un ID du générateur est consommé**, comme par la
+  route. `Fixture` saute les permissions ; les refus de type de `ResolveInvitableChannel` restent pour tout appelant.
+- **Adhésion par une invitation** : `AddMemberInput` et `MemberFixture` (l'entrée de `CreateUserAndMember`) portent
+  `InviteCode`. Contrôle commun, `CheckJoinInviteUnderLock`, sous le verrou, **après** les refus existants (accès,
+  `UnknownUser`, `UserBanned`, `MemberAlreadyExists`, rôles, administrateur en timeout) et avant toute écriture ou
+  allocation : `PurgeExpiredInvitesUnderLock(now)`, puis invitation absente ou d'une autre guilde ⇒ `UnknownInvite`.
+  Écriture, dans le commit de l'adhésion, par `UseInviteUnderLock` : `Uses + 1` ; si `MaxUses > 0` et `Uses >= MaxUses`,
   l'invitation sort de `_invites`. Faits, dans l'ordre : `UserCreated` (utilisateur nouveau), `InviteDeleted` (épuisement
   seulement, avec le `Uses` final), `MemberAdded`. Aucune route ne passe `InviteCode`. `MemberEntity` ne garde pas le code :
-  `source_invite_code`, `join_source_type` et `inviter_id` de `POST /guilds/{guild_id}/members-search` ne changent pas.
+  `source_invite_code`, `join_source_type` et `inviter_id` de `POST /guilds/{guild_id}/members-search` n'en dépendent pas.
+  `Uses` plafonne à `int.MaxValue`.
+- **Limite : les rôles d'une invitation.** Les `role_ids` d'une invitation créée par `POST /channels/{channel_id}/invites`
+  ne sont pas stockés : le membre qui entre par elle ne les reçoit pas, alors que Discord les donne. Leur attribution reste à
+  implémenter (M4-REST-03F) ; en attendant, le test les donne par `SeededMemberOptions.RoleIds`.
 - **`DeleteInvite`** reçoit la guilde attendue du seed (`expectedGuildId`, nul par REST) : invitation d'une autre guilde ⇒
   `UnknownInvite`. `Fixture` passe l'accès et la permission.
-- `InviteEntity.Uses` n'est plus « toujours 0 » : commentaires de `Invites.cs` et paragraphe « Invitations » à reprendre.
 
 **Seed, côté membre et révocation** :
 
@@ -3981,29 +3992,22 @@ Puis `fake.ThrowIfDisposed()` et `CreateChannelInvite(StateCaller.Fixture, …)`
 Un refus à l'adhésion ne crée ni utilisateur ni membre et ne consomme aucun ID.
 
 **Lectures et Gateway** : `uses` réel dans `GET /channels/{channel_id}/invites` et `GET /guilds/{guild_id}/invites` (masqué
-sans `MANAGE_GUILD`, comme aujourd'hui) ; `approximate_member_count` suit l'adhésion. `InviteDeleted` passe par la règle de
+sans `MANAGE_GUILD`) ; `approximate_member_count` suit l'adhésion. `InviteDeleted` passe par la règle de
 permission existante (« Ce que la Gateway dit au bot »), sans code Gateway. **`INVITE_CREATE` (M4-REST-03E,
-gateway-implementer)** : `InviteDispatches.CreateOf` écrit aujourd'hui `invite.Uses` ; il doit écrire la constante `0`
-(`gateway-events.mdx` : « always will be 0 »), seule ligne de code Gateway du lot, avec son test (vrai `GatewayClient`,
-invitation seedée à `Uses = 41` : l'event porte 0, la liste REST 41) et la note de [`gateway.md`](gateway.md), « Invitations ».
-Tant que 03E n'est pas livrée, l'event d'une invitation seedée déjà utilisée porte son compteur : écart à noter par 03D dans la
-ligne `INVITE_CREATE` de la parité.
+gateway-implementer), à implémenter** : `InviteDispatches.CreateOf` écrit `invite.Uses`, donc le compteur d'une
+invitation seedée déjà utilisée ; il doit écrire la constante `0` (`gateway-events.mdx` : « always will be 0 »), seule ligne
+de code Gateway du lot, avec son test (vrai `GatewayClient`, invitation seedée à `Uses = 41` : l'event porte 0, la liste
+REST 41) et la note de [`gateway.md`](gateway.md), « Invitations ».
 
-**Tests attendus** : `Facade/SeedInviteTests` (chaque réglage relu par un vrai `RestClient`, les six types de salon, bornes,
-invitation née épuisée ou échue, inviteur inconnu, inviteur non membre, invitation du bot réutilisée par son `POST`, un ID
-consommé, rien au journal, guilde sans le bot), `Facade/SeedInviteJoinTests` (`uses` + 1 par les deux `Member`, dernière
-utilisation, invitation inconnue, d'une autre guilde, échue après avance de l'horloge : rien de créé ; bot refusé ; banni refusé
-d'abord ; `source_invite_code` toujours `null` à `members-search`), `Facade/SeedInviteGatewayTests` (vrai `GatewayClient` :
-`INVITE_CREATE` aux réglages seedés, `uses` mis à part (03E), `INVITE_DELETE` avant `GUILD_MEMBER_ADD` à l'épuisement,
-`DeleteInvite`, rien sans `MANAGE_CHANNELS`), `State/InviteStateTests` (dont un `CreatedAt` futur, accepté). Parité : notes des
-trois routes d'invitations de `rest.md` et d'`INVITE_CREATE`, `INVITE_DELETE`, `GUILD_MEMBER_ADD` de `gateway.md`, sans changer
-leur statut.
+**Tests** : `Facade/SeedInviteTests` (réglages relus par un vrai `RestClient`, bornes, refus),
+`Facade/SeedInviteJoinTests` (`uses`, épuisement, refus d'adhésion), `Facade/SeedInviteGatewayTests` (vrai
+`GatewayClient`, sans regarder `uses`), `State/InviteStateTests` (faits, atomicité, `CreatedAt` futur ou extrême).
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (poignées de salon, code rendu, `InviteCode` d'un membre, `DeleteInvite` sur la guilde) | décision à valider | à attribuer |
-| la dernière utilisation supprime l'invitation et envoie `INVITE_DELETE` | hypothèse (rapports de tiers, docs muettes) | à attribuer |
-| `INVITE_DELETE` avant `GUILD_MEMBER_ADD` | hypothèse | à attribuer |
+| forme de l'API (poignées de salon, code rendu, `InviteCode` d'un membre, `DeleteInvite` sur la guilde) | décision à valider | UR-229 |
+| la dernière utilisation supprime l'invitation et envoie `INVITE_DELETE` | hypothèse (rapports de tiers, docs muettes) | UR-230 |
+| `INVITE_DELETE` avant `GUILD_MEMBER_ADD` | hypothèse | UR-230 |
 | `uses` d'`INVITE_CREATE` vaut toujours 0, même pour une invitation seedée déjà utilisée | documenté (`gateway-events.mdx`, « Invites ») | — |
 | `CreatedAt` postérieur à l'horloge accepté | décision | — |
 | l'adhésion ne garde pas l'invitation : `source_invite_code` reste `null` | décision (source d'adhésion non modélisée) | — |
@@ -4491,7 +4495,7 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
-| M4-REST-03D, 03E | amendement 04H de l'ADR 0004 : `Invite` sur les poignées de salon, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite` ; 03E : `uses` à 0 dans `INVITE_CREATE` (« Invitations par le seed ») |
+| M4-REST-03E | amendement 04H de l'ADR 0004 : `uses` à 0 dans `INVITE_CREATE` (« Invitations par le seed ») |
 | PAR-PERM-06A, 06B | amendement 19B de l'ADR 0019 : emoji d'une autre guilde réduit à `:nom:` sans `USE_EXTERNAL_EMOJIS` (« Emojis externes dans le texte d'un message ») |
 
 ## Tests

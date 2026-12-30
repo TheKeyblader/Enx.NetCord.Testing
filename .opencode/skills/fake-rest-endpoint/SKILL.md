@@ -388,6 +388,14 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
   métadonnées ; `GetGuildChannelInvitesAsync` rend une `IReadOnlyList`, `GetGuildInvitesAsync` un `IEnumerable` ;
   une guilde seedée compte le bot **et** le propriétaire comme membres.
 
+**Valeurs posées par le seed seul** (amendement 04H de l'ADR 0004, invitations)
+
+- Un refus qu'aucune requête ne peut provoquer (invitation née échue) est un `StateFailureKind` **sans** fabrique
+  `DiscordError` : n'invente pas de code Discord. Le message est écrit dans `SeedGuard`, et `DiscordErrorTests` fige
+  l'absence de code.
+- Une date donnée par le seed peut valoir n'importe quoi, `DateTimeOffset.MaxValue` compris : toute addition de durée
+  plafonne (`InviteEntity.ExpiryOf`) au lieu de lever `ArgumentOutOfRangeException` à la lecture.
+
 **Gestes de tiers par le seed** (amendements 04F, 04G et 04N de l'ADR 0004)
 
 - Un geste que le bot ne peut pas faire (retirer un membre, épingler au nom d'un autre) est une méthode de

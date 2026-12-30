@@ -26,10 +26,12 @@ internal sealed record UpdateMemberInput(
 );
 
 // What a new membership starts with (CreateUserAndMember, AddMember): no role but @everyone, no nickname, no timeout and the
-// clock's instant unless said otherwise. TimedOutFor is counted from the instant of the mutation.
+// clock's instant unless said otherwise. TimedOutFor is counted from the instant of the mutation. InviteCode is the live invite of
+// the guild the member joins through: it is used once more, and the membership does not keep it.
 internal sealed record MemberFixture(
     IReadOnlyList<ulong>? RoleIds = null,
     string? Nick = null,
     TimeSpan? TimedOutFor = null,
-    DateTimeOffset? JoinedAt = null
+    DateTimeOffset? JoinedAt = null,
+    string? InviteCode = null
 );
