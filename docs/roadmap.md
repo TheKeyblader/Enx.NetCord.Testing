@@ -53,11 +53,11 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] PAR-ERR-EVENT — `errors.md` : `10067`, `10070`, `30038`, `150006`, `180000`, `180002` ; justification de `10071`, `20031`, `200000`, `200001`, `240000` — parity-auditor — M4-REST-07C
 - [ ] M4-T-07 — Conformité des événements planifiés, scènes et règles d'auto-modération — test-engineer — M4-REST-07E
 - [ ] MP-EVENT-01 — Sonde des hypothèses SE, SI et AM jouables par le bot (UR-239 à UR-241) — discord-prober — M4-REST-07C
-- [~] (rest-implementer ; en relecture) M4-REST-08B — ADR 0023 : membres, messages, fusion des entrées ; `SetMember*`, `DeleteMessage`, `Pin` — rest-implementer — M4-REST-08A
+- [~] (rest-implementer ; corrections de revue en cours) M4-REST-08B — ADR 0023 : membres, messages, fusion des entrées ; `SetMember*`, `DeleteMessage`, `Pin` — rest-implementer — M4-REST-08A
 - [ ] M4-REST-08D — ADR 0023 : guilde, salons, overwrites, rôles, positions — rest-implementer — M4-REST-08B
 - [ ] M4-REST-08E — ADR 0023 : invitations (`DeleteInvite`), webhooks, emojis, stickers, fils — rest-implementer — M4-REST-08D
 - [ ] M4-REST-08F — ADR 0023 : événements, scènes, règles et leurs exécutions — rest-implementer — M4-REST-08E, M4-REST-07C
-- [ ] M4-REST-08G — `PermissionNote` : `GUILD_AUDIT_LOG_ENTRY_CREATE` (`VIEW_AUDIT_LOG`, et un geste du seed n'écrit une entrée que s'il nomme son auteur), test, `assertions.md` ; `state.md` : « aucune traduction avant 08C » ; `AuditLogEntryResponse` en `sealed` et `rest-validation.md` : le dispatch recopie l'entrée, il n'en hérite pas — rest-implementer — M4-REST-08C
+- [~] (rest-implementer, lot M4-REST-08B) M4-REST-08G — `PermissionNote` : `GUILD_AUDIT_LOG_ENTRY_CREATE` (`VIEW_AUDIT_LOG`, et un geste du seed n'écrit une entrée que s'il nomme son auteur), test, `assertions.md` ; `state.md` : « aucune traduction avant 08C » ; `AuditLogEntryResponse` en `sealed` et `rest-validation.md` : le dispatch recopie l'entrée, il n'en hérite pas — rest-implementer — M4-REST-08C
 - [ ] DOC-ARCH-06 — `architecture.md` : 08B, 08C (et lots suivants livrés) — architect — M4-REST-08B, M4-REST-08C
 - [ ] M4-T-08 — Conformité du journal d'audit ; Gateway : fusion sans event, ordre des entrées d'un `PATCH` de membre — test-engineer — M4-REST-08B, M4-REST-08C
 - [ ] DOC-AUDIT-01 — Recette : bot de modération et journal d'audit ; dire qu'un ban seedé sans modérateur n'écrit rien ; guide 03, vers la ligne 580 : l'event du journal est envoyé — docs-writer, test-engineer — M4-REST-08C
