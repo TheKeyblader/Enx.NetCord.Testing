@@ -573,10 +573,7 @@ await discord.Gateway.WaitForReadyAsync(client, Ct);
 
 var poll = await client.Rest.SendMessageAsync(
     general.Id,
-    new MessageProperties
-    {
-        Poll = new(new() { Text = "Lunch?" }, [new(new() { Text = "Pizza" }), new(new() { Text = "Sushi" })]),
-    },
+    new MessageProperties { Poll = new(new() { Text = "Lunch?" }, [new(new() { Text = "Pizza" }), new(new() { Text = "Sushi" })]) },
     cancellationToken: Ct
 );
 
@@ -713,13 +710,16 @@ var edit = await Assert.ThrowsAsync<RestException>(() =>
 Assert.Equal(520003, edit.Error!.Code);
 
 var ephemeral = await Assert.ThrowsAsync<RestException>(() =>
-    discord.Interactions.SlashCommand("poll", alice, general.Id).ExecuteAsync(
-        interaction => interaction.SendResponseAsync(
-            InteractionCallback.Message(new() { Poll = lunch, Flags = MessageFlags.Ephemeral }),
+    discord
+        .Interactions.SlashCommand("poll", alice, general.Id)
+        .ExecuteAsync(
+            interaction =>
+                interaction.SendResponseAsync(
+                    InteractionCallback.Message(new() { Poll = lunch, Flags = MessageFlags.Ephemeral }),
+                    cancellationToken: Ct
+                ),
             cancellationToken: Ct
-        ),
-        cancellationToken: Ct
-    )
+        )
 );
 Assert.Equal(50035, ephemeral.Error!.Code);
 
