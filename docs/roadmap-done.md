@@ -353,6 +353,7 @@ Implémentation :
 - [x] DOC-ARCH-04 — Fait (merge M4-ADR-23, commit `946beeee` ; APPROVE) — `architecture.md` : M4-REST-10B livré (`50074`), à retirer de « restent à implémenter » (« State ») ; à joindre aux prochains lots livrés (ADR 0022) — architect — M4-REST-10B
 - [x] M4-REST-07B — Fait (merge M4-REST-07B, commits `3ddafb59`, `7e1d7cda`, `1ad8f1d3`, `e1b8a577` ; APPROVE en seconde revue ; UR-238, UR-240) — ADR 0022 : stage instances (état, lien avec l'événement, quatre routes, `OpenStage` / `CloseStage`) — rest-implementer — M4-REST-07A
 - [x] M4-REST-07D — Fait (merge M4-REST-07D, commits `516117dc`, `bc9cb6c0`, `eb6521a0` ; APPROVE, MINOR traités ; UR-239, UR-240) — ADR 0022 : huit dispatchs d'événements et de scènes, deux tableaux de `GUILD_CREATE` — gateway-implementer — M4-REST-07B
+- [x] M4-REST-07C — Fait (merge M4-REST-07C, commits `135db574`, `06868756` ; APPROVE en seconde revue ; UR-238, UR-241) — ADR 0022 : règles d'auto-modération, `TriggerAutoModeration`, cinq routes, seed — rest-implementer — M4-REST-07B
 
 ## M5 — Hosting
 
