@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using NetCord;
 using NetCord.Gateway;
@@ -48,6 +49,10 @@ public sealed class AutoModerationEventsConformanceTests
         var guild = discord.Seed.Guild("Test");
         var profile = type == AutoModerationRuleTriggerType.UserProfile;
         using var client = await StartAsync(discord, GatewayIntents.AutoModerationConfiguration);
+        var dispatched = new ConcurrentQueue<GuildFeatureShapes.RuleValues>();
+        client.AutoModerationRuleCreate += r => Record(dispatched, GuildFeatureShapes.Values(r));
+        client.AutoModerationRuleUpdate += r => Record(dispatched, GuildFeatureShapes.Values(r));
+        client.AutoModerationRuleDelete += r => Record(dispatched, GuildFeatureShapes.Values(r));
 
         var rule = await client.Rest.CreateAutoModerationRuleAsync(
             guild.Id,
@@ -62,7 +67,14 @@ public sealed class AutoModerationEventsConformanceTests
             },
             cancellationToken: Ct
         );
-        await client.Rest.ModifyAutoModerationRuleAsync(guild.Id, rule.Id, static options => options.Enabled = true, cancellationToken: Ct);
+        var createdWire = GuildFeatureShapes.LastBody(discord);
+        var modified = await client.Rest.ModifyAutoModerationRuleAsync(
+            guild.Id,
+            rule.Id,
+            static options => options.Enabled = true,
+            cancellationToken: Ct
+        );
+        var modifiedWire = GuildFeatureShapes.LastBody(discord);
         await client.Rest.DeleteAutoModerationRuleAsync(guild.Id, rule.Id, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct).WaitAsync(Guard, Ct);
 
@@ -72,6 +84,119 @@ public sealed class AutoModerationEventsConformanceTests
             frames.Select(static frame => frame.EventName)
         );
         Assert.All(frames, frame => ThreadShape.Conforms(frame.Data!.Value, schema));
+
+        // The dispatches carry the rule of the responses, and NetCord reads the same values from both.
+        GuildFeatureShapes.Same(createdWire, frames[0].Data!.Value);
+        GuildFeatureShapes.Same(modifiedWire, frames[1].Data!.Value);
+        GuildFeatureShapes.Same(modifiedWire, frames[2].Data!.Value);
+        Assert.Equal(
+            [GuildFeatureShapes.Values(rule), GuildFeatureShapes.Values(modified), GuildFeatureShapes.Values(modified)],
+            dispatched
+        );
+    }
+
+    [Theory, Parity("AUTO_MODERATION_ACTION_EXECUTION")]
+    [Parity("MESSAGE_CREATE")]
+    [InlineData(AutoModerationRuleTriggerType.Keyword, true, true, true)]
+    [InlineData(AutoModerationRuleTriggerType.Keyword, false, false, true)]
+    [InlineData(AutoModerationRuleTriggerType.Spam, true, false, false)]
+    [InlineData(AutoModerationRuleTriggerType.KeywordPreset, false, true, true)]
+    [InlineData(AutoModerationRuleTriggerType.MentionSpam, true, true, false)]
+    [InlineData(AutoModerationRuleTriggerType.MentionSpam, false, true, false)]
+    public async Task Executions_AreReadByNetCordWithTheValuesOfTheRuleAndTheTrigger(
+        AutoModerationRuleTriggerType type,
+        bool blocked,
+        bool messageContent,
+        bool matched
+    )
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alerts = guild.TextChannel("mod-log");
+        var alice = guild.Member("alice");
+        using var client = await StartAsync(
+            discord,
+            GatewayIntents.Guilds
+                | GatewayIntents.GuildMessages
+                | GatewayIntents.AutoModerationExecution
+                | (messageContent ? GatewayIntents.MessageContent : default)
+        );
+        var executions = new ConcurrentQueue<AutoModerationActionExecutionEventArgs>();
+        var messages = new ConcurrentQueue<Message>();
+        client.AutoModerationActionExecution += e => Record(executions, e);
+        client.MessageCreate += m => Record(messages, m);
+
+        // The actions run by ascending type, whatever their order in the rule (UR-241).
+        List<AutoModerationActionProperties> actions = [];
+        if (type is AutoModerationRuleTriggerType.Keyword or AutoModerationRuleTriggerType.MentionSpam)
+        {
+            actions.Add(new(AutoModerationActionType.Timeout) { Metadata = new() { DurationSeconds = 60 } });
+        }
+
+        actions.Add(new(AutoModerationActionType.SendAlertMessage) { Metadata = new() { ChannelId = alerts.Id } });
+        if (blocked)
+        {
+            actions.Add(new(AutoModerationActionType.BlockMessage) { Metadata = new() { CustomMessage = "No" } });
+        }
+
+        var rule = await client.Rest.CreateAutoModerationRuleAsync(
+            guild.Id,
+            new AutoModerationRuleProperties("rule", AutoModerationRuleEventType.MessageSend, type, actions)
+            {
+                TriggerMetadata =
+                    type == AutoModerationRuleTriggerType.KeywordPreset
+                        ? new() { Presets = [AutoModerationRuleKeywordPresetType.Slurs] }
+                        : null,
+                Enabled = true,
+            },
+            cancellationToken: Ct
+        );
+        var ruleActions = GuildFeatureShapes.LastBody(discord).GetProperty("actions").EnumerateArray().ToArray();
+        ulong? messageId = null;
+
+        var frames = await FramesOfAsync(discord, () =>
+            messageId = general.TriggerAutoModeration(
+                rule.Id,
+                "a big spoiler",
+                alice,
+                matched ? "*spoiler*" : null,
+                matched ? "spoiler" : null
+            )
+        );
+
+        var alert = Assert.Single(messages, static m => m.Type == MessageType.AutoModerationAction);
+        Assert.Equal((alerts.Id, alice), (alert.ChannelId, alert.Author.Id));
+        Assert.Equal(blocked, messageId is null);
+        var expectedActions = rule.Actions.OrderBy(static a => a.Type).ToArray();
+        Assert.Equal(expectedActions.Select(GuildFeatureShapes.Value), executions.Select(e => GuildFeatureShapes.Value(e.Action)));
+        Assert.All(executions, e =>
+        {
+            Assert.Equal((guild.Id, rule.Id, type, alice), (e.GuildId, e.RuleId, e.RuleTriggerType, e.UserId));
+            Assert.Equal((general.Id, messageId), (e.ChannelId, e.MessageId));
+            Assert.Equal(e.Action.Type == AutoModerationActionType.SendAlertMessage ? alert.Id : null, e.AlertSystemMessageId);
+            Assert.Equal(messageContent ? "a big spoiler" : string.Empty, e.Content);
+            Assert.Equal(matched ? "*spoiler*" : null, e.MatchedKeyword);
+            // Without the intent, matched_content is an empty string, even where it would be null (UR-241).
+            string? expectedContent = messageContent
+                ? matched
+                    ? "spoiler"
+                    : null
+                : string.Empty;
+            Assert.Equal(expectedContent, e.MatchedContent);
+        });
+
+        // The action of each execution is the one the rule was read with, on the wire too.
+        foreach (var frame in frames.Where(static f => f.EventName == "AUTO_MODERATION_ACTION_EXECUTION"))
+        {
+            var action = frame.Data!.Value.GetProperty("action");
+            var actionType = action.GetProperty("type").GetInt32();
+            GuildFeatureShapes.Same(ruleActions.Single(a => a.GetProperty("type").GetInt32() == actionType), action);
+        }
+
+        // The alert is the message a request reads.
+        var read = await client.Rest.GetMessageAsync(alerts.Id, alert.Id, cancellationToken: Ct);
+        Assert.Equal((MessageType.AutoModerationAction, alice), (read.Type, read.Author.Id));
     }
 
     [Theory, Parity("AUTO_MODERATION_ACTION_EXECUTION")]
@@ -155,6 +280,21 @@ public sealed class AutoModerationEventsConformanceTests
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct).WaitAsync(Guard, Ct);
         return client;
+    }
+
+    private static async Task<RecordedGatewayFrame[]> FramesOfAsync(FakeDiscord discord, Action gesture)
+    {
+        await discord.Gateway.FlushAsync(Ct).WaitAsync(Guard, Ct);
+        var before = discord.Recorded.GatewayFrames.Count;
+        gesture();
+        await discord.Gateway.FlushAsync(Ct).WaitAsync(Guard, Ct);
+        return [.. discord.Recorded.GatewayFrames.Skip(before).Where(static frame => frame.EventName is not null)];
+    }
+
+    private static ValueTask Record<T>(ConcurrentQueue<T> queue, T item)
+    {
+        queue.Enqueue(item);
+        return default;
     }
 
     private static RecordedGatewayFrame[] FramesOf(FakeDiscord discord) =>
