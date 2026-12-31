@@ -1,11 +1,11 @@
 # 0022 — Événements planifiés, stage instances, auto-modération : état, seed, REST, Gateway
 
-- **Statut** : Proposée
+- **Statut** : Acceptée
 - **Date** : 2026-12-30
 - **Auteur** : agent `architect`
 - **Tâches liées** : M4-ADR-22 ; M4-REST-07 (découpée en M4-REST-07A à 07E) ; M4-REST-03B, M4-REST-05E, M4-REST-06A, M3-11
-- **Points utilisateur** (`docs/user-review.md`) : UR-144, UR-173, UR-214 (hypothèses reprises) ; à attribuer : API de seed,
-  auto-modération non évaluée, fins automatiques non simulées, événement terminé gardé, hypothèses à sonder
+- **Points utilisateur** (`docs/user-review.md`) : UR-144, UR-173, UR-214 (hypothèses reprises) ; UR-238 (API de seed,
+  auto-modération non évaluée, fins automatiques non simulées, événement terminé gardé), UR-239 à UR-241 (hypothèses à sonder)
 
 > Cette ADR porte la décision. Modèle interne, opérations, ordre des refus, messages, permissions par route et statut de
 > chaque hypothèse : [`state.md`](../technical/state.md), [`rest-validation.md`](../technical/rest-validation.md) et

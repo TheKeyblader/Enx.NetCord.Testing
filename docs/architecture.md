@@ -90,16 +90,17 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   [ADR 0021](adr/0021-polls.md), « API publique proposée » (proposée ; livré par M4-REST-06A : sondage d'un message
   seedé, `SeededMessageOptions.Poll` ; `Vote`, `RemoveVote` et `EndPoll` sur `SeededTextChannel`, `SeededVoiceChannel`,
   `SeededDMChannel` et `SeededThread`),
-  [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md), « API publique proposée » (proposée ; livré par
+  [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md), « API publique proposée » (acceptée ; livré par
   M4-REST-07A : `ScheduledEvent` sur la guilde et sur un salon vocal ou stage, inscriptions, début, fin et annulation
   par des gestes de la guilde ; livré par M4-REST-07B : `OpenStage` et `CloseStage` ; livré par M4-REST-07C :
   `guild.AutoModerationRule`, écrite avec le type de NetCord, et `TriggerAutoModeration`, seul moyen de déclencher une
   règle),
-  [ADR 0023](adr/0023-audit-log.md), « API publique proposée » (proposée ; un geste n'écrit une entrée du journal
+  [ADR 0023](adr/0023-audit-log.md), « API publique proposée » (acceptée ; un geste n'écrit une entrée du journal
   d'audit que s'il nomme son auteur, par `moderatorId` et `reason` facultatifs ; livré par M4-REST-08A : `Ban` et
-  `RemoveMember` ; à implémenter par M4-REST-08B : `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`,
-  `SetMemberMute`, `SetMemberDeaf` et `DeleteMessage` ; par M4-REST-08E : `DeleteInvite` ; les gestes qui nomment
-  déjà leur auteur écriront aussi la leur : `Pin` en 08B, `Invite` en 08E, le créateur d'un événement en 08F).
+  `RemoveMember` ; livré par M4-REST-08B : `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`,
+  `SetMemberMute`, `SetMemberDeaf` et `DeleteMessage` ; livré par M4-REST-08E : `DeleteInvite` ; les gestes qui
+  nomment déjà leur auteur écrivent aussi la leur : `Pin` (08B), `Invite` (08E) ; le créateur d'un événement, à
+  implémenter par M4-REST-08F).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -137,16 +138,19 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   [`rest-validation.md`](technical/rest-validation.md), « Sondages (M4-REST-06) » ; dispatchs de vote (06B) : voir
   « Gateway » ; sondage d'une interaction (06C) : voir « Interactions ».
 - Événements planifiés, stage instances, auto-modération : [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md)
-  (proposée ; livré par M4-REST-07A : événements planifiés, état, passe des échéances, routes et seed ; livré par
+  (acceptée ; livré par M4-REST-07A : événements planifiés, état, passe des échéances, routes et seed ; livré par
   M4-REST-07B : stage instances ; livré par M4-REST-07C : règles d'auto-modération et `TriggerAutoModeration` ;
   dispatchs, 07D et 07E : voir « Gateway ») : un événement externe commence et finit à ses heures par la passe des
   échéances, les autres par une requête ou un geste du seed ; une scène et son événement de stage vont ensemble ; les
   règles sont stockées sans qu'aucun contenu soit jugé. Détail : [`state.md`](technical/state.md),
   [`rest-validation.md`](technical/rest-validation.md) et [`gateway.md`](technical/gateway.md), « Événements planifiés,
   stages et auto-modération ».
-- Journal d'audit : [ADR 0023](adr/0023-audit-log.md) (proposée ; livré par M4-REST-08A : origine d'une entrée, raison,
+- Journal d'audit : [ADR 0023](adr/0023-audit-log.md) (acceptée ; livré par M4-REST-08A : origine d'une entrée, raison,
   enregistreur, route de lecture, rétention de 45 jours, entrées d'une expulsion, d'un ban et d'une levée de ban ;
-  restent à implémenter : M4-REST-08B à 08F, les autres actions, la fusion et, 08C, l'event Gateway) : l'opération qui
+  livré par M4-REST-08B : membres, messages, fusion ; par 08D : guilde, salons, overwrites, rôles, positions ; par
+  08E : invitations, webhooks, emojis, stickers, fils ; event Gateway, 08C, et sa note de permission dans les
+  assertions, 08G : voir « Gateway » et [`assertions.md`](technical/assertions.md) ; reste à implémenter :
+  M4-REST-08F, événements planifiés, scènes, règles d'auto-modération et leurs exécutions) : l'opération qui
   a un auteur et un effet écrit son entrée dans son commit, l'auteur et la raison (`X-Audit-Log-Reason`) suivant le flot
   d'exécution ; fusion et rétention de 45 jours sur l'horloge ; lecture par `GET /guilds/{guild_id}/audit-logs`, event
   `GUILD_AUDIT_LOG_ENTRY_CREATE` réservé à `VIEW_AUDIT_LOG`. Détail : [`state.md`](technical/state.md),
@@ -205,9 +209,10 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   éphémère) ; sondages : [ADR 0021](adr/0021-polls.md), § 8 (proposée, livré par M4-REST-06B : un event par vote posé ou
   retiré, sans `MESSAGE_UPDATE` ; la fin d'un sondage part par `MESSAGE_UPDATE` puis `MESSAGE_CREATE`, sans traduction
   propre) ; événements planifiés, scènes et auto-modération :
-  [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md), § 8 (proposée, livré par M4-REST-07D et 07E : rien
+  [ADR 0022](adr/0022-scheduled-events-stages-auto-moderation.md), § 8 (acceptée, livré par M4-REST-07D et 07E : rien
   d'un événement dont le bot ne voit pas le salon, les scènes toujours, l'auto-modération réservée à `MANAGE_GUILD`) ;
-  journal d'audit : [ADR 0023](adr/0023-audit-log.md), § 7 (proposée, à implémenter par M4-REST-08C).
+  journal d'audit : [ADR 0023](adr/0023-audit-log.md), § 7 (acceptée, livré par M4-REST-08C : un event par entrée
+  créée, aucun pour une fusion, réservé à `VIEW_AUDIT_LOG`).
 - Détail : [`gateway.md`](technical/gateway.md) ; pour les permissions, [`state.md`](technical/state.md), « Ce que la
   Gateway dit au bot ».
 - Livré : connexion, handshake, `READY`, `RESUME`, pompe, barrières ; `GUILD_CREATE` initiaux et à
@@ -221,8 +226,9 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   `THREAD_LIST_SYNC` quand le bot gagne la vue d'un salon, M4-REST-01G), votes de sondage (`MESSAGE_POLL_VOTE_ADD`,
   `MESSAGE_POLL_VOTE_REMOVE`, M4-REST-06B), événements planifiés et scènes (`GUILD_SCHEDULED_EVENT_CREATE`, `_UPDATE`,
   `_DELETE`, `_USER_ADD`, `_USER_REMOVE`, `STAGE_INSTANCE_CREATE`, `_UPDATE`, `_DELETE`, `guild_scheduled_events` et
-  `stage_instances` de `GUILD_CREATE`, M4-REST-07D) et auto-modération (`AUTO_MODERATION_RULE_CREATE`, `_UPDATE`,
-  `_DELETE`, `AUTO_MODERATION_ACTION_EXECUTION`, M4-REST-07E) ; `INTERACTION_CREATE` (M3-08) ; journal
+  `stage_instances` de `GUILD_CREATE`, M4-REST-07D), auto-modération (`AUTO_MODERATION_RULE_CREATE`, `_UPDATE`,
+  `_DELETE`, `AUTO_MODERATION_ACTION_EXECUTION`, M4-REST-07E) et journal d'audit (`GUILD_AUDIT_LOG_ENTRY_CREATE`,
+  M4-REST-08C) ; `INTERACTION_CREATE` (M3-08) ; journal
   interne des frames (M3-01B) et sa projection publique (M3-10A, voir « Enregistrements ») ; protocole de
   session aligné sur l'amendement 09C (PAR-GW-06) ; commandes de test
   `discord.Gateway.Disconnect`, `RequestReconnect` et `InvalidateSession` (close codes, op 7, op 9 ; M3-05) et
@@ -315,7 +321,7 @@ cette livraison est en cours, les routes à jeton de l'interaction attendent sa 
   `ShouldHaveSent…` sur une suite de frames Gateway (`RecordedGatewayFrameAssertions`), après la barrière `FlushAsync`.
   Détail : [`assertions.md`](technical/assertions.md) (dont « Assertions sur les frames Gateway »),
   [`services.md`](technical/services.md).
-- **Messages d'un salon** (amendement 12E de l'[ADR 0012](adr/0012-agnostic-assertions.md), proposé, livré par
+- **Messages d'un salon** (amendement 12E de l'[ADR 0012](adr/0012-agnostic-assertions.md), accepté, livré par
   M5-ERGO-01P, 01A et 01B) : `discord.Messages.In(channelId)` photographie ce que le salon contient et ce que le bot y a
   écrit (`ChannelMessages`), `WaitForAsync` attend un changement de l'état, `ShouldHaveSent`, `ShouldHaveSentOnce` et
   `ShouldNotHaveSent` l'affirment (`ChannelMessagesAssertions`). Détail : [`assertions.md`](technical/assertions.md),
@@ -340,8 +346,10 @@ les tests de l'outil de sonde).
   [ADR 0015](adr/0015-real-discord-probe-tool.md), amendements 15C (capture Gateway), 15E (payloads
   de tiers écartés par défaut), 15F (proposé, livré par MP-01J, sauf le group DM configuré,
   MP-UR022A : exceptions nommées aux gardes des comptes et des mentions, jamais de jeton
-  d'utilisateur) et 15G (proposé, livré par MP-01V : réponse du bot à son propre message,
-  dont l'auteur est démontré par l'outil ; modification non inerte d'une réponse à autrui refusée) ;
+  d'utilisateur), 15G (proposé, livré par MP-01V : réponse du bot à son propre message,
+  dont l'auteur est démontré par l'outil ; modification non inerte d'une réponse à autrui refusée) et
+  15I (accepté, à implémenter par MP-POLL-03 : deux exceptions nommées de plus, `expire` et la
+  lecture `answers/{n}`, sur un sondage que le bot a créé pendant la run) ;
   détail : [`probe.md`](technical/probe.md).
 
 ## Arborescence `src/Enx.NetCord.Testing/`

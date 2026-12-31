@@ -1,11 +1,11 @@
 # 0023 — Journal d'audit : entrées, raison, lecture, event Gateway
 
-- **Statut** : Proposée
+- **Statut** : Acceptée
 - **Date** : 2026-12-30
 - **Auteur** : agent `architect`
 - **Tâches liées** : M4-ADR-23 ; M4-REST-08 (découpée en M4-REST-08A à 08F) ; M4-REST-07A à 07C, M4-REST-05E
-- **Points utilisateur** (`docs/user-review.md`) : UR-027, UR-120, UR-210 (hypothèses reprises) ; à attribuer : auteur d'un
-  geste du seed, geste sans auteur muet, fusion des entrées, étendue de `changes`, hypothèses à sonder
+- **Points utilisateur** (`docs/user-review.md`) : UR-027, UR-120, UR-210 (hypothèses reprises) ; UR-242 (auteur d'un
+  geste du seed, geste sans auteur muet, fusion des entrées, étendue de `changes`), UR-243 à UR-245 (hypothèses à sonder)
 
 > Cette ADR porte la décision. Modèle interne, table des actions par opération, clés de `changes`, ordre des refus, forme
 > du rendu et statut de chaque hypothèse (AL1 à AL20) : [`state.md`](../technical/state.md),
