@@ -2645,6 +2645,61 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-250 — Suivi d'un salon d'annonces : perte de la source (`test-manuel`)
+
+- **Statut** : Ouvert (à la main : la sonde refuse la route `followers`)
+- **Origine** : M4-REST-02C (`fecee850`, `05da0114`)
+- **Concerne** : `GET /webhooks/{webhook_id}`, `WEBHOOKS_UPDATE` ; `FollowAnnouncementChannelTests`, `CrosspostRelayTests`
+- **Hypothèse / décision** : le webhook de suivi survit à la suppression du salon suivi, comme au départ du bot de la guilde suivie (seul cas documenté, `webhook.mdx`), sans `source_guild` ni `source_channel`.
+- **Procédure** : 1. suivre un salon d'annonces, puis le supprimer en observant la Gateway ; relire le webhook ; 2. sur un autre suivi, retirer le bot de la guilde suivie ; relire le webhook.
+- **Résultat attendu** : 1. le webhook reste, sans `source_guild` ni `source_channel`, et aucun `WEBHOOKS_UPDATE` n'arrive pour le salon suiveur ; 2. même webhook, sans source.
+- **Si différent** : `FakeDiscordState.Webhooks.cs`, `rest.md`, `gateway.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-249 — Copie d'un message publié : `mention_channels` (`test-manuel`)
+
+- **Statut** : Ouvert (à la main, comme UR-250)
+- **Origine** : M4-REST-02C (`05da0114`)
+- **Concerne** : `POST /channels/{channel_id}/messages/{message_id}/crosspost`, `MESSAGE_CREATE` ; `CrosspostMentionChannelsTests`
+- **Hypothèse / décision** : la copie nomme les salons de la guilde suivie qui prennent des messages et que `@everyone` voit (texte, annonces, vocal, stage, fils publics), figés à la copie. Les docs (`message.mdx`, note 3) réservent le champ aux salons textuels d'une guilde publique (« lurkable ») ; le fake ne juge pas cette condition.
+- **Procédure** : 1. publier un message qui nomme un salon d'annonces, un salon vocal, un fil public, un fil privé, un forum, un salon masqué à `@everyone` et un salon d'une autre guilde ; 2. recommencer depuis une guilde non publique ; 3. renommer un salon nommé, puis relire la copie.
+- **Résultat attendu** : 1. seuls le salon d'annonces, le vocal et le fil public ; 2. même résultat ; 3. l'ancien nom.
+- **Si différent** : `RelayMessageUnderLock`, `rest.md`, `gateway.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-248 — Copie d'un message publié dans un salon suiveur (`test-manuel`)
+
+- **Statut** : Ouvert (à la main, comme UR-250)
+- **Origine** : M4-REST-02C (`fecee850`, `05da0114`)
+- **Concerne** : `POST /channels/{channel_id}/messages/{message_id}/crosspost`, `MESSAGE_CREATE` ; `CrosspostRelayTests`
+- **Hypothèse / décision** : sondages, transferts et messages système ne sont pas copiés ; modifier ou supprimer l'original ne change pas encore la copie (M4-REST-02D). Sans `MESSAGE_CONTENT`, le bot reçoit la copie vidée, même s'il a écrit l'original.
+- **Procédure** : 1. publier un message avec une mention, un embed et un fichier ; 2. publier un sondage, puis un transfert ; 3. modifier, puis supprimer l'original du 1 ; 4. relire la copie d'un message du bot sans l'intent.
+- **Résultat attendu** : 1. copie de type 0, `IS_CROSSPOST`, mêmes URL de fichiers, `mentions` vide ; 2. ni l'un ni l'autre copiés ; 3. à relever : contenu et `flags` de la copie (`SOURCE_MESSAGE_DELETED`), events reçus ; 4. `content` vide.
+- **Si différent** : `RelayMessageUnderLock`, `rest.md` ; le 3 fixe le contenu de M4-REST-02D.
+- **Réponse** : _(à remplir)_
+
+### UR-247 — Suivi d'un salon d'annonces : forme du webhook et message système (`test-manuel`)
+
+- **Statut** : Ouvert (à la main, comme UR-250)
+- **Origine** : M4-REST-02C (`fecee850`)
+- **Concerne** : `POST /channels/{channel_id}/followers`, routes `/webhooks/{webhook_id}`, `10015`, `MESSAGE_CREATE` ; `FollowAnnouncementChannelTests`
+- **Hypothèse / décision** : le webhook prend le nom et l'icône de la guilde suivie (exemple de `webhook.mdx`) ; le message de type 12 est écrit par le bot, avec ce nom pour contenu.
+- **Procédure** : 1. suivre un salon ; relever le `name` et l'avatar du webhook ; 2. relever auteur, `content` et `message_reference` du message de type 12 ; 3. appeler `GET /webhooks/{webhook_id}/x`.
+- **Résultat attendu** : 1. nom et icône de la guilde (le client affiche peut-être « Guilde #salon ») ; 2. auteur = le bot, `content` = nom du webhook, référence sans `message_id` ; 3. 404 `10015`.
+- **Si différent** : `FollowChannel`, `rest.md`, `errors.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-246 — Suivi d'un salon d'annonces : refus (`test-manuel`)
+
+- **Statut** : Ouvert (à la main, comme UR-250)
+- **Origine** : M4-REST-02C (`fecee850`)
+- **Concerne** : `POST /channels/{channel_id}/followers`, `50003`, `50013`, `50024`, `50035` ; `FollowAnnouncementChannelTests`
+- **Hypothèse / décision** : le salon suivi est jugé avant le salon cible, qui doit être un salon texte ; seule la permission est documentée (`MANAGE_WEBHOOKS` dans la cible).
+- **Procédure** : 1. suivre un salon texte ; 2. viser un salon vocal, un salon d'annonces, puis un DM ; 3. envoyer `{}` ; 4. suivre deux fois le même salon vers la même cible ; 5. suivre dans la même guilde ; 6. retirer `MANAGE_WEBHOOKS` au bot dans la cible.
+- **Résultat attendu** : 1. 400 `50024` ; 2. 400 `50024` deux fois, puis 403 `50003` ; 3. 400 `50035` ; 4. deux webhooks ; 5. 200 ; 6. 403 `50013`.
+- **Si différent** : `FollowChannel`, `rest.md`, `errors.md`.
+- **Réponse** : _(à remplir)_
+
 ### UR-245 — Journal d'audit : ordre de l'event et clés de `changes` (`test-manuel`)
 
 - **Statut** : Ouvert
