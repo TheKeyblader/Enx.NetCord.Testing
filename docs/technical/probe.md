@@ -3015,21 +3015,33 @@ garde sur ce qui partirait.
 
 Rien de ce qui suit n'est livré. Décision :
 [amendement 15I](../adr/0015-real-discord-probe-tool.md#amendement-15i--fin-dun-sondage-du-bot-créé-par-la-run)
-de l'ADR 0015 (UR-236). Aucun fichier nouveau dans `Rest/` : tout tient dans des fichiers déjà relus
-ligne à ligne (`GuardExceptions.cs`, `TargetPolicy.cs`, `ReplyReferences.cs`, `SideEffectRoutes.cs`).
-S'il en fallait un, le signaler dans le rapport : la liste de `reviewer.md`, point 12, est tenue par
-l'orchestrateur.
+de l'ADR 0015 (UR-236). Aucun fichier nouveau dans `Rest/` : la garde tient dans `GuardExceptions.cs`,
+`TargetPolicy.cs`, `ReplyReferences.cs` et `SideEffectRoutes.cs`, le plan dans `Model/ProbeRoute.cs` et
+`ScenarioBuilder.cs`.
 
-**Nature et liste.** `GuardExceptionKind.OwnPollEnd` ; trois entrées de plus dans
-`GuardExceptions.Table` : `("UR-233", "2.x" | "2.d" | "12.x", OwnPollEnd)`. Rien d'autre.
+**Préalable : MP-REV-03.** La liste relue ligne à ligne fait foi dans `.opencode/agents/reviewer.md`,
+point 12, et n'a ni `ReplyReferences.cs`, ni `MessageGuard.SelfReply.cs` (que « Ce qui est relu ligne
+à ligne », plus haut, cite pourtant), ni `Model/ProbeRoute.cs`. Sa mise à jour (MP-REV-03, par
+l'orchestrateur : ces trois fichiers) **précède** MP-POLL-03, qui touche le premier et le troisième.
+Tout autre fichier de garde qu'il faudrait ajouter est signalé dans le rapport.
 
-**Déclaration** : `StepBuilder.EndsOwnPoll()`, ligne `exception: own-poll-end` dans `plan` (elle entre
-dans `plan_hash`). Elle ne se déclare que sur `POST /channels/{c}/polls/{m}/expire`, sans corps, et suit
-les règles d'une étape à exception (requête unique : ni `Times`, ni `ForEach`, ni `NetCord`, ni seconde
-exception). Erreurs de plan : la déclaration hors liste ou sur une autre route ; un corps ; une étape,
-une préparation ou un nettoyage qui écrit `…/polls/{m}/expire` avec une méthode autre que `GET` sans
-la déclarer (refus certain, à montrer dès `plan`). `CostAnalyzer` déduit un coût « poll ends: N result
-messages that mention the bot », affiché avant la confirmation, sans confirmation typée.
+**Natures et liste.** `GuardExceptionKind.OwnPollEnd` et `OwnPollAnswers` ; cinq entrées de plus dans
+`GuardExceptions.Table` : `("UR-233", "2.x" | "2.d" | "12.x", OwnPollEnd)` et
+`("UR-233", "7.b" | "7.b2", OwnPollAnswers)`. Rien d'autre.
+
+**Déclarations** (`StepBuilder`, sur une étape `Rest`), aux règles d'une étape à exception (requête
+unique : ni `Times`, ni `ForEach`, ni `NetCord`, ni seconde exception) ; la ligne `exception:` entre
+dans `plan_hash`.
+
+| Méthode | Ne se déclare que sur | Ligne de `plan` | Coût |
+| --- | --- | --- | --- |
+| `EndsOwnPoll()` | `POST /channels/{c}/polls/{m}/expire`, sans corps | `exception: own-poll-end` | `CostAnalyzer` : « poll ends: N result messages that mention the bot », avant la confirmation, sans confirmation typée |
+| `ReadsOwnPollAnswers()` | `GET /channels/{c}/polls/{m}/answers/N`, `N` écrit en clair, `[0-9]{1,2}`, sans corps | `exception: own-poll-answers` | aucun : une lecture |
+
+Erreurs de plan : une déclaration hors liste (`CheckGuards`), sur une autre route ou une autre
+méthode, ou avec un corps ; une étape, une préparation ou un nettoyage qui écrit `…/polls/{m}/expire`
+avec une méthode autre que `GET` sans `EndsOwnPoll` (refus certain, à montrer dès `plan`) ; un
+segment littéral `answers/N` sans `ReadsOwnPollAnswers` (« Numéro de réponse », plus bas).
 
 **Sondage du bot** (fait de `TargetPolicy`, qui *permet* : oublié par `BeginScenario`). Un ensemble
 de couples (salon de la route, `id` rendu), rempli par `Record` au même endroit que le *message du bot*
@@ -3055,30 +3067,41 @@ toute méthode autre que `GET`, dans cet ordre ; `CheckIds` a déjà refusé un 
 | 5 | (`c`, `m`) n'est pas un *sondage du bot* (la sentinelle `1` comprise) | `A poll is only ended when the run created it as the bot in this channel.` |
 | 6 | `m` est un *message à mention* (`_mentionMessages`) | `A poll whose message carries a mention is never ended.` |
 
-`CheckExemption` : `OwnPollEnd` ne convient qu'à `POST` sur ces segments ; sur toute autre route,
+`CheckExemption` (celui de `TargetPolicy`) : `OwnPollEnd` ne convient qu'à `POST` sur ces segments,
+`OwnPollAnswers` qu'à `GET` sur `["channels", _, "polls", _, "answers", _]` ; sur toute autre route,
 le refus existant (« The named exception of the step does not apply to this route. »). Une autre
 exception posée sur `expire` est refusée par la ligne 1.
 
-**Numéro de réponse** (15I, § 5). `CheckIds` reçoit la méthode : pour `GET` et
-`["channels", c, "polls", m, "answers", n]`, le segment d'indice 5 est sauté quand `n` compte un ou
-deux caractères (déjà des chiffres) **et** que (`c`, `m`) est un *sondage du bot*, le même fait que
-la ligne 5 ci-dessus, lu au même ensemble. Rien d'autre n'est demandé : ni exception sur l'étape, ni
-salon temporaire (`_temporaryChannels` n'est pas consulté : le sondage d'un salon créé par une étape,
-d'un fil ou d'un DM convient, s'il est un sondage du bot), ni absence de mention. Les indices 1 et 3
-restent jugés, avant lui. Dans tous les autres cas, le segment est jugé comme aujourd'hui, par le
-même refus (« The ID at '…' is neither configured, created by this run nor captured from a
-response. ») : (`c`, `m`) hors de l'ensemble, trois chiffres ou plus, une autre méthode, un segment
-de plus. La sentinelle `1` passe donc partout où elle passe aujourd'hui : les lectures `answers/1`
-livrées ne changent pas, dont celles d'un message qui n'est pas un sondage du bot (7.c, 10).
+**Numéro de réponse** (15I, § 5). `CheckIds` reçoit la méthode et l'exception de l'étape. Le segment
+d'indice 5 de `["channels", c, "polls", m, "answers", n]` n'est sauté que si **tout** ce qui suit
+est vrai ; les indices 1 et 3 sont jugés avant lui, comme aujourd'hui.
 
-Le plan refuse aujourd'hui ce segment avant toute garde : `ProbeRoute.Validate` lève sur un segment
-littéral fait de chiffres. `StepBuilder.Rest` lui passe la méthode, et `Validate` n'accepte un tel
-segment que pour `GET`, quand le gabarit est exactement `/channels/{}/polls/{}/answers/N`, `N` d'un
-ou deux chiffres ; ses autres appelants (préparation, nettoyage, séries) ne passent pas de méthode
-et refusent comme avant. Le plan ne connaît pas le fait : il accepte la forme, la garde juge à
-l'envoi. `ProbeRoute.cs` n'est pas dans la liste relue ligne à ligne : citer ce changement dans le
-rapport. Vérifier ce que `plan`, le journal et le résumé écrivent de ce segment (masque des
-chemins) : `answers/5` doit s'y lire tel quel.
+| # | Condition | Sinon |
+| --- | --- | --- |
+| 1 | la méthode est `GET`, le chemin a ces six segments et `n` est fait d'un ou deux chiffres ASCII (`[0-9]{1,2}`, jamais `\d`, qui lit en .NET les chiffres d'autres écritures) | jugé comme aujourd'hui |
+| 2 | l'étape a l'exception `OwnPollAnswers` | jugé comme aujourd'hui |
+| 3 | (`c`, `m`) est un *sondage du bot*, le fait de la ligne 5 de la fin, lu au même ensemble | refus : `The exception own-poll-answers only reads a poll this scenario created as the bot in this channel.` |
+
+« Jugé comme aujourd'hui » : la sentinelle `1` passe, tout autre nombre reçoit le refus actuel
+(« The ID at '…' is neither configured, created by this run nor captured from a response. »). Les
+lectures `answers/1` livrées ne changent donc pas, dont celles d'un message qui n'est pas un sondage
+du bot (7.c, 10) ; la sentinelle est reconnue avant cette table, sous l'exception aussi. Le salon
+temporaire n'est pas demandé (`_temporaryChannels` n'est pas consulté : le sondage d'un salon créé
+par une étape, d'un fil ou d'un DM convient, s'il est un sondage du bot), ni l'absence de mention :
+ces conditions gardent d'un message publié, et un `GET` n'en publie aucun.
+
+**Numéro de réponse dans le plan.** `ProbeRoute.Validate` lève aujourd'hui sur tout segment littéral
+fait de chiffres. `StepBuilder.Rest` lui passe la méthode : `Validate` laisse passer un tel segment
+pour `GET` seulement, quand le gabarit est exactement `/channels/{}/polls/{}/answers/N`, `N` de
+`[0-9]{1,2}`, et la route le retient (elle « porte un numéro de réponse »). Ses autres appelants
+(préparation, nettoyage, séries) ne passent pas de méthode et refusent comme avant. La déclaration
+venant après `Rest` dans la chaîne, c'est la construction de l'étape, là où le `CheckExemption` de
+`StepBuilder` est appelé, qui lie les deux, dans les deux sens : une route qui porte un numéro de
+réponse sans `ReadsOwnPollAnswers` lève l'erreur actuelle du segment littéral ; `ReadsOwnPollAnswers`
+sur une route qui n'en porte pas (dont `answers/{scenario.Unknown}`) lève « own-poll-answers goes on
+GET /channels/{c}/polls/{m}/answers/N only. ». Le plan ne connaît pas le fait de la ligne 3 : la
+garde le juge à l'envoi. Vérifier ce que `plan`, le journal et le résumé écrivent de ce segment
+(masque des chemins, clé de bucket) : `answers/5` doit s'y lire tel quel.
 
 **Étapes d'UR-233** (`Ur233Polls`). Attendus : le fake, hypothèses P8, P9 et P11 à P14 de
 [`rest-validation.md`](rest-validation.md), « Sondages », les autres issues en alternatives nommées.
@@ -3086,11 +3109,11 @@ chemins) : `answers/5` doit s'y lire tel quel.
 | Étape | Requête | Attendu |
 | --- | --- | --- |
 | 2.x0 | un sondage du bot dans le salon temporaire | 200 |
-| 2.x | `expire` (`EndsOwnPoll`), dans une fenêtre de dispatchs : les motifs `MESSAGE_UPDATE` et `MESSAGE_CREATE` de type 46 de 2.e | 200, `poll.results.is_finalized`, `poll.expiry` et `edited_timestamp` relevés ; ordre et nombre des events comme en 2.e |
-| 2.x1, 2.x2 | relire le sondage, puis le message de résultat (son `id` vient du dispatch de type 46, à défaut d'une lecture du salon après le sondage) | comme 2.r et 2.t, `mentions` relevé |
-| 2.d | `expire` du même sondage (`EndsOwnPoll`) ; ne part que si 2.x a rendu 200 | 400 `520001` ; alternative : accepté |
-| 7.b, 7.b2 | `GET …/answers/5`, puis `…/answers/11`, sur le sondage de 7.0 et dans son salon : un *sondage du bot* dès que 7.0 est accepté (`POST /channels/{c}/messages` de la run, auteur le bot, `poll` rendu) ; sans la capture de 7.0, elles ne partent pas | 200 et liste vide ; 400 `50035` |
-| 12.v, 12.x, 12.t | `$Operator` vote la réponse à emoji du sondage de 12 ; `expire` (`EndsOwnPoll`) ; lecture du message de résultat | l'attendu de 3.f |
+| 2.x | `expire` (`EndsOwnPoll`), dans une fenêtre de dispatchs : les motifs `MESSAGE_UPDATE` et `MESSAGE_CREATE` de type 46 de 2.e ; `CaptureIfCreated("id", …)` : la référence n'existe que si Discord a répondu 2xx | 200, `poll.results.is_finalized`, `poll.expiry` et `edited_timestamp` relevés ; ordre et nombre des events comme en 2.e |
+| 2.x1, 2.x2 | relire le sondage, puis le message de résultat par une lecture du salon après le sondage (`GET …/messages` avec `after`, la référence du sondage ; 3.t lit de même le salon ; une étape `Rest` ne capture que dans sa réponse, pas dans un dispatch) ; `Needs` la capture de 2.x | comme 2.r et 2.t, `mentions` relevé |
+| 2.d | `expire` du même sondage (`EndsOwnPoll`), `Needs` la capture de 2.x : elle ne part que si la première fin a été acceptée (`CaptureIfMatched` ne conviendrait pas : il la retiendrait dès qu'une alternative de 2.x répond en 200) | 400 `520001` ; alternative : accepté |
+| 7.b, 7.b2 | `GET …/answers/5`, puis `…/answers/11` (`ReadsOwnPollAnswers`), sur le sondage de 7.0 et dans son salon : un *sondage du bot* dès que 7.0 est accepté (`POST /channels/{c}/messages` de la run, auteur le bot, `poll` rendu) ; sans la capture de 7.0, elles ne partent pas | 200 et liste vide ; 400 `50035` |
+| 12.v, 12.x, 12.t | `$Operator` vote la réponse à emoji du sondage de 12 ; `expire` (`EndsOwnPoll`), `Needs` le vote capturé de 12.v : sans vote, le résultat n'a pas de vainqueur à lire ; lecture du message de résultat, `Needs` la capture (`CaptureIfCreated`) de 12.x | l'attendu de 3.f |
 | 2 | `NotAutomated`, réduit à ses deux cas restants : message du bot sans sondage, sondage de `$Operator` | à la main |
 | 10.e | inchangé | à la main |
 
@@ -3101,14 +3124,27 @@ seules lisent P22 et P15. La fin explicite est rangée dans le groupe 2, avec ce
 pour que `--steps 0.connect,2` la relance sans l'attente du groupe 3. Mettre à jour les deux
 `Deviation` sur `expire` et `answers`.
 
-**À réécrire dans ce fichier, dans la même tâche** : « Sondages (MP-POLL-01) » (comptes de requêtes
-et de gestes, les deux premiers points, « Message de résultat de cet emoji », le dernier point) ;
-« Transport REST » (ce que `TargetPolicy.Check` lit d'un chemin) et « Références » (ce que
-`Validate` refuse), pour le numéro de réponse ;
-« Routes à effet de bord » (la ligne passe de « Jamais envoyées » à « Envoyées sous condition ») ;
-« Liste fermée » et le tableau des déclarations ; l'en-tête de « Exceptions nommées et garde des
-mentions » ; cette section, qui devient « livré d'après ». La skill `discord-probe` si elle énumère
-les exceptions.
+**À réécrire dans la même tâche.**
+
+- Ce fichier : « Sondages (MP-POLL-01) » (comptes de requêtes et de gestes, les deux premiers
+  points, « Message de résultat de cet emoji », le dernier point) ; « Transport REST » (ce que
+  `TargetPolicy.Check` lit d'un chemin) et « Références » (ce que `Validate` refuse), pour le numéro
+  de réponse ; « Routes à effet de bord » (la ligne `expire` passe de « Jamais envoyées » à
+  « Envoyées sous condition ») ; « Liste fermée » et le tableau des déclarations ; l'en-tête de
+  « Exceptions nommées et garde des mentions » ; dans « Tests », la ligne de `PollRunTests`
+  (« aucune requête ne finit un sondage ») ; dans « Résultat attendu d'un run complet », la ligne
+  UR-233 (`NotAutomated` : 2 et 10.e seulement ; étapes retirées du groupe 3) ; cette section, qui
+  devient « livré d'après ».
+- `Ur233Polls` : le résumé de la classe (« The tool never ends a poll… ») ; le motif de 10.e et
+  celui de 2 (« expire is never sent by the tool ») : l'outil ne termine qu'un sondage que la run a
+  créé comme le bot, pas un message de départ de fil ni le sondage d'un autre compte.
+- `PollRunTests.Run_APollScenario_NeverEndsAPoll` ne disparaît pas : UR-104 n'envoie toujours aucun
+  `expire`, et dans UR-233 seules 2.x, 2.d et 12.x en envoient, toutes sur un sondage créé par une
+  étape de la run.
+- La skill `discord-probe`, « Numéro dans un chemin qui n'est pas un ID » : sa fin (« la garde ne
+  s'assouplit pas ») devient la règle livrée, `answers/N` sous `ReadsOwnPollAnswers`, pour les
+  seules étapes de la liste fermée, tout autre cas restant `1` ou `NotAutomated`. Elle cite aussi
+  `EndsOwnPoll` là où elle énumère les exceptions.
 
 **Tests** (`GuardExceptionTests`, par le vrai `ProbeHttpHandler` : aucune requête ne sort d'un refus).
 
@@ -3120,27 +3156,37 @@ les exceptions.
 - Accepté : un sondage du bot dans le salon temporaire, deux fois de suite.
 - Après un `expire` accepté, rien de plus n'est permis : le message de résultat ne peut être cité
   sous `SelfReply`.
-- `SideEffectRoutes` : ses autres lignes refusent toujours, exception `OwnPollEnd` comprise.
+- `SideEffectRoutes` : ses autres lignes refusent toujours, exceptions `OwnPollEnd` et
+  `OwnPollAnswers` comprises.
 - Liste : le littéral égal à `GuardExceptions.Table` et la liste des étapes du catalogue qui déclarent
-  une exception ; les erreurs de plan ci-dessus.
-- Numéro de réponse, sur un sondage du bot : `answers/0`, `5`, `11` et `99` partent, dans le salon
-  temporaire comme dans un salon créé par une étape ; `answers/100`, un nombre de 17 chiffres
-  inconnu, `answers/5` par une autre méthode que `GET` et `answers/5` suivi d'un segment sont
-  refusés.
-- Numéro de réponse, hors d'un sondage du bot : `answers/5` est refusé, et `answers/1` part comme
-  aujourd'hui, une forme par test, celles de la ligne 5 : sondage d'un autre compte (auteur autre
-  que le bot), sondage d'un webhook de la run (`webhook_id`), `id` connu d'une simple lecture
-  (capturé d'un `GET`), message du bot sans `poll`, `"poll": null`, sondage créé dans un autre
-  salon, dans le scénario précédent, ou avant `KnowBot`, message de résultat. `answers/5` sous un
-  message inconnu ou sous la sentinelle `1` est refusé aussi.
-- Plan : `GET …/answers/5` et `…/answers/11` se construisent ; `answers/100`, `answers/5` par une
-  autre méthode, dans un nettoyage ou sur un autre gabarit lèvent l'erreur du segment littéral.
-- `PollRunTests` : le scénario entier derrière la garde, avec ses nouvelles étapes.
+  une exception ; les erreurs de plan ci-dessus, dont chaque déclaration hors liste.
+- Numéro de réponse, sous `OwnPollAnswers` et sur un sondage du bot : `answers/0`, `5`, `11` et `99`
+  partent, dans le salon temporaire comme dans un salon créé par une étape ; `answers/100`, un nombre
+  de 17 chiffres inconnu, un segment de chiffres non ASCII (`٥`, que `\d` accepterait), `answers/5`
+  par une autre méthode que `GET` et `answers/5` suivi d'un segment sont refusés.
+- Numéro de réponse sans déclaration : `answers/5` sur un sondage du bot est refusé par le refus
+  d'aujourd'hui (« The ID at … »), de même sous une autre exception.
+- Numéro de réponse sous `OwnPollAnswers`, hors d'un sondage du bot (ligne 3) : `answers/5` est
+  refusé, et `answers/1` part comme aujourd'hui, une forme par test, celles de la ligne 5 de la fin :
+  sondage d'un autre compte (auteur autre que le bot), sondage d'un webhook de la run
+  (`webhook_id`), `id` connu d'une simple lecture (capturé d'un `GET`), message du bot sans `poll`,
+  `"poll": null`, sondage créé dans un autre salon, dans le scénario précédent, ou avant `KnowBot`,
+  message de résultat. `answers/5` sous un message inconnu ou sous la sentinelle `1` en message est
+  refusé aussi.
+- `OwnPollAnswers` sur une autre route (`expire`, `GET …/messages/{m}`) : « The named exception of
+  the step does not apply to this route. ».
+- Plan : `GET …/answers/5` et `…/answers/11` se construisent sous `ReadsOwnPollAnswers` dans UR-233
+  7.b et 7.b2 ; lèvent une erreur : les mêmes sans déclaration, la déclaration dans une autre étape
+  ou un autre scénario (hors liste), sur `answers/{scenario.Unknown}`, `answers/100`, `answers/٥`,
+  `answers/5` par une autre méthode, dans un nettoyage, une préparation ou une série, ou sur un
+  autre gabarit.
+- `PollRunTests` : le scénario entier derrière la garde, avec ses nouvelles étapes ; seules 2.x, 2.d
+  et 12.x envoient `expire`.
 
 ## À implémenter
 
-- **MP-POLL-03** : fin d'un sondage de la run et numéro de réponse (amendement 15I) : voir « Fin
-  d'un sondage de la run ».
+- **MP-POLL-03** : fin d'un sondage de la run et numéro de réponse (amendement 15I), après
+  MP-REV-03 : voir « Fin d'un sondage de la run ».
 
 - **MP-04B** : étapes humaines des scénarios livrés avant `Human` (UR-002 étapes 1 et 2,
   UR-017 3.d, UR-001 7, UR-023 2), qui remplacent leur `NotAutomated` **sans toucher à leur

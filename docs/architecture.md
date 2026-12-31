@@ -348,9 +348,8 @@ les tests de l'outil de sonde).
   MP-UR022A : exceptions nommées aux gardes des comptes et des mentions, jamais de jeton
   d'utilisateur), 15G (proposé, livré par MP-01V : réponse du bot à son propre message,
   dont l'auteur est démontré par l'outil ; modification non inerte d'une réponse à autrui refusée) et
-  15I (accepté, à implémenter par MP-POLL-03 : `expire` sur un sondage que le bot a créé pendant la
-  run, dans un salon temporaire ; `answers/{n}` lu comme un numéro de réponse sur un sondage que le
-  bot a créé pendant la run, et sur aucun autre) ;
+  15I (accepté, à implémenter par MP-POLL-03 : deux exceptions nommées de plus, `expire` et la
+  lecture `answers/{n}`, sur un sondage que le bot a créé pendant la run) ;
   détail : [`probe.md`](technical/probe.md).
 
 ## Arborescence `src/Enx.NetCord.Testing/`
