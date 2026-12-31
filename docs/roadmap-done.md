@@ -366,6 +366,9 @@ Implémentation :
 - [x] M4-REST-08D — Fait (merge M4-REST-08D, commits `192ba9e0`, `14cdbb83`, `4970fb96`, `24d6af68` ; APPROVE, MINOR traités ; UR-244, UR-245) — ADR 0023 : guilde, salons, overwrites, rôles, positions — rest-implementer — M4-REST-08B
 - [x] M4-REST-08E — Fait (merge M4-REST-08E, commits `5d877c12`, `f3df150e`, `45189334`, `57ae603a`, `d7d4b54e` ; APPROVE, MINOR traités ; UR-243 à UR-245) — ADR 0023 : invitations (`DeleteInvite`), webhooks, emojis, stickers, fils — rest-implementer — M4-REST-08D
 - [x] M4-T-07 — Fait (merge M4-T-07, commits `02434c7a`, `d0fce8d3` ; APPROVE, MINOR/NIT traités ; aucun écart du fake face à la spec ; notes de parité en PAR-ERR-EVENT ; UR-239 à UR-241) — Conformité des événements planifiés, scènes et règles d'auto-modération — test-engineer — M4-REST-07E
+- [x] MP-ADR-15I — Fait (merge MP-ADR-15I, commits `241ec2f2`, `acd013a9`, `12be07ab`, `0a536bd` ; APPROVE en seconde revue, MINOR/NIT traités ; UR-236) — Amendement 15I de l'ADR 0015 : deux exceptions nommées sur un sondage que le bot a créé pendant la run, `expire` (UR-233 2.x, 2.d, 12.x) et `answers/{n}` (7.b, 7.b2) ; code en MP-POLL-03 — architect — UR-236
+- [x] M4-ADR-22-ACC — Fait (merge MP-ADR-15I, commit `a1e261fe` ; APPROVE) — ADR 0022 et 0023 « Acceptées », points utilisateur attribués, `architecture.md` — architect — UR-238, UR-242
+- [x] DOC-ARCH-06 — Fait (merge MP-ADR-15I, commit `a1e261fe` ; APPROVE) — `architecture.md` : 08B à 08E et 08G livrés — architect — M4-REST-08B, M4-REST-08C
 
 ## M5 — Hosting
 
@@ -390,6 +393,7 @@ Implémentation :
 - [x] M5-ERGO-01B — Fait (merge M5-ERGO-01A, commits `4758cb07`, `21921a0f` ; APPROVE, MINOR traité ; UR-235) — Amendement 12E : `ChannelMessagesAssertions`, message d'échec ; même branche que 01A — rest-implementer — M5-ERGO-01A
 - [x] M5-ERGO-01C — Fait (merge M5-ERGO-01C, commits `cf3b5d58`, `4f5059d0` ; APPROVE) — `HostTests` et `TextCommandTests.AssertReplied` par `discord.Messages` — test-engineer — M5-ERGO-01B
 - [x] M5-ERGO-01D — Fait (merge M5-ERGO-01D, commits `0b6ced16`, `3915c7eb`, `4620ea59` ; APPROVE, MINOR traités) — Guides : lire ce que le bot a envoyé, attendre un handler qui se suspend ; changer ensemble le guide et sa copie `Guides/ServicesGuideTests.cs` (lit encore `RequestBody` pour `"42"`) ; `06-hosting.md:184` (ancienne assertion de `HostTests`), `05-services.md:93-97` (réponse lue dans `discord.Recorded`) — docs-writer — M5-ERGO-01C
+- [x] M3-ADR-12E-ACC — Fait (merge MP-ADR-15I, commit `a1e261fe` ; APPROVE) — Amendement 12E de l'ADR 0012 « Accepté » (statut seulement) — architect — UR-235
 
 ## M6 — Qualité, docs, release
 
