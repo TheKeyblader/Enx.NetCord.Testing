@@ -9,7 +9,8 @@ namespace Enx.NetCord.Testing.Conformance.Rest;
 
 /// <summary>
 /// Auto moderation driven through the real NetCord <see cref="RestClient"/> (<c>developers/resources/auto-moderation.mdx</c>), with every
-/// response checked against the OpenAPI contract.
+/// response checked against the OpenAPI contract. The statuses of the refusals, the answer for an unknown rule, what a sent trigger
+/// metadata replaces and the keys a rule is rendered with are hypotheses, to confirm with UR-241.
 /// </summary>
 [Trait("Category", "Conformance")]
 public sealed class AutoModerationConformanceTests
@@ -197,7 +198,7 @@ public sealed class AutoModerationConformanceTests
         var keyword = type is AutoModerationRuleTriggerType.Keyword or AutoModerationRuleTriggerType.UserProfile;
         var preset = type == AutoModerationRuleTriggerType.KeywordPreset;
         var mentions = type == AutoModerationRuleTriggerType.MentionSpam;
-        var expected = new GuildFeatureShapes.RuleValues(
+        var expected = new RuleValues(
             created.Id,
             guild.Id,
             bot.Id,
@@ -215,7 +216,7 @@ public sealed class AutoModerationConformanceTests
             $"[{role}]",
             $"[{alerts.Id}]"
         );
-        Assert.All([created, read, listed], rule => Assert.Equal(expected, GuildFeatureShapes.Values(rule)));
+        Assert.All([created, read, listed], rule => Assert.Equal(expected, Values(rule)));
         Same(createdWire, readWire);
         Same(createdWire, listedWire);
         ThreadShape.Conforms(createdWire, schema);
@@ -251,18 +252,19 @@ public sealed class AutoModerationConformanceTests
         var createdWire = LastBody(discord);
         var read = await rest.GetAutoModerationRuleAsync(guild.Id, created.Id, cancellationToken: Ct);
 
+        // Without a value, the keys of the trigger type are there, empty or zero (AM8, UR-241).
         var keyword = type == AutoModerationRuleTriggerType.Keyword;
         Assert.False(read.Enabled);
         Assert.Empty(read.ExemptRoles);
         Assert.Empty(read.ExemptChannels);
-        Assert.Equal("BlockMessage(||)", GuildFeatureShapes.Value(Assert.Single(read.Actions)));
+        Assert.Equal("BlockMessage(||)", Value(Assert.Single(read.Actions)));
         Assert.Equal(
             (keyword ? 0 : null, keyword ? 0 : null),
             (read.TriggerMetadata.KeywordFilter?.Count, read.TriggerMetadata.RegexPatterns?.Count)
         );
         Assert.Equal(type == AutoModerationRuleTriggerType.MentionSpam ? 0 : null, read.TriggerMetadata.MentionTotalLimit);
         Assert.False(read.TriggerMetadata.MentionRaidProtectionEnabled);
-        Assert.Equal(GuildFeatureShapes.Values(created), GuildFeatureShapes.Values(read));
+        Assert.Equal(Values(created), Values(read));
         Same(createdWire, LastBody(discord));
         ThreadShape.Conforms(createdWire, schema);
         ContractAssert.Conforms(discord, Create, Get);
@@ -310,8 +312,8 @@ public sealed class AutoModerationConformanceTests
         var modifiedWire = LastBody(discord);
         var read = await rest.GetAutoModerationRuleAsync(guild.Id, created.Id, cancellationToken: Ct);
 
-        // The metadata sent replaces the whole of it (UR-241).
-        var expected = GuildFeatureShapes.Values(created) with
+        // The metadata sent replaces the whole of it (AM7, UR-241).
+        var expected = Values(created) with
         {
             Name = "Renamed",
             Enabled = true,
@@ -322,8 +324,8 @@ public sealed class AutoModerationConformanceTests
             ExemptRoles = $"[{role}]",
             ExemptChannels = $"[{alerts.Id}]",
         };
-        Assert.Equal(expected, GuildFeatureShapes.Values(modified));
-        Assert.Equal(expected, GuildFeatureShapes.Values(read));
+        Assert.Equal(expected, Values(modified));
+        Assert.Equal(expected, Values(read));
         Same(modifiedWire, LastBody(discord));
         ContractAssert.Conforms(discord, Create, Modify, Get);
     }
@@ -348,6 +350,9 @@ public sealed class AutoModerationConformanceTests
     [InlineData("unknown alert channel", HttpStatusCode.BadRequest, 50035, Create)]
     [InlineData("timeout on a spam rule", HttpStatusCode.BadRequest, 50035, Create)]
     [InlineData("name too long", HttpStatusCode.BadRequest, 50035, Create)]
+    // The spec gives the error envelope, not the status nor the choice of the code. The 404 with code 0 of an unknown rule (AM1), the limit
+    // per trigger type (AM2), TIMEOUT on a trigger that takes none (AM4) or without MODERATE_MEMBERS (AM5) and an unusable alert channel
+    // (AM6) are hypotheses, UR-241.
     public async Task AutoModerationRequest_Refused_AnswersTheErrorEnvelopeOfTheSpec(
         string refusal,
         HttpStatusCode status,
@@ -412,7 +417,7 @@ public sealed class AutoModerationConformanceTests
 
         Task CreateAsync(AutoModerationRuleProperties rule) => rest.CreateAutoModerationRuleAsync(guild.Id, rule, cancellationToken: Ct);
 
-        var body = await GuildFeatureShapes.RefusedAsync(discord, Request, status, code);
+        var body = await RefusedAsync(discord, Request, status, code);
 
         if (code == 50035)
         {
@@ -423,7 +428,7 @@ public sealed class AutoModerationConformanceTests
                 "timeout on a spam rule" => "actions.0.type",
                 _ => "name",
             };
-            Assert.Equal([field], GuildFeatureShapes.ErrorFields(body));
+            Assert.Equal([field], ErrorFields(body));
         }
 
         ContractAssert.Conforms(discord, operation);

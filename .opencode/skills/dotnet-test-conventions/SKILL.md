@@ -32,6 +32,9 @@ description: Conventions de tests du dépôt Enx.NetCord.Testing (xUnit v3, nomm
   tests parallélisables.
 - Données : préférer les builders `discord.Seed.*` ; IDs déterministes via le générateur de
   Snowflakes du fake.
+- **Aides de conformité** des événements planifiés, scènes et règles d'auto-modération (`GuildFeatureShapes`, `using static`) :
+  valeurs NetCord comparables, `Same` (JSON), `RefusedAsync`, `FramesOfAsync`, `Enqueue`, `SchemaOf` ; les réutiliser plutôt
+  que les recopier.
 - **Extraits des guides** : tout extrait C# exécutable de `docs/guides/` a sa copie littérale exécutée dans
   `samples/SampleBot.Tests/Guides/` (namespace `DocGuides`, `using` du guide, API publique seule), sauf s'il est
   déjà exécuté tel quel par un autre test du sample. Copie et guide se modifient dans le même lot : la CI détecte

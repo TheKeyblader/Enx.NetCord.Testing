@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using NetCord;
@@ -7,11 +8,48 @@ using Xunit;
 namespace Enx.NetCord.Testing.Conformance;
 
 /// <summary>
-/// What the scheduled event, stage instance and auto moderation scenarios compare: every value NetCord exposes on the three objects, the
-/// wire form of a response against the one of another route or of the Gateway, and the refusals.
+/// What the scheduled event, stage instance and auto moderation scenarios compare and share: every value NetCord exposes on the three
+/// objects except <c>user_count</c>, asserted apart, and the content of <c>recurrence_rule</c>; the wire form of a response against the one
+/// of another route or of the Gateway; the refusals and the dispatches of a gesture.
 /// </summary>
 internal static class GuildFeatureShapes
 {
+    // A guard, not a delay: a barrier of the fake that never completes fails the test instead of blocking it.
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(5);
+
+    /// <summary>Runs a gesture and returns the dispatches it brings, in order.</summary>
+    public static async Task<RecordedGatewayFrame[]> FramesOfAsync(FakeDiscord discord, Func<Task> gesture)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await discord.Gateway.FlushAsync(ct).WaitAsync(Guard, ct);
+        var before = discord.Recorded.GatewayFrames.Count;
+        await gesture();
+        await discord.Gateway.FlushAsync(ct).WaitAsync(Guard, ct);
+        return [.. discord.Recorded.GatewayFrames.Skip(before).Where(static frame => frame.EventName is not null)];
+    }
+
+    public static Task<RecordedGatewayFrame[]> FramesOfAsync(FakeDiscord discord, Action gesture) => FramesOfAsync(discord, () =>
+        {
+            gesture();
+            return Task.CompletedTask;
+        });
+
+    /// <summary>A Gateway handler that keeps what it received.</summary>
+    public static ValueTask Enqueue<T>(ConcurrentQueue<T> queue, T item)
+    {
+        queue.Enqueue(item);
+        return default;
+    }
+
+    /// <summary>Gets the schema of the spec for a scheduled event of an entity type.</summary>
+    public static string SchemaOf(GuildScheduledEventEntityType type) =>
+        type switch
+        {
+            GuildScheduledEventEntityType.External => "ExternalScheduledEventResponse",
+            GuildScheduledEventEntityType.Voice => "VoiceScheduledEventResponse",
+            _ => "StageScheduledEventResponse",
+        };
+
     /// <summary>Gets the body of the last recorded request.</summary>
     public static JsonElement LastBody(FakeDiscord discord) => discord.Recorded.Requests[^1].ResponseBody!.Value;
 

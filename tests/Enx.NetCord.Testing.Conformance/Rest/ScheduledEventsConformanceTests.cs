@@ -10,7 +10,8 @@ namespace Enx.NetCord.Testing.Conformance.Rest;
 
 /// <summary>
 /// Guild scheduled events driven through the real NetCord <see cref="RestClient"/>
-/// (<c>developers/resources/guild-scheduled-event.mdx</c>), with every response checked against the OpenAPI contract.
+/// (<c>developers/resources/guild-scheduled-event.mdx</c>), with every response checked against the OpenAPI contract. The statuses of the
+/// refusals, what becomes of a finished event and the permissions are hypotheses, to confirm with UR-239 (the entity ID: UR-240).
 /// </summary>
 [Trait("Category", "Conformance")]
 public sealed class ScheduledEventsConformanceTests
@@ -136,7 +137,7 @@ public sealed class ScheduledEventsConformanceTests
         var listedWire = Assert.Single(LastBody(discord).EnumerateArray());
         var listedWithCount = Assert.Single(await rest.GetGuildScheduledEventsAsync(guild.Id, true, cancellationToken: Ct));
 
-        var expected = new GuildFeatureShapes.EventValues(
+        var expected = new EventValues(
             created.Id,
             guild.Id,
             channelId,
@@ -155,7 +156,7 @@ public sealed class ScheduledEventsConformanceTests
             read.CoverImageHash,
             Recurs: false
         );
-        Assert.All([created, read, counted, listed, listedWithCount], e => Assert.Equal(expected, GuildFeatureShapes.Values(e)));
+        Assert.All([created, read, counted, listed, listedWithCount], e => Assert.Equal(expected, Values(e)));
         Assert.Equal(optionalFields, read.HasCoverImage);
 
         // guild-scheduled-event.mdx: user_count is only there when with_user_count asks for it.
@@ -216,20 +217,15 @@ public sealed class ScheduledEventsConformanceTests
             var readWire = LastBody(discord);
             var listed = await rest.GetGuildScheduledEventsAsync(guild.Id, cancellationToken: Ct);
 
-            Assert.Equal(
-                GuildFeatureShapes.Values(created) with
-                {
-                    Status = status,
-                    EntityId = modified.EntityId,
-                },
-                GuildFeatureShapes.Values(modified)
-            );
-            Assert.Equal(GuildFeatureShapes.Values(modified), GuildFeatureShapes.Values(read));
+            Assert.Equal(Values(created) with { Status = status, EntityId = modified.EntityId }, Values(modified));
+            Assert.Equal(Values(modified), Values(read));
             Same(modifiedWire, readWire);
             ThreadShape.Conforms(readWire, SchemaOf(type));
+
+            // A finished event can still be read and leaves the list (SE2, SE16, UR-239).
             Assert.Equal(status == GuildScheduledEventStatus.Active ? [created.Id] : [], listed.Select(e => e.Id));
 
-            // entity_id: the stage instance of an active stage event, nothing for the others (UR-240).
+            // entity_id: the stage instance of an active stage event, nothing for the others (SE14, UR-240).
             if (type == GuildScheduledEventEntityType.StageInstance && status == GuildScheduledEventStatus.Active)
             {
                 var stage = await rest.GetStageInstanceAsync(channelId!.Value, cancellationToken: Ct);
@@ -287,7 +283,7 @@ public sealed class ScheduledEventsConformanceTests
         var read = await rest.GetGuildScheduledEventAsync(guild.Id, created.Id, cancellationToken: Ct);
         var readWire = LastBody(discord);
 
-        var expected = GuildFeatureShapes.Values(created) with
+        var expected = Values(created) with
         {
             EntityType = to,
             ChannelId = destination,
@@ -299,8 +295,8 @@ public sealed class ScheduledEventsConformanceTests
             ImageHash = modified.CoverImageHash,
         };
         Assert.NotNull(modified.CoverImageHash);
-        Assert.Equal(expected, GuildFeatureShapes.Values(modified));
-        Assert.Equal(expected, GuildFeatureShapes.Values(read));
+        Assert.Equal(expected, Values(modified));
+        Assert.Equal(expected, Values(read));
         Same(modifiedWire, readWire);
         ThreadShape.Conforms(readWire, SchemaOf(to));
         ContractAssert.Conforms(discord, Create, Modify, Get);
@@ -368,6 +364,9 @@ public sealed class ScheduledEventsConformanceTests
     [InlineData("hundred events", HttpStatusCode.BadRequest, 30038, Create)]
     [InlineData("missing permission", HttpStatusCode.Forbidden, 50013, Create)]
     [InlineData("guild without the bot", HttpStatusCode.Forbidden, 50001, Get)]
+    // The spec gives the error envelope, not the status nor the choice of the code. The statuses of 10070, 30038 and 180000 (SE1), the
+    // finished event (SE2), the permissions (SE5), the dates (SE6), the transitions (SE7), the channel and the fields of a type (SE8)
+    // are hypotheses, UR-239.
     public async Task ScheduledEventRequest_Refused_AnswersTheErrorEnvelopeOfTheSpec(
         string refusal,
         HttpStatusCode status,
@@ -438,7 +437,7 @@ public sealed class ScheduledEventsConformanceTests
                 ScheduledEndTime = end,
             };
 
-        var body = await GuildFeatureShapes.RefusedAsync(discord, Request, status, code);
+        var body = await RefusedAsync(discord, Request, status, code);
 
         string[] fields = refusal switch
         {
@@ -450,7 +449,7 @@ public sealed class ScheduledEventsConformanceTests
         };
         if (code == 50035)
         {
-            Assert.Equal(fields, GuildFeatureShapes.ErrorFields(body));
+            Assert.Equal(fields, ErrorFields(body));
         }
 
         ContractAssert.Conforms(discord, operation);
@@ -476,13 +475,5 @@ public sealed class ScheduledEventsConformanceTests
                 type == GuildScheduledEventEntityType.External && location is not null
                     ? new GuildScheduledEventMetadataProperties(location)
                     : null,
-        };
-
-    private static string SchemaOf(GuildScheduledEventEntityType type) =>
-        type switch
-        {
-            GuildScheduledEventEntityType.External => "ExternalScheduledEventResponse",
-            GuildScheduledEventEntityType.Voice => "VoiceScheduledEventResponse",
-            _ => "StageScheduledEventResponse",
         };
 }

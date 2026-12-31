@@ -10,7 +10,8 @@ namespace Enx.NetCord.Testing.Conformance.Rest;
 
 /// <summary>
 /// Stage instances driven through the real NetCord <see cref="RestClient"/> (<c>developers/resources/stage-instance.mdx</c>), with every
-/// response checked against the OpenAPI contract.
+/// response checked against the OpenAPI contract. The statuses and the order of the refusals and the link with the stage event are
+/// hypotheses, to confirm with UR-240.
 /// </summary>
 [Trait("Category", "Conformance")]
 public sealed class StageInstancesConformanceTests
@@ -82,7 +83,7 @@ public sealed class StageInstancesConformanceTests
         var readWire = LastBody(discord);
 
         // stage-instance.mdx: privacy_level defaults to GUILD_ONLY.
-        var expected = new GuildFeatureShapes.StageValues(
+        var expected = new StageValues(
             created.Id,
             guild.Id,
             stage.Id,
@@ -90,13 +91,15 @@ public sealed class StageInstancesConformanceTests
             StageInstancePrivacyLevel.GuildOnly,
             DiscoverableDisabled: false
         );
-        Assert.Equal(expected, GuildFeatureShapes.Values(created));
-        Assert.Equal(expected, GuildFeatureShapes.Values(read));
+        Assert.Equal(expected, Values(created));
+        Assert.Equal(expected, Values(read));
         Same(createdWire, readWire);
 
         // NetCord does not expose guild_scheduled_event_id: it is read on the wire.
         var link = createdWire.GetProperty("guild_scheduled_event_id");
         Assert.Equal(eventId is { } id ? ThreadShape.Id(id) : null, link.GetString());
+
+        // Opening the stage starts its event, whose entity_id it becomes (SI4, SE14, UR-240).
         await AssertEventAsync(GuildScheduledEventStatus.Active, created.Id);
 
         var modified = await rest.ModifyStageInstanceAsync(
@@ -112,19 +115,15 @@ public sealed class StageInstancesConformanceTests
         var reread = await rest.GetStageInstanceAsync(stage.Id, cancellationToken: Ct);
 
         var renamed = expected with { Topic = "Answers", PrivacyLevel = StageInstancePrivacyLevel.Public };
-        Assert.Equal(renamed, GuildFeatureShapes.Values(modified));
-        Assert.Equal(renamed, GuildFeatureShapes.Values(reread));
+        Assert.Equal(renamed, Values(modified));
+        Assert.Equal(renamed, Values(reread));
         Same(modifiedWire, LastBody(discord));
 
         await rest.DeleteStageInstanceAsync(stage.Id, cancellationToken: Ct);
 
+        // Closing it completes the event (SI6, UR-240).
         await AssertEventAsync(GuildScheduledEventStatus.Completed, entityId: null);
-        await GuildFeatureShapes.RefusedAsync(
-            discord,
-            () => rest.GetStageInstanceAsync(stage.Id, cancellationToken: Ct),
-            HttpStatusCode.NotFound,
-            10067
-        );
+        await RefusedAsync(discord, () => rest.GetStageInstanceAsync(stage.Id, cancellationToken: Ct), HttpStatusCode.NotFound, 10067);
         ContractAssert.Conforms(discord, Create, Get, Modify, Delete);
 
         async Task AssertEventAsync(GuildScheduledEventStatus status, ulong? entityId)
@@ -141,6 +140,7 @@ public sealed class StageInstancesConformanceTests
 
     [Fact]
     [Parity(Get)]
+    [Parity("PATCH /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}")]
     public async Task GetStageInstanceAsync_OpenedByItsStartedEvent_CarriesItsNameAndItsId()
     {
         await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = new FakeTimeProvider(Start) });
@@ -169,8 +169,9 @@ public sealed class StageInstancesConformanceTests
         );
         var read = await rest.GetStageInstanceAsync(stage.Id, cancellationToken: Ct);
 
+        // The stage opened by its event takes the name of the event (SI5, UR-240).
         Assert.Equal(
-            new GuildFeatureShapes.StageValues(
+            new StageValues(
                 active.EntityId!.Value,
                 guild.Id,
                 stage.Id,
@@ -178,7 +179,7 @@ public sealed class StageInstancesConformanceTests
                 StageInstancePrivacyLevel.GuildOnly,
                 DiscoverableDisabled: false
             ),
-            GuildFeatureShapes.Values(read)
+            Values(read)
         );
         Assert.Equal(ThreadShape.Id(e.Id), LastBody(discord).GetProperty("guild_scheduled_event_id").GetString());
         ContractAssert.Conforms(discord, Get);
@@ -189,6 +190,7 @@ public sealed class StageInstancesConformanceTests
     [Parity(Get)]
     [Parity(Modify)]
     [Parity(Delete)]
+    [Parity("PATCH /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}")]
     [Parity("10003")]
     [Parity("10067")]
     [Parity("10070")]
@@ -215,6 +217,8 @@ public sealed class StageInstancesConformanceTests
     [InlineData("read without stage", HttpStatusCode.NotFound, 10067, Get)]
     [InlineData("modify without stage", HttpStatusCode.NotFound, 10067, Modify)]
     [InlineData("delete without stage", HttpStatusCode.NotFound, 10067, Delete)]
+    // The spec gives the error envelope, not the status nor the choice of the code. The statuses (SI1), the channel without a stage or of
+    // another type (SI2), the order of the checks (SI3), the linked event (SI4) and the start on an open stage (SI5) are hypotheses, UR-240.
     public async Task StageInstanceRequest_Refused_AnswersTheErrorEnvelopeOfTheSpec(
         string refusal,
         HttpStatusCode status,
@@ -270,11 +274,11 @@ public sealed class StageInstancesConformanceTests
                 cancellationToken: Ct
             );
 
-        var body = await GuildFeatureShapes.RefusedAsync(discord, Request, status, code);
+        var body = await RefusedAsync(discord, Request, status, code);
 
         if (code == 50035)
         {
-            Assert.Equal([refusal == "topic too long" ? "topic" : "guild_scheduled_event_id"], GuildFeatureShapes.ErrorFields(body));
+            Assert.Equal([refusal == "topic too long" ? "topic" : "guild_scheduled_event_id"], ErrorFields(body));
         }
 
         ContractAssert.Conforms(discord, operation);

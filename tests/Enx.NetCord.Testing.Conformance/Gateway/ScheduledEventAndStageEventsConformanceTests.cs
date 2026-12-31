@@ -5,12 +5,15 @@ using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
+using static Enx.NetCord.Testing.Conformance.GuildFeatureShapes;
 
 namespace Enx.NetCord.Testing.Conformance.Gateway;
 
 /// <summary>
 /// The scheduled event and stage events received by the real NetCord <see cref="GatewayClient"/>: the objects checked against the schemas of
-/// the REST resources, which <c>events/gateway-events.mdx</c> refers to, and the user events against their table of fields.
+/// the REST resources, which <c>events/gateway-events.mdx</c> refers to, and the user events against their table of fields. Which events a
+/// change sends, in what order, and what <c>GUILD_CREATE</c> leaves out are hypotheses, to confirm with UR-239 (scheduled events) and
+/// UR-240 (stages).
 /// </summary>
 [Trait("Category", "Conformance")]
 public sealed class ScheduledEventAndStageEventsConformanceTests
@@ -108,6 +111,8 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
     [InlineData(GuildScheduledEventEntityType.External)]
     [InlineData(GuildScheduledEventEntityType.Voice)]
     [InlineData(GuildScheduledEventEntityType.StageInstance)]
+    // A subscription sends no update of the event (SE15) and GUILD_CREATE lists no finished one (SE16, UR-239); the stage goes before its
+    // event (SI6, UR-240).
     public async Task ScheduledEvent_OfTheBot_HasTheSameValuesByRestGatewayGuildCreateAndCache(GuildScheduledEventEntityType type)
     {
         await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = new FakeTimeProvider(Start) });
@@ -120,16 +125,16 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
             : stageEvent ? guild.StageChannel("stage").Id
             : guild.VoiceChannel("lounge").Id;
         using var client = await StartAsync(discord);
-        var events = new ConcurrentQueue<(string Kind, GuildFeatureShapes.EventValues Values)>();
+        var events = new ConcurrentQueue<(string Kind, EventValues Values)>();
         var users = new ConcurrentQueue<(string Kind, ulong EventId, ulong UserId, ulong GuildId)>();
-        var stages = new ConcurrentQueue<(string Kind, GuildFeatureShapes.StageValues Values)>();
-        client.GuildScheduledEventCreate += e => Record(events, ("create", GuildFeatureShapes.Values(e)));
-        client.GuildScheduledEventUpdate += e => Record(events, ("update", GuildFeatureShapes.Values(e)));
-        client.GuildScheduledEventDelete += e => Record(events, ("delete", GuildFeatureShapes.Values(e)));
-        client.GuildScheduledEventUserAdd += e => Record(users, ("add", e.GuildScheduledEventId, e.UserId, e.GuildId));
-        client.GuildScheduledEventUserRemove += e => Record(users, ("remove", e.GuildScheduledEventId, e.UserId, e.GuildId));
-        client.StageInstanceCreate += s => Record(stages, ("create", GuildFeatureShapes.Values(s)));
-        client.StageInstanceDelete += s => Record(stages, ("delete", GuildFeatureShapes.Values(s)));
+        var stages = new ConcurrentQueue<(string Kind, StageValues Values)>();
+        client.GuildScheduledEventCreate += e => Enqueue(events, ("create", Values(e)));
+        client.GuildScheduledEventUpdate += e => Enqueue(events, ("update", Values(e)));
+        client.GuildScheduledEventDelete += e => Enqueue(events, ("delete", Values(e)));
+        client.GuildScheduledEventUserAdd += e => Enqueue(users, ("add", e.GuildScheduledEventId, e.UserId, e.GuildId));
+        client.GuildScheduledEventUserRemove += e => Enqueue(users, ("remove", e.GuildScheduledEventId, e.UserId, e.GuildId));
+        client.StageInstanceCreate += s => Enqueue(stages, ("create", Values(s)));
+        client.StageInstanceDelete += s => Enqueue(stages, ("delete", Values(s)));
 
         // Created by a request: the response, the dispatch, the read and a new session say the same.
         GuildScheduledEvent created = null!;
@@ -146,10 +151,10 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
                 cancellationToken: Ct
             )
         );
-        var createdWire = GuildFeatureShapes.LastBody(discord);
+        var createdWire = LastBody(discord);
         var createFrame = Assert.Single(frames);
         Assert.Equal("GUILD_SCHEDULED_EVENT_CREATE", createFrame.EventName);
-        GuildFeatureShapes.Same(createdWire, createFrame.Data!.Value);
+        Same(createdWire, createFrame.Data!.Value);
         await AssertReadersAsync(created);
 
         // A subscription has its own events, and no update of the event.
@@ -159,28 +164,25 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
         // Started: a stage event brings its stage instance first.
         GuildScheduledEvent active = null!;
         frames = await FramesOfAsync(discord, async () => active = await ModifyAsync(GuildScheduledEventStatus.Active));
-        var activeWire = GuildFeatureShapes.LastBody(discord);
+        var activeWire = LastBody(discord);
         Assert.Equal(
             stageEvent ? ["STAGE_INSTANCE_CREATE", "GUILD_SCHEDULED_EVENT_UPDATE"] : ["GUILD_SCHEDULED_EVENT_UPDATE"],
             frames.Select(static frame => frame.EventName)
         );
-        GuildFeatureShapes.Same(activeWire, frames[^1].Data!.Value);
+        Same(activeWire, frames[^1].Data!.Value);
         ThreadShape.Conforms(frames[^1].Data!.Value, SchemaOf(type));
         await AssertReadersAsync(active);
         StageInstance? stage = null;
         if (stageEvent)
         {
             stage = await client.Rest.GetStageInstanceAsync(channelId!.Value, cancellationToken: Ct);
-            var stageWire = GuildFeatureShapes.LastBody(discord);
+            var stageWire = LastBody(discord);
             Assert.Equal(stage.Id, active.EntityId);
-            GuildFeatureShapes.Same(stageWire, frames[0].Data!.Value);
-            Assert.Equal(
-                GuildFeatureShapes.Values(stage),
-                GuildFeatureShapes.Values(client.Cache.Guilds[guild.Id].StageInstances[stage.Id])
-            );
+            Same(stageWire, frames[0].Data!.Value);
+            Assert.Equal(Values(stage), Values(client.Cache.Guilds[guild.Id].StageInstances[stage.Id]));
             var (data, cached) = await JoinAsync(discord, guild.Id);
-            GuildFeatureShapes.Same(stageWire, Assert.Single(data.GetProperty("stage_instances").EnumerateArray()));
-            Assert.Equal(GuildFeatureShapes.Values(stage), GuildFeatureShapes.Values(cached.StageInstances[stage.Id]));
+            Same(stageWire, Assert.Single(data.GetProperty("stage_instances").EnumerateArray()));
+            Assert.Equal(Values(stage), Values(cached.StageInstances[stage.Id]));
         }
 
         frames = await FramesOfAsync(discord, () => guild.UnsubscribeFromScheduledEvent(created.Id, alice));
@@ -189,14 +191,14 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
         // Completed: the stage closes first; the event stays in the cache but leaves a new session.
         GuildScheduledEvent completed = null!;
         frames = await FramesOfAsync(discord, async () => completed = await ModifyAsync(GuildScheduledEventStatus.Completed));
-        var completedWire = GuildFeatureShapes.LastBody(discord);
+        var completedWire = LastBody(discord);
         Assert.Equal(
             stageEvent ? ["STAGE_INSTANCE_DELETE", "GUILD_SCHEDULED_EVENT_UPDATE"] : ["GUILD_SCHEDULED_EVENT_UPDATE"],
             frames.Select(static frame => frame.EventName)
         );
-        GuildFeatureShapes.Same(completedWire, frames[^1].Data!.Value);
+        Same(completedWire, frames[^1].Data!.Value);
         var cache = client.Cache.Guilds[guild.Id];
-        Assert.Equal(GuildFeatureShapes.Values(completed), GuildFeatureShapes.Values(cache.ScheduledEvents[created.Id]));
+        Assert.Equal(Values(completed), Values(cache.ScheduledEvents[created.Id]));
         Assert.Empty(cache.StageInstances);
         var (over, lateCache) = await JoinAsync(discord, guild.Id);
         Assert.Empty(over.GetProperty("guild_scheduled_events").EnumerateArray());
@@ -209,24 +211,16 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
         );
         var deleteFrame = Assert.Single(frames);
         Assert.Equal("GUILD_SCHEDULED_EVENT_DELETE", deleteFrame.EventName);
-        GuildFeatureShapes.Same(completedWire, deleteFrame.Data!.Value);
+        Same(completedWire, deleteFrame.Data!.Value);
         Assert.Empty(client.Cache.Guilds[guild.Id].ScheduledEvents);
 
         // What NetCord gave to the handlers.
         Assert.Equal(
-            [
-                ("create", GuildFeatureShapes.Values(created)),
-                ("update", GuildFeatureShapes.Values(active)),
-                ("update", GuildFeatureShapes.Values(completed)),
-                ("delete", GuildFeatureShapes.Values(completed)),
-            ],
+            [("create", Values(created)), ("update", Values(active)), ("update", Values(completed)), ("delete", Values(completed))],
             events
         );
         Assert.Equal([("add", created.Id, alice, guild.Id), ("remove", created.Id, alice, guild.Id)], users);
-        Assert.Equal(
-            stage is null ? [] : [("create", GuildFeatureShapes.Values(stage)), ("delete", GuildFeatureShapes.Values(stage))],
-            stages
-        );
+        Assert.Equal(stage is null ? [] : [("create", Values(stage)), ("delete", Values(stage))], stages);
 
         Task<GuildScheduledEvent> ModifyAsync(GuildScheduledEventStatus status) =>
             client.Rest.ModifyGuildScheduledEventAsync(guild.Id, created.Id, options => options.Status = status, cancellationToken: Ct);
@@ -235,14 +229,14 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
         async Task AssertReadersAsync(GuildScheduledEvent expected)
         {
             var read = await client.Rest.GetGuildScheduledEventAsync(guild.Id, expected.Id, cancellationToken: Ct);
-            var readWire = GuildFeatureShapes.LastBody(discord);
+            var readWire = LastBody(discord);
             var (data, cached) = await JoinAsync(discord, guild.Id);
 
-            var values = GuildFeatureShapes.Values(expected);
-            Assert.Equal(values, GuildFeatureShapes.Values(read));
-            Assert.Equal(values, GuildFeatureShapes.Values(client.Cache.Guilds[guild.Id].ScheduledEvents[expected.Id]));
-            Assert.Equal(values, GuildFeatureShapes.Values(cached.ScheduledEvents[expected.Id]));
-            GuildFeatureShapes.Same(readWire, Assert.Single(data.GetProperty("guild_scheduled_events").EnumerateArray()));
+            var values = Values(expected);
+            Assert.Equal(values, Values(read));
+            Assert.Equal(values, Values(client.Cache.Guilds[guild.Id].ScheduledEvents[expected.Id]));
+            Assert.Equal(values, Values(cached.ScheduledEvents[expected.Id]));
+            Same(readWire, Assert.Single(data.GetProperty("guild_scheduled_events").EnumerateArray()));
         }
     }
 
@@ -276,14 +270,15 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
 
         var frame = Assert.Single(frames);
         Assert.Equal("GUILD_SCHEDULED_EVENT_UPDATE", frame.EventName);
-        GuildFeatureShapes.Same(GuildFeatureShapes.LastBody(discord), frame.Data!.Value);
+        Same(LastBody(discord), frame.Data!.Value);
         ThreadShape.Conforms(frame.Data!.Value, SchemaOf(type));
         Assert.Equal(GuildScheduledEventStatus.Canceled, canceled.Status);
-        Assert.Equal(GuildFeatureShapes.Values(canceled), GuildFeatureShapes.Values(client.Cache.Guilds[guild.Id].ScheduledEvents[id]));
+        Assert.Equal(Values(canceled), Values(client.Cache.Guilds[guild.Id].ScheduledEvents[id]));
     }
 
     [Fact]
     [Parity("GUILD_SCHEDULED_EVENT_UPDATE")]
+    // One update at the start and one at the end of an external event, told by the next operation (SE12, UR-239).
     public async Task ExternalScheduledEvent_StartedThenCompletedByTheClock_IsDispatchedAsItIsRead()
     {
         var clock = new FakeTimeProvider(Start);
@@ -303,10 +298,10 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
 
             var frame = Assert.Single(frames);
             Assert.Equal("GUILD_SCHEDULED_EVENT_UPDATE", frame.EventName);
-            GuildFeatureShapes.Same(GuildFeatureShapes.LastBody(discord), frame.Data!.Value);
+            Same(LastBody(discord), frame.Data!.Value);
             ThreadShape.Conforms(frame.Data!.Value, "ExternalScheduledEventResponse");
             Assert.Equal(status, read.Status);
-            Assert.Equal(GuildFeatureShapes.Values(read), GuildFeatureShapes.Values(client.Cache.Guilds[guild.Id].ScheduledEvents[id]));
+            Assert.Equal(Values(read), Values(client.Cache.Guilds[guild.Id].ScheduledEvents[id]));
         }
     }
 
@@ -315,6 +310,7 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
     [Parity("STAGE_INSTANCE_CREATE")]
     [Parity("STAGE_INSTANCE_UPDATE")]
     [Parity("STAGE_INSTANCE_DELETE")]
+    [Parity("GUILD_SCHEDULED_EVENT_UPDATE")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task StageInstance_OfTheBot_HasTheSameValuesByRestGatewayGuildCreateAndCache(bool linked)
@@ -324,10 +320,10 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
         var channel = guild.StageChannel("stage");
         ulong? eventId = linked ? channel.ScheduledEvent("Town hall", guild.Member("alice"), Start.AddHours(1)) : null;
         using var client = await StartAsync(discord);
-        var dispatched = new ConcurrentQueue<(string Kind, GuildFeatureShapes.StageValues Values)>();
-        client.StageInstanceCreate += s => Record(dispatched, ("create", GuildFeatureShapes.Values(s)));
-        client.StageInstanceUpdate += s => Record(dispatched, ("update", GuildFeatureShapes.Values(s)));
-        client.StageInstanceDelete += s => Record(dispatched, ("delete", GuildFeatureShapes.Values(s)));
+        var dispatched = new ConcurrentQueue<(string Kind, StageValues Values)>();
+        client.StageInstanceCreate += s => Enqueue(dispatched, ("create", Values(s)));
+        client.StageInstanceUpdate += s => Enqueue(dispatched, ("update", Values(s)));
+        client.StageInstanceDelete += s => Enqueue(dispatched, ("delete", Values(s)));
         StageInstance created = null!;
         StageInstance modified = null!;
 
@@ -337,24 +333,25 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
                 cancellationToken: Ct
             )
         );
-        var createdWire = GuildFeatureShapes.LastBody(discord);
+        var createdWire = LastBody(discord);
 
-        // The stage before the event it starts (UR-240).
+        // The stage before the event it starts (SI6, UR-240).
         Assert.Equal(
             linked ? ["STAGE_INSTANCE_CREATE", "GUILD_SCHEDULED_EVENT_UPDATE"] : ["STAGE_INSTANCE_CREATE"],
             frames.Select(static frame => frame.EventName)
         );
-        GuildFeatureShapes.Same(createdWire, frames[0].Data!.Value);
+        Same(createdWire, frames[0].Data!.Value);
         Assert.Equal(eventId is { } id ? ThreadShape.Id(id) : null, createdWire.GetProperty("guild_scheduled_event_id").GetString());
+        await AssertEventUpdateAsync(frames);
         await AssertReadersAsync(created);
 
         frames = await FramesOfAsync(discord, async () =>
             modified = await client.Rest.ModifyStageInstanceAsync(channel.Id, options => options.Topic = "Answers", cancellationToken: Ct)
         );
-        var modifiedWire = GuildFeatureShapes.LastBody(discord);
+        var modifiedWire = LastBody(discord);
         var update = Assert.Single(frames);
         Assert.Equal("STAGE_INSTANCE_UPDATE", update.EventName);
-        GuildFeatureShapes.Same(modifiedWire, update.Data!.Value);
+        Same(modifiedWire, update.Data!.Value);
         await AssertReadersAsync(modified);
 
         frames = await FramesOfAsync(discord, () => client.Rest.DeleteStageInstanceAsync(channel.Id, cancellationToken: Ct));
@@ -362,30 +359,34 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
             linked ? ["STAGE_INSTANCE_DELETE", "GUILD_SCHEDULED_EVENT_UPDATE"] : ["STAGE_INSTANCE_DELETE"],
             frames.Select(static frame => frame.EventName)
         );
-        GuildFeatureShapes.Same(modifiedWire, frames[0].Data!.Value);
+        Same(modifiedWire, frames[0].Data!.Value);
+        await AssertEventUpdateAsync(frames);
         Assert.Empty(client.Cache.Guilds[guild.Id].StageInstances);
         var (over, _) = await JoinAsync(discord, guild.Id);
         Assert.Empty(over.GetProperty("stage_instances").EnumerateArray());
-        Assert.Equal(
-            [
-                ("create", GuildFeatureShapes.Values(created)),
-                ("update", GuildFeatureShapes.Values(modified)),
-                ("delete", GuildFeatureShapes.Values(modified)),
-            ],
-            dispatched
-        );
+        Assert.Equal([("create", Values(created)), ("update", Values(modified)), ("delete", Values(modified))], dispatched);
+
+        // The update of the event the stage starts or completes is the event as a read gives it.
+        async Task AssertEventUpdateAsync(RecordedGatewayFrame[] stageFrames)
+        {
+            if (eventId is { } scheduled)
+            {
+                await client.Rest.GetGuildScheduledEventAsync(guild.Id, scheduled, cancellationToken: Ct);
+                Same(LastBody(discord), stageFrames[1].Data!.Value);
+            }
+        }
 
         async Task AssertReadersAsync(StageInstance expected)
         {
             var read = await client.Rest.GetStageInstanceAsync(channel.Id, cancellationToken: Ct);
-            var readWire = GuildFeatureShapes.LastBody(discord);
+            var readWire = LastBody(discord);
             var (data, cached) = await JoinAsync(discord, guild.Id);
 
-            var values = GuildFeatureShapes.Values(expected);
-            Assert.Equal(values, GuildFeatureShapes.Values(read));
-            Assert.Equal(values, GuildFeatureShapes.Values(client.Cache.Guilds[guild.Id].StageInstances[expected.Id]));
-            Assert.Equal(values, GuildFeatureShapes.Values(cached.StageInstances[expected.Id]));
-            GuildFeatureShapes.Same(readWire, Assert.Single(data.GetProperty("stage_instances").EnumerateArray()));
+            var values = Values(expected);
+            Assert.Equal(values, Values(read));
+            Assert.Equal(values, Values(client.Cache.Guilds[guild.Id].StageInstances[expected.Id]));
+            Assert.Equal(values, Values(cached.StageInstances[expected.Id]));
+            Same(readWire, Assert.Single(data.GetProperty("stage_instances").EnumerateArray()));
         }
     }
 
@@ -410,34 +411,4 @@ public sealed class ScheduledEventAndStageEventsConformanceTests
         await discord.Gateway.FlushAsync(Ct).WaitAsync(Guard, Ct);
         return (guildCreate.Data!.Value, cached);
     }
-
-    /// <summary>Runs a gesture and returns the dispatches it brings, in order.</summary>
-    private static async Task<RecordedGatewayFrame[]> FramesOfAsync(FakeDiscord discord, Func<Task> gesture)
-    {
-        await discord.Gateway.FlushAsync(Ct).WaitAsync(Guard, Ct);
-        var before = discord.Recorded.GatewayFrames.Count;
-        await gesture();
-        await discord.Gateway.FlushAsync(Ct).WaitAsync(Guard, Ct);
-        return [.. discord.Recorded.GatewayFrames.Skip(before).Where(static frame => frame.EventName is not null)];
-    }
-
-    private static Task<RecordedGatewayFrame[]> FramesOfAsync(FakeDiscord discord, Action gesture) => FramesOfAsync(discord, () =>
-        {
-            gesture();
-            return Task.CompletedTask;
-        });
-
-    private static ValueTask Record<T>(ConcurrentQueue<T> queue, T item)
-    {
-        queue.Enqueue(item);
-        return default;
-    }
-
-    private static string SchemaOf(GuildScheduledEventEntityType type) =>
-        type switch
-        {
-            GuildScheduledEventEntityType.External => "ExternalScheduledEventResponse",
-            GuildScheduledEventEntityType.Voice => "VoiceScheduledEventResponse",
-            _ => "StageScheduledEventResponse",
-        };
 }
