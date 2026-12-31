@@ -832,7 +832,8 @@ internal sealed partial class FakeDiscordState
 
     // The mention_channels of a copy (message.mdx, note 3 of the message object: « Only textual channels that are visible to everyone in a
     // public guild will ever be included »): the channels of the followed channel's guild its text names, once each, in order, that take
-    // messages and that @everyone sees. A private thread is not one. Whether the guild must be « lurkable » is not judged (hypothesis).
+    // messages and that @everyone sees. A private thread is not one. That voice channels, stages and public threads are « textual channels »
+    // is a hypothesis, as is not judging whether the guild is « lurkable » (UR-249).
     private ImmutableArray<ChannelMentionValue> PublicChannelMentionsUnderLock(MessageEntity message, ulong guildId)
     {
         var guild = _guilds[guildId];

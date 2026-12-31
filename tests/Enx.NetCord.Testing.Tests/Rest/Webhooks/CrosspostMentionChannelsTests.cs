@@ -31,12 +31,12 @@ public sealed class CrosspostMentionChannelsTests
         var forum = source.ForumChannel("forum");
         var alice = source.Member("alice");
         var open = big.Thread("open", alice);
-        var closed = lounge.Id;
         var secret = source.TextChannel("help").PrivateThread("secret", alice);
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var elsewhere = guild.TextChannel("elsewhere");
-        var content = $"<#{big.Id}> <#{staff.Id}> <#{elsewhere.Id}> <#{closed}> <#{forum.Id}> <#{open.Id}> <#{secret.Id}> <#1> <#{big.Id}>";
+        var content =
+            $"<#{big.Id}> <#{staff.Id}> <#{elsewhere.Id}> <#{lounge.Id}> <#{forum.Id}> <#{open.Id}> <#{secret.Id}> <#1> <#{big.Id}>";
         var original = news.Message(content, alice);
         using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.GuildMessages | GatewayIntents.MessageContent });
         var dispatched = new List<Message>();
@@ -89,6 +89,52 @@ public sealed class CrosspostMentionChannelsTests
         Assert.False(await HasMentionChannels(rest, general.Id, copy.Id));
         Assert.False(await HasMentionChannels(rest, general.Id, ordinary));
         Assert.False(await HasMentionChannels(rest, news.Id, hidden));
+    }
+
+    [Fact]
+    [Parity(Crosspost)]
+    public async Task CrosspostMessageAsync_PublicThreadOfAHiddenChannel_IsNotNamed()
+    {
+        await using var discord = FakeDiscord.Create();
+        var source = discord.Seed.Guild("Source");
+        var news = source.AnnouncementChannel("news");
+        var staff = source.TextChannel("staff");
+        staff.SetPermissionOverwrite(source.Id, deny: Permissions.ViewChannel);
+        var alice = source.Member("alice");
+        var inside = staff.Thread("inside", alice);
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        var original = news.Message($"see <#{inside.Id}>", alice);
+        using var rest = discord.CreateRestClient();
+        await rest.FollowAnnouncementGuildChannelAsync(news.Id, general.Id, cancellationToken: Ct);
+
+        await rest.CrosspostMessageAsync(news.Id, original, cancellationToken: Ct);
+
+        var copy = (await rest.GetMessagesAsync(general.Id).ToListAsync(Ct))[0];
+        Assert.Equal($"see <#{inside.Id}>", copy.Content);
+        Assert.False(await HasMentionChannels(rest, general.Id, copy.Id));
+    }
+
+    [Fact]
+    [Parity(Crosspost)]
+    public async Task CrosspostMessageAsync_ChannelRenamedThenHiddenAfterTheCopy_IsStillNamedAsItWas()
+    {
+        // Hypothesis: the field is fixed when the copy is made.
+        await using var discord = FakeDiscord.Create();
+        var source = discord.Seed.Guild("Source");
+        var news = source.AnnouncementChannel("news");
+        var rules = source.TextChannel("rules");
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        var original = news.Message($"<#{rules.Id}>", discord.Seed.User("alice"));
+        using var rest = discord.CreateRestClient();
+        await rest.FollowAnnouncementGuildChannelAsync(news.Id, general.Id, cancellationToken: Ct);
+        await rest.CrosspostMessageAsync(news.Id, original, cancellationToken: Ct);
+
+        await rest.ModifyGuildChannelAsync(rules.Id, o => o.Name = "renamed", cancellationToken: Ct);
+        rules.SetPermissionOverwrite(source.Id, deny: Permissions.ViewChannel);
+
+        var copy = (await rest.GetMessagesAsync(general.Id).ToListAsync(Ct))[0];
+        var named = Assert.Single(copy.MentionedChannels);
+        Assert.Equal((rules.Id, "rules"), (named.Id, named.Name));
     }
 
     [Fact]

@@ -2118,7 +2118,8 @@ hypothèses notées ci-dessous sont à confirmer : refus des routes (UR-186), co
     (rôle et overwrite d'`@everyone`, ceux du parent pour un fil ; administrateur compris). Figé à la copie
     (`PublicChannelMentionsUnderLock`), comme les stickers : un renommage ou un overwrite postérieurs n'y changent rien.
     Champ omis quand il est vide. La condition de guilde « lurkable » des docs n'est pas jugée. Salons
-    retenus, gel à la copie et guilde non publique : hypothèses (UR-249).
+    retenus (compter les salons vocaux, les stages et les fils publics parmi les « textual channels » des docs
+    compris), gel à la copie et guilde non publique : hypothèses (UR-249).
   - **Pièces jointes** : la copie garde les URL de l'original (`MessageEntity.AttachmentSourceChannelId`, lu par
     `MessageSnapshot.AttachmentChannelId`, un transfert de la copie compris).
   - **Copie republiée** (salon suiveur devenu salon d'annonces) : elle garde les `mention_channels` et le salon des

@@ -134,6 +134,7 @@ public sealed class CrosspostRelayTests
         await client.Rest.FollowAnnouncementGuildChannelAsync(news.Id, target.Id, cancellationToken: Ct);
         target.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
         await discord.Gateway.FlushAsync(Ct);
+        Assert.Equal([target.Id], created);
         created.Clear();
 
         await client.Rest.CrosspostMessageAsync(news.Id, original, cancellationToken: Ct);
@@ -168,6 +169,7 @@ public sealed class CrosspostRelayTests
         await client.Rest.FollowAnnouncementGuildChannelAsync(news.Id, target.Id, cancellationToken: Ct);
         await client.Rest.LeaveGuildAsync(guild.Id, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
+        Assert.Equal([target.Id], created);
         created.Clear();
 
         await client.Rest.CrosspostMessageAsync(news.Id, original, cancellationToken: Ct);
