@@ -984,21 +984,24 @@ Corps du `POST` (`CreateGuildInviteRequest`), chaque champ facultatif et nullabl
 
 ## Webhooks
 
-Validateurs : `WebhookResourceValidators` (ressource et champs propres à un webhook entrant) et `WebhookValidators`
-(routes à jeton qui portent un message), dans `Rest/Routes/Webhooks/` ; opérations : `FakeDiscordState.Webhooks.cs`
-([`state.md`](state.md), « Webhooks entrants »). Les deux routes de salon déclarent une portée de salon (accès avant
-le corps), `GET /guilds/{guild_id}/webhooks` une portée `Denied` comme les invitations, les trois avec
-`MANAGE_WEBHOOKS` (« Permissions ») ; les routes `/webhooks/…` n'ont pas de portée. Les refus du tableau sont à
-confirmer (UR-186) là où aucune source ne les établit ; ceux des fils relèvent de T27 (« Fils » ; UR-208, et UR-231 pour le `50083`).
+Validateurs : `WebhookResourceValidators` (ressource, suivi d'annonces et champs propres à un webhook entrant) et
+`WebhookValidators` (routes à jeton qui portent un message), dans `Rest/Routes/Webhooks/` ; opérations :
+`FakeDiscordState.Webhooks.cs` ([`state.md`](state.md), « Webhooks »). Les deux routes `…/channels/{channel_id}/webhooks`
+déclarent une portée de salon (accès avant le corps), `GET /guilds/{guild_id}/webhooks` une portée `Denied` comme les
+invitations, les trois avec `MANAGE_WEBHOOKS` (« Permissions ») ; `POST /channels/{channel_id}/followers` une portée de
+salon sans permission, la sienne étant celle du salon visé ; les routes `/webhooks/…` n'ont pas de portée. Les refus du
+tableau sont à confirmer (UR-186 ; suivi et type 2 : UR à attribuer) là où aucune source ne les établit ; ceux des fils
+relèvent de T27 (« Fils » ; UR-208, et UR-231 pour le `50083`).
 
 | Route | Phase 1 | Phase 2, dans l'ordre |
 | --- | --- | --- |
 | `GET …/channels/{channel_id}/webhooks` | rien (ID jugé au pas 2 bis a) | accès et `50013` (portée) ; salon privé ⇒ 403 `50003` ; catégorie ⇒ 400 `50024` |
 | `POST …/channels/{channel_id}/webhooks` | `name` requis (`BASE_TYPE_REQUIRED`), règles du nom ; `avatar` (`IMAGE_INVALID`) ; `50109` | accès ; `50013` ; `50003` ; `50024` ; 15 webhooks ⇒ 400 `30007` |
+| `POST …/channels/{channel_id}/followers` | `webhook_channel_id` requis (`BASE_TYPE_REQUIRED`, `NUMBER_TYPE_COERCE`) ; `50109` | salon suivi : accès (portée) ; privé ⇒ 403 `50003` ; pas d'annonces ⇒ 400 `50024` ; salon visé : `10003`, `50001`, `50013` (`MANAGE_WEBHOOKS`), privé ⇒ `50003`, pas un salon texte ⇒ `50024`, 15 webhooks ⇒ `30007` |
 | `GET …/guilds/{guild_id}/webhooks` | rien | accès (`10004`, `50001`) ; `50013` |
-| `GET /webhooks/{webhook_id}` | ID (`NUMBER_TYPE_COERCE`) | `10015` ; accès à la guilde du webhook (`50001`) |
+| `GET /webhooks/{webhook_id}` | ID (`NUMBER_TYPE_COERCE`) | `10015` ; accès à la guilde du webhook (`50001`) ; type 2 : `50013` |
 | `DELETE /webhooks/{webhook_id}` | ID | `10015` ; `50001` ; `50013` |
-| `PATCH /webhooks/{webhook_id}` | ID, seul ; puis `name`, `avatar`, `channel_id` | `10015` ; `50001` ; `50013` ; salon visé : `10003` (inconnu), `50001`, `50013`, `50003`, `50024`, `10003` (d'une autre guilde), `30007` |
+| `PATCH /webhooks/{webhook_id}` | ID, seul ; puis `name`, `avatar`, `channel_id` | `10015` ; `50001` ; `50013` ; salon visé : `10003` (inconnu), `50001`, `50013`, `50003`, `50024` (catégorie ; type 2 : tout sauf un salon texte), `10003` (d'une autre guilde), `30007` |
 | `GET`/`DELETE …/{webhook_token}` | ID | `10015` ; jeton ⇒ 401 `50027` |
 | `PATCH …/{webhook_token}` | ID, seul ; puis `name`, `avatar` (`channel_id` ignoré) | `10015` ; `50027` |
 | `POST …/{webhook_token}` | ID, `wait`, `thread_id`, `with_components` ; 413 `40005` ; message ; champs du webhook ; vide ⇒ `50006` | `10015` ; `50027` ; `thread_id` avec `thread_name` ⇒ `220002` ; `thread_id` qui n'est pas un fil du salon ⇒ `10003` ; sans `thread_id`, forum ou media sans `thread_name` ⇒ `220001`, autre salon avec `thread_name` ⇒ `220003` ; tags d'un post : `10087`, `40067`. Un fil archivé n'est pas un refus : l'envoi le désarchive |
@@ -1012,6 +1015,8 @@ confirmer (UR-186) là où aucune source ne les établit ; ceux des fils relève
   (`URL_TYPE_INVALID_URL` « Not a well formed URL. »), vide ignorée ; `thread_name` 1-100 ; `applied_tags` ≤ 5 ; `poll`
   lu par `ReadMessage` (`PollValidation.ReadPoll`), comme pour un followup. `attachments`, `embeds`, `allowed_mentions`,
   `components`, `flags` suivent les lecteurs des messages.
+- **Type 2** : sans jeton, les routes à jeton répondent `10015`. Son nom (celui de la guilde suivie) n'est pas soumis
+  aux règles de nom à la création ; un `PATCH` qui envoie `name` l'est.
 - **`channel_id: null`** au `PATCH` (nullable dans la spec) : comme absent, rien ne bouge.
 - **Une seule clé, deux lecteurs.** `WebhookValidators.ValidateExecute` demande à l'état
   `IsApplicationWebhook(webhook_id)`, seul fait qu'il lit, immuable : pour l'application (followup), `username`,
@@ -2092,6 +2097,7 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | 05D | `DELETE …/reactions/{emoji_name}/{user_id}`, `DELETE …/reactions`, `DELETE …/reactions/{emoji_name}` | `MANAGE_MESSAGES` | — ; `{user_id}` égal à l'ID du bot l'exige aussi à la portée, `…/@me` non |
 | 05D | `GET …/reactions/{emoji_name}` | `RoutePermissions.None` | — |
 | 05D | `GET`, `POST /channels/{channel_id}/webhooks` ; `GET /guilds/{guild_id}/webhooks` | `MANAGE_WEBHOOKS` (dans le salon ; dans la guilde pour la liste de guilde) | — |
+| M4-REST-02C | `POST /channels/{channel_id}/followers` | `RoutePermissions.None` | `MANAGE_WEBHOOKS` dans le salon **visé** (documenté, `channel.mdx`), après son accès ; rien sur le salon suivi au-delà de l'accès |
 | 05D | `PATCH`, `DELETE /webhooks/{webhook_id}` | sans portée | après `10015` et l'accès à la guilde du webhook : `MANAGE_WEBHOOKS` dans son salon ⇒ 403 `50013` (H20) ; `PATCH` avec `channel_id` : aussi dans le salon d'arrivée, après ses refus d'accès (H20) |
 | M4-REST-07A | `GET /guilds/{guild_id}/scheduled-events` | — | événements non vus omis ; un externe est vu de tous |
 | M4-REST-07A | `GET …/scheduled-events/{guild_scheduled_event_id}`, `…/users` | — | événement non vu ⇒ 403 `50001` |
@@ -2100,7 +2106,7 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | M4-REST-07B | `GET /stage-instances/{channel_id}` | sans portée | salon accessible ⇒ sinon 403 `50001` ; aucune permission de plus |
 | M4-REST-07B | `POST`, `PATCH`, `DELETE /stage-instances…` | sans portée | salon accessible, puis `MANAGE_CHANNELS`, `MUTE_MEMBERS` et `MOVE_MEMBERS` dans le salon ⇒ 403 `50013` ; aucune permission sur l'événement lié, qu'il démarre ou se termine |
 | M4-REST-07C | les cinq routes `…/auto-moderation/rules…` | `MANAGE_GUILD` | action `TIMEOUT` envoyée : `MODERATE_MEMBERS` dans la guilde |
-| 05D | `GET /webhooks/{webhook_id}` | sans portée | rien : dispensé quand l'application possède le webhook (`webhook.mdx`, « Get Webhook »), ce qui est toujours le cas dans le fake. `change-log.mdx` (2022-07-13) exige `VIEW_CHANNEL` sur `GET`, `PATCH`, `DELETE /webhooks/{webhook_id}`, au titre des routes « qui exigent `MANAGE_WEBHOOKS` » : le 200 du propriétaire dans un salon qu'il ne voit pas est une hypothèse (UR-200) |
+| 05D | `GET /webhooks/{webhook_id}` | sans portée | rien quand l'application possède le webhook (`webhook.mdx`, « Get Webhook »), donc pour tout webhook entrant du fake ; un webhook de type 2 n'a pas de propriétaire : `MANAGE_WEBHOOKS` dans son salon ⇒ 403 `50013`. `change-log.mdx` (2022-07-13) exige `VIEW_CHANNEL` sur `GET`, `PATCH`, `DELETE /webhooks/{webhook_id}`, au titre des routes « qui exigent `MANAGE_WEBHOOKS` » : le 200 du propriétaire dans un salon qu'il ne voit pas est une hypothèse (UR-200) |
 | — | `/webhooks/{webhook_id}/{webhook_token}…` | sans portée | rien : le jeton fait foi |
 
 Les routes de messages ont leur table ci-dessous ; la visibilité des commandes relève de M2-11B, `USE_EXTERNAL_APPS`
@@ -2306,7 +2312,7 @@ recopie les propriétés de l'entrée sérialisée et ajoute `guild_id` ([`gatew
 - **Réponse** : huit tableaux **toujours présents** (requis par la spec ; NetCord en fait huit dictionnaires et lève sur
   un `null` ou un ID en double) : `audit_log_entries`, `users`, `webhooks`, `threads`, `guild_scheduled_events`,
   `auto_moderation_rules`, `integrations` et `application_commands`. Les deux derniers sont toujours vides (AL4) ;
-  `webhooks` (`IncomingWebhookResponse`, **sans `token`**, avec `user`) et `threads` (le DTO d'un fil) portent les
+  `webhooks` (`WebhookResponse`, **sans `token`**, avec `user`, source d'un type 2 comprise) et `threads` (le DTO d'un fil) portent les
   cibles des entrées rendues qui existent encore ([`state.md`](state.md), « Lecture ») ; `guild_scheduled_events` et
   `auto_moderation_rules` restent vides tant qu'aucune action ne les vise (08F).
 - **Entrée** : `id`, `action_type`, `user_id`, `target_id` (chaîne ou `null`, toujours présent) ; `reason` omis quand
@@ -2325,7 +2331,7 @@ recopie les propriétés de l'entrée sérialisée et ajoute `guild_id` ([`gatew
   dans `options`.
 
 **Objets liés** (`AuditLogWire`) : le DTO que la route de l'objet rend déjà (`WebhookWire`, `ChannelWire`). Le `token`
-d'un webhook est omis (`IncomingWebhookResponse.Token` nullable, nul ici seulement) (AL4). À implémenter (08F) : les
+d'un webhook est omis (`WebhookResponse.Token` nullable, nul ici et pour un type 2) (AL4). À implémenter (08F) : les
 événements planifiés et les règles d'auto-modération.
 
 ### Raison
