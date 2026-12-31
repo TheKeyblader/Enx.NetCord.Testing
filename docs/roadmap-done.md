@@ -369,6 +369,7 @@ Implémentation :
 - [x] MP-ADR-15I — Fait (merge MP-ADR-15I, commits `241ec2f2`, `acd013a9`, `12be07ab`, `0a536bd` ; APPROVE en seconde revue, MINOR/NIT traités ; UR-236) — Amendement 15I de l'ADR 0015 : deux exceptions nommées sur un sondage que le bot a créé pendant la run, `expire` (UR-233 2.x, 2.d, 12.x) et `answers/{n}` (7.b, 7.b2) ; code en MP-POLL-03 — architect — UR-236
 - [x] M4-ADR-22-ACC — Fait (merge MP-ADR-15I, commit `a1e261fe` ; APPROVE) — ADR 0022 et 0023 « Acceptées », points utilisateur attribués, `architecture.md` — architect — UR-238, UR-242
 - [x] DOC-ARCH-06 — Fait (merge MP-ADR-15I, commit `a1e261fe` ; APPROVE) — `architecture.md` : 08B à 08E et 08G livrés — architect — M4-REST-08B, M4-REST-08C
+- [x] M4-REST-02C — Fait (merge M4-REST-02C, commits `fecee850`, `0c339e48`, `9edb9655`, `621790ba`, `05da0114`, `74361b7f`, `aac27bf3` ; CHANGES_REQUESTED, un MAJOR (`mention_channels`), puis APPROVE, MINOR/NIT traités ; `POST /channels/{channel_id}/followers` ⬜ → 🟡 ; UR-246 à UR-250 ; suites en M4-REST-02D et M4-ADR-SEED-FOLLOW) — Webhooks de type 2 : `POST /channels/{channel_id}/followers`, `source_guild`/`source_channel`, message `CHANNEL_FOLLOW_ADD`, copie des messages publiés vers les salons suiveurs — rest-implementer — M4-REST-02
 
 ## M5 — Hosting
 
