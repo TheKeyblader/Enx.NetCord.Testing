@@ -1,16 +1,19 @@
 using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using NetCord;
 
 namespace Enx.NetCord.Testing.State;
 
-// The incoming webhooks of M4-REST-02. A webhook belongs to one channel of a guild and lives and dies with it. The routes that carry the bot
-// token take a StateCaller; the ones that carry the webhook token take none, like the token routes of an interaction: the token gives the scope,
-// so neither GuildAccess nor the bot's membership is checked, and no permission refuses them; those of the bot that created the webhook only
-// filter what they write. The routes of the bot take MANAGE_WEBHOOKS (ADR 0019), except the read of one webhook, which its owner is excused
-// from (webhook.mdx, "Get Webhook").
+// The webhooks of a channel: the incoming ones (M4-REST-02) and the followers of an announcement channel (M4-REST-02C). A webhook belongs
+// to one channel of a guild and lives and dies with it. The routes that carry the bot token take a StateCaller; the ones that carry the
+// webhook token take none, like the token routes of an interaction: the token gives the scope, so neither GuildAccess nor the bot's
+// membership is checked, and no permission refuses them; those of the bot that created the webhook only filter what they write. A follower
+// webhook has no token, so the token routes never find it. The routes of the bot take MANAGE_WEBHOOKS (ADR 0019), except the read of one
+// webhook, which the application that owns it is excused from (webhook.mdx, "Get Webhook"): a follower webhook has no owner.
 internal sealed partial class FakeDiscordState
 {
     /// <summary>The most webhooks a channel holds (<c>opcodes-and-status-codes.mdx</c>, <c>30007</c>).</summary>
@@ -117,8 +120,10 @@ internal sealed partial class FakeDiscordState
             var id = ResolveNewId(null, now);
             var audit = PrepareAuditUnderLock(_guilds[channel.GuildId!.Value], AuditLogAction.WebhookCreate, id, now);
             _assigned.Add(id);
-            var webhook = new WebhookEntity(id, channel.GuildId!.Value, botId, input.CreatorId, WebhookTokenOf(id), NextOrdinal())
+            var webhook = new WebhookEntity(id, channel.GuildId!.Value, input.CreatorId, NextOrdinal())
             {
+                ApplicationId = botId,
+                Token = WebhookTokenOf(id),
                 ChannelId = channel.Id,
                 Name = input.Name,
                 AvatarHash = input.AvatarHash,
@@ -130,20 +135,128 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Reads a webhook by its ID: <see cref="StateFailureKind.UnknownWebhook"/>, then the guild of the webhook.</summary>
+    /// <summary>
+    /// Follows an announcement channel: creates a follower webhook (type 2) in the target channel, named after the guild of the followed
+    /// channel with its icon (the example of <c>webhook.mdx</c>), and posts the <c>CHANNEL_FOLLOW_ADD</c> system message there. Refusals, in
+    /// order: the followed channel (<see cref="StateFailureKind.UnknownChannel"/>, <see cref="StateFailureKind.MissingAccess"/>), its type
+    /// (<see cref="StateFailureKind.CannotExecuteInDm"/>, <see cref="StateFailureKind.CannotExecuteOnChannelType"/> for any other channel
+    /// than an announcement one), then the target channel: its existence and access, <see cref="RoutePermissions.ManageWebhooks"/> there
+    /// (<c>channel.mdx</c>), its type (a text channel only), its 15 webhooks (<see cref="StateFailureKind.MaxWebhooks"/>). Following twice
+    /// creates two webhooks. Publishes <see cref="WebhooksUpdated"/> for the target channel, then <see cref="MessageCreated"/>.
+    /// </summary>
+    internal StateResult<WebhookDetails> FollowChannel(StateCaller caller, FollowChannelInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        lock (_gate)
+        {
+            DateTimeOffset? instant = null;
+            var sourceAccess = ResolveOperationChannelUnderLock(caller, input.ChannelId, ref instant);
+            if (!sourceAccess.TryGetValue(out var source))
+            {
+                return sourceAccess.Failure;
+            }
+
+            if (ChannelTraits.Of(source.Kind).Family == ChannelFamily.Private)
+            {
+                return new StateFailure(StateFailureKind.CannotExecuteInDm, source.Id);
+            }
+
+            if (source.Kind != ChannelKind.GuildAnnouncement)
+            {
+                return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, source.Id);
+            }
+
+            var targetAccess = ResolveWebhookChannel(caller, input.TargetChannelId, ref instant);
+            if (!targetAccess.TryGetValue(out var target))
+            {
+                return targetAccess.Failure;
+            }
+
+            if (target.Kind != ChannelKind.GuildText)
+            {
+                return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, target.Id);
+            }
+
+            if (CountWebhooksUnderLock(target.Id) >= MaxWebhooksPerChannel)
+            {
+                return new StateFailure(StateFailureKind.MaxWebhooks, target.Id);
+            }
+
+            var sourceGuild = _guilds[source.GuildId!.Value];
+            var targetGuild = _guilds[target.GuildId!.Value];
+            var creator = _users[input.CreatorId];
+            var now = instant ?? ReadClock();
+
+            // Every ID is allocated before the first write.
+            var id = ResolveNewId(null, now);
+            _assigned.Add(id);
+            var messageId = ResolveNewId(null, now);
+            _assigned.Add(messageId);
+            var audit = PrepareAuditUnderLock(targetGuild, AuditLogAction.WebhookCreate, id, now);
+
+            var webhook = new WebhookEntity(id, targetGuild.Id, input.CreatorId, NextOrdinal())
+            {
+                Follows = new FollowedSourceValue(sourceGuild.Id, source.Id),
+                ChannelId = target.Id,
+                Name = sourceGuild.Name,
+                AvatarHash = sourceGuild.IconHash,
+            };
+            _webhooks.Add(id, webhook);
+            Publish(new WebhooksUpdated(NextChangeNumber(), webhook.GuildId, webhook.ChannelId));
+
+            // message.mdx, « Channel Follow Add messages »: channel_id and guild_id of the followed channel, no message_id.
+            var system = new MessageEntity(messageId, target.Id, creator.Id, NextOrdinal())
+            {
+                Type = ChannelFollowAddMessageType,
+                Content = webhook.Name,
+                Reference = new MessageReferenceValue(MessageId: null, source.Id, sourceGuild.Id),
+            };
+            StoreMessageUnderLock(target, system, now);
+            Publish(
+                new MessageCreated(
+                    NextChangeNumber(),
+                    Snapshot(system, target.GuildId),
+                    creator.ToSnapshot(),
+                    AuthorMemberOf(target, creator.Id)
+                )
+            );
+            RecordAuditUnderLock(audit, AuditChanges.Webhook(before: null, webhook.ToSnapshot()));
+            return DetailsOf(webhook);
+        }
+    }
+
+    /// <summary>
+    /// Reads a webhook by its ID: <see cref="StateFailureKind.UnknownWebhook"/>, the guild of the webhook, then, for a webhook the
+    /// application does not own (a follower), <see cref="RoutePermissions.ManageWebhooks"/> in its channel (<c>webhook.mdx</c>).
+    /// </summary>
     internal StateResult<WebhookDetails> GetWebhook(StateCaller caller, ulong webhookId)
     {
         lock (_gate)
         {
             var found = ResolveWebhookUnderLock(caller, webhookId);
-            return found.TryGetValue(out var webhook) ? DetailsOf(webhook) : found.Failure;
+            if (!found.TryGetValue(out var webhook))
+            {
+                return found.Failure;
+            }
+
+            if (
+                webhook.ApplicationId != _botId
+                && CheckChannelPermissionsUnderLock(caller, _channels[webhook.ChannelId], RoutePermissions.ManageWebhooks) is { } missing
+            )
+            {
+                return missing;
+            }
+
+            return DetailsOf(webhook);
         }
     }
 
     /// <summary>
     /// Changes a webhook of the bot. Refusals, in order: as <see cref="GetWebhook"/>, <see cref="RoutePermissions.ManageWebhooks"/> in the
     /// channel of the webhook (<see cref="StateFailureKind.MissingPermissions"/>), then the channel to move it to: unknown, its access,
-    /// the same permission there, its type, of another guild (<see cref="StateFailureKind.UnknownChannel"/>) and its 15 webhooks.
+    /// the same permission there, its type (a text channel only for a follower), of another guild
+    /// (<see cref="StateFailureKind.UnknownChannel"/>) and its 15 webhooks.
     /// Publishes <see cref="WebhooksUpdated"/>, for the channel left first when the webhook moves.
     /// </summary>
     internal StateResult<WebhookDetails> ModifyWebhook(StateCaller caller, ulong webhookId, ModifyWebhookInput input)
@@ -164,6 +277,11 @@ internal sealed partial class FakeDiscordState
                 if (!access.TryGetValue(out var target))
                 {
                     return access.Failure;
+                }
+
+                if (webhook.Follows is not null && target.Kind != ChannelKind.GuildText)
+                {
+                    return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, target.Id);
                 }
 
                 if (target.GuildId != webhook.GuildId)
@@ -354,16 +472,7 @@ internal sealed partial class FakeDiscordState
     {
         var sent = input.Message;
         var attachments = AllocateAttachments(sent.Attachments, now);
-        var author = new UserSnapshot(
-            webhook.Id,
-            input.Username ?? webhook.Name,
-            GlobalName: null,
-            input.AvatarHash ?? webhook.AvatarHash,
-            BannerHash: null,
-            IsBot: true,
-            Snowflake.CreatedAt(webhook.Id),
-            Ordinal: 0
-        );
+        var author = WebhookAuthor(webhook.Id, input.Username ?? webhook.Name, input.AvatarHash ?? webhook.AvatarHash);
         var permissions = WebhookPermissionsUnderLock(webhook, channel);
         var message = new MessageEntity(id, channel.Id, webhook.Id, NextOrdinal())
         {
@@ -501,7 +610,14 @@ internal sealed partial class FakeDiscordState
     // MANAGE_WEBHOOKS there, judged after the access and before the type; a private channel has no permission.
     private StateResult<ChannelEntity> ResolveWebhookChannel(StateCaller caller, ulong channelId)
     {
-        var access = ResolveOperationChannelUnderLock(caller, channelId);
+        DateTimeOffset? now = null;
+        return ResolveWebhookChannel(caller, channelId, ref now);
+    }
+
+    // The same, for an operation that also writes with the instant of its resolution (ResolveOperationChannelUnderLock).
+    private StateResult<ChannelEntity> ResolveWebhookChannel(StateCaller caller, ulong channelId, ref DateTimeOffset? now)
+    {
+        var access = ResolveOperationChannelUnderLock(caller, channelId, ref now);
         if (!access.TryGetValue(out var channel))
         {
             return access.Failure;
@@ -563,9 +679,10 @@ internal sealed partial class FakeDiscordState
             : 0;
     }
 
+    // A follower webhook has no token: these routes do not know it (hypothesis).
     private StateResult<WebhookEntity> ResolveWebhookTokenUnderLock(ulong webhookId, string token)
     {
-        if (!_webhooks.TryGetValue(webhookId, out var webhook))
+        if (!_webhooks.TryGetValue(webhookId, out var webhook) || webhook.Token is null)
         {
             return new StateFailure(StateFailureKind.UnknownWebhook, webhookId);
         }
@@ -654,7 +771,92 @@ internal sealed partial class FakeDiscordState
 
     private int CountWebhooksUnderLock(ulong channelId) => _webhooks.Values.Count(webhook => webhook.ChannelId == channelId);
 
-    private WebhookDetails DetailsOf(WebhookEntity webhook) => new(webhook.ToSnapshot(), _users[webhook.CreatorId].ToSnapshot());
+    // The source of a follower is read at each call: "absent if the webhook creator has since lost access to the guild where the followed
+    // channel resides" (webhook.mdx), lost access meaning here no longer a member, and absent too once the followed channel is deleted
+    // (hypothesis). Call only under the lock.
+    private WebhookDetails DetailsOf(WebhookEntity webhook)
+    {
+        WebhookSourceSnapshot? source = null;
+        if (
+            webhook.Follows is { } follows
+            && _channels.TryGetValue(follows.ChannelId, out var channel)
+            && _members.ContainsKey((follows.GuildId, webhook.CreatorId))
+        )
+        {
+            var guild = _guilds[follows.GuildId];
+            source = new(guild.Id, guild.Name, guild.IconHash, channel.Id, channel.Name ?? string.Empty);
+        }
+
+        return new(webhook.ToSnapshot(), _users[webhook.CreatorId].ToSnapshot(), source);
+    }
+
+    private static UserSnapshot WebhookAuthor(ulong webhookId, string name, string? avatarHash) =>
+        new(webhookId, name, GlobalName: null, avatarHash, BannerHash: null, IsBot: true, Snowflake.CreatedAt(webhookId), Ordinal: 0);
+
+    // The followers a published message is copied to, in the order they followed: those of the channel, when a user wrote the message. A
+    // poll, a forward and a system message are not copied (hypothesis). Call only under the lock.
+    private WebhookEntity[] FollowersToRelayToUnderLock(ChannelEntity source, MessageEntity message) =>
+        !IsUserMessageType(message.Type) || message.Poll is not null || message.Forwarded is not null
+            ? []
+            : [.. _webhooks.Values.Where(webhook => webhook.Follows?.ChannelId == source.Id).OrderBy(webhook => webhook.Ordinal)];
+
+    // Copies a published message to the channel of a follower: a message of the webhook, flagged IS_CROSSPOST, whose reference names the
+    // original (message.mdx, « Crosspost messages »). Its type is 0 whatever the original's (the documented example), its mentions,
+    // mention_roles and mention_everyone are empty, it keeps the text as written and the attachments of the original, URLs included
+    // (hypotheses), and it names the channels of the text in mention_channels, as they are now. A copy published again keeps the channels and
+    // the attachment URLs of the first original. The copy is not edited or deleted with the original. Call only under the lock, once nothing
+    // can refuse it any more.
+    private void RelayMessageUnderLock(WebhookEntity follower, ChannelEntity source, MessageEntity original, ulong id, DateTimeOffset now)
+    {
+        var target = _channels[follower.ChannelId];
+        var author = WebhookAuthor(follower.Id, follower.Name, follower.AvatarHash);
+        var copy = new MessageEntity(id, target.Id, follower.Id, NextOrdinal())
+        {
+            Content = original.Content,
+            Flags = IsCrosspostFlag | (original.Flags & (SuppressEmbedsFlag | VoiceMessageFlag | MessageComponents.ComponentsV2Flag)),
+            Components = original.Components,
+            Stickers = original.Stickers,
+            Reference = new MessageReferenceValue(original.Id, source.Id, source.GuildId),
+            Webhook = new MessageWebhookValue(ApplicationId: null, author),
+            AttachmentSourceChannelId = original.AttachmentSourceChannelId ?? source.Id,
+            ChannelMentions =
+                (original.Flags & IsCrosspostFlag) != 0
+                    ? original.ChannelMentions
+                    : PublicChannelMentionsUnderLock(original, source.GuildId!.Value),
+        };
+        copy.Embeds.AddRange(original.Embeds);
+        copy.Attachments.AddRange(original.Attachments);
+        StoreMessageUnderLock(target, copy, now);
+        Publish(new MessageCreated(NextChangeNumber(), Snapshot(copy, target.GuildId), author, AuthorMember: null));
+    }
+
+    // The mention_channels of a copy (message.mdx, note 3 of the message object: « Only textual channels that are visible to everyone in a
+    // public guild will ever be included »): the channels of the followed channel's guild its text names, once each, in order, that take
+    // messages and that @everyone sees. A private thread is not one. That voice channels, stages and public threads are « textual channels »
+    // is a hypothesis, as is not judging whether the guild is « lurkable » (UR-249).
+    private ImmutableArray<ChannelMentionValue> PublicChannelMentionsUnderLock(MessageEntity message, ulong guildId)
+    {
+        var guild = _guilds[guildId];
+        var mentions = ImmutableArray.CreateBuilder<ChannelMentionValue>();
+        foreach (Match match in MentionTextsOf(message).SelectMany(text => ChannelMentionPattern().Matches(text)))
+        {
+            if (
+                ulong.TryParse(match.Groups["channel"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var channelId)
+                && _channels.TryGetValue(channelId, out var channel)
+                && channel.GuildId == guildId
+                && channel.Kind != ChannelKind.PrivateThread
+                && ChannelTraits.Of(channel.Kind).IsMessageable
+                // What @everyone alone may do in the channel.
+                && (InstalledApplicationPermissionsUnderLock(guild, channel) & ViewChannelPermission) != 0
+                && mentions.All(mention => mention.Id != channelId)
+            )
+            {
+                mentions.Add(new(channelId, guildId, channel.Name ?? string.Empty, channel.Kind));
+            }
+        }
+
+        return mentions.ToImmutable();
+    }
 
     // 68 characters of the URL-safe base 64 alphabet, the shape of a Discord webhook token, derived from the webhook's ID.
     private static string WebhookTokenOf(ulong webhookId)

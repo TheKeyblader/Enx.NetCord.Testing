@@ -63,7 +63,8 @@ internal static class MessageWire
             MentionEveryone = message.MentionEveryone,
             Mentions = [.. message.MentionUserIds.Select(id => User(id, findUser))],
             MentionRoles = [.. message.MentionRoleIds.Select(Id)],
-            Attachments = [.. message.Attachments.Select(a => ToAttachment(message.ChannelId, a))],
+            MentionChannels = ToChannelMentions(message.ChannelMentions),
+            Attachments = [.. message.Attachments.Select(a => ToAttachment(message.AttachmentChannelId, a))],
             Embeds = [.. message.Embeds.Select(ToEmbed)],
             Pinned = message.Pinned,
             Type = message.Type,
@@ -97,15 +98,15 @@ internal static class MessageWire
                 ? [new MessageSnapshotResponse { Message = ToSnapshot(forwarded) }]
                 : null,
 
-            // The message of an incoming webhook names it, and the application that owns it. The message an interaction created has the
-            // application as webhook (message.mdx, webhook_id / application_id), and the interaction it answers is described by its metadata,
-            // plus the deprecated object for a command (M2-15).
+            // The message of a webhook names it, and the application that owns it, which a follower webhook has not. The message an
+            // interaction created has the application as webhook (message.mdx, webhook_id / application_id), and the interaction it
+            // answers is described by its metadata, plus the deprecated object for a command (M2-15).
             WebhookId =
                 message.Webhook is { } sender ? Id(sender.WebhookId)
                 : message.Interaction is { } interaction ? Id(interaction.ApplicationId)
                 : null,
             ApplicationId =
-                message.Webhook is { } webhookOwner ? Id(webhookOwner.ApplicationId)
+                message.Webhook is { } webhookOwner ? (webhookOwner.ApplicationId is { } ownerId ? Id(ownerId) : null)
                 : message.Interaction is { } owner ? Id(owner.ApplicationId)
                 : null,
             InteractionMetadata = message.Interaction is { } source ? ToMetadata(source.Metadata, findUser) : null,
@@ -156,6 +157,21 @@ internal static class MessageWire
             Components = [.. copy.Components.EnumerateArray().Select(component => new MessageComponentResponse(component))],
             StickerItems = ToStickerItems(copy.Stickers),
         };
+
+    // Sent only when a crossposted message names such channels (message.mdx, mention_channels).
+    private static List<MessageChannelMentionResponse>? ToChannelMentions(ImmutableArray<ChannelMentionValue> mentions) =>
+        mentions.IsEmpty
+            ? null
+            :
+            [
+                .. mentions.Select(mention => new MessageChannelMentionResponse
+                {
+                    Id = Id(mention.Id),
+                    GuildId = Id(mention.GuildId),
+                    Name = mention.Name,
+                    Type = (int)mention.Kind,
+                }),
+            ];
 
     // Sent only for a message that has stickers (message.mdx, sticker_items).
     private static List<MessageStickerItemResponse>? ToStickerItems(ImmutableArray<MessageStickerValue> stickers) =>

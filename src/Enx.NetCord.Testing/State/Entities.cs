@@ -287,6 +287,11 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     // The incoming webhook that sent the message (M4-REST-02): AuthorId is then the webhook ID, which is no user of the state.
     internal MessageWebhookValue? Webhook { get; init; }
 
+    // For a copy received from a followed channel (M4-REST-02C), both fixed when it is made: the channel the URLs of its attachments name
+    // (that of the first original) and its mention_channels. Null and empty for any other message.
+    internal ulong? AttachmentSourceChannelId { get; init; }
+    internal ImmutableArray<ChannelMentionValue> ChannelMentions { get; init; } = [];
+
     internal string? Nonce { get; set; }
 
     // Whether the client sent the nonce as a JSON number: it is given back with the same type.
@@ -346,5 +351,7 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
             Stickers = Stickers,
             Interaction = Interaction,
             Webhook = Webhook,
+            AttachmentSourceChannelId = AttachmentSourceChannelId,
+            ChannelMentions = ChannelMentions,
         };
 }

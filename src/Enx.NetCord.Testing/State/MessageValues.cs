@@ -79,6 +79,13 @@ internal sealed record NewAttachment(
 /// <param name="FormatType">The Discord format type: 1 PNG, 2 APNG, 3 Lottie, 4 GIF.</param>
 internal sealed record MessageStickerValue(ulong Id, string Name, int FormatType);
 
+/// <summary>A channel a crossposted message names (<c>mention_channels</c>), as it was when the copy was made.</summary>
+/// <param name="Id">The channel ID.</param>
+/// <param name="GuildId">Its guild.</param>
+/// <param name="Name">The name it had.</param>
+/// <param name="Kind">Its type.</param>
+internal sealed record ChannelMentionValue(ulong Id, ulong GuildId, string Name, ChannelKind Kind);
+
 /// <summary>
 /// The <c>allowed_mentions</c> of a request. An absent object (<see langword="null"/> where it is used) means the default of the message whose
 /// content is written: <see cref="UsersOnly"/> for a message an interaction created, <see cref="Everything"/> for any other.

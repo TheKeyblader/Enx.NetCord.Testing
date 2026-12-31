@@ -15,9 +15,14 @@ internal sealed partial class FakeDiscordState
     internal const int MaxMessageStickers = 3;
 
     private const int CrosspostedFlag = 1 << 0;
+
+    /// <summary><c>IS_CROSSPOST</c>: the message is the copy a follower webhook received. Only the state sets it.</summary>
+    internal const int IsCrosspostFlag = 1 << 1;
+
     private const int SuppressEmbedsFlag = 1 << 2;
     private const int VoiceMessageFlag = 1 << 13;
 
+    private const int ChannelFollowAddMessageType = 12;
     private const int ReplyMessageType = 19;
 
     /// <summary>The <c>message_reference.type</c> of a forward (<c>FORWARD</c>); <c>0</c> is a reply.</summary>
@@ -42,6 +47,9 @@ internal sealed partial class FakeDiscordState
 
     [GeneratedRegex(@"<@!?(?<user>\d+)>|<@&(?<role>\d+)>|(?<everyone>@everyone|@here)", RegexOptions.CultureInvariant)]
     private static partial Regex MentionPattern();
+
+    [GeneratedRegex(@"<#(?<channel>\d+)>", RegexOptions.CultureInvariant)]
+    private static partial Regex ChannelMentionPattern();
 
     // ----- Messages -------------------------------------------------------------------------
 
@@ -440,7 +448,7 @@ internal sealed partial class FakeDiscordState
                 [.. original.MentionRoleIds],
                 original.Components,
                 original.Stickers,
-                source.Id
+                original.AttachmentSourceChannelId ?? source.Id
             )
         );
     }
@@ -1012,7 +1020,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Publishes a message of an announcement channel: sets <c>CROSSPOSTED</c> and commits a <see cref="MessageEdited"/> (Discord fires
-    /// <c>MESSAGE_UPDATE</c>). The fake has no channel to follow, so nothing else happens. Any other guild channel type is refused with
+    /// <c>MESSAGE_UPDATE</c>), then copies the message to each channel that follows this one, with a <see cref="MessageCreated"/> each
+    /// (<see cref="RelayMessageUnderLock"/>). Any other guild channel type is refused with
     /// <see cref="StateFailureKind.MissingAccess"/> (403 <c>50001</c>, observed on a text channel, UR-011), a DM with
     /// <see cref="StateFailureKind.CannotExecuteInDm"/>, and so is a second crosspost of the same message
     /// (<see cref="StateFailureKind.MessageAlreadyCrossposted"/>, nothing committed). The bot needs <c>SEND_MESSAGES</c>, judged before the
@@ -1022,11 +1031,13 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
+            DateTimeOffset? instant = null;
             if (
                 !TryGetMessage(
                     caller,
                     channelId,
                     messageId,
+                    ref instant,
                     out var channel,
                     out var message,
                     out var failure,
@@ -1062,9 +1073,24 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.MessageAlreadyCrossposted, message.Id);
             }
 
+            // The IDs of the copies are allocated before the first write.
+            var followers = FollowersToRelayToUnderLock(channel, message);
+            var copyIds = new ulong[followers.Length];
+            var now = instant ?? ReadClock();
+            for (var i = 0; i < followers.Length; i++)
+            {
+                copyIds[i] = ResolveNewId(null, now);
+                _assigned.Add(copyIds[i]);
+            }
+
             message.Flags |= CrosspostedFlag;
             var snapshot = Snapshot(message, channel.GuildId);
             Publish(new MessageEdited(NextChangeNumber(), snapshot, AuthorOf(message), AuthorMemberOf(channel, message.AuthorId)));
+            for (var i = 0; i < followers.Length; i++)
+            {
+                RelayMessageUnderLock(followers[i], channel, message, copyIds[i], now);
+            }
+
             return snapshot;
         }
     }
