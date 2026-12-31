@@ -455,11 +455,16 @@ internal sealed record MessageSnapshot(
     internal MessageWebhookValue? Webhook { get; init; }
 
     /// <summary>
-    /// Gets the channel the URLs of the attachments name: the message's own, except for a copy received from a followed channel
-    /// (<c>IS_CROSSPOST</c>), whose attachments stay those of the original message.
+    /// Gets the channel of the first original of a copy received from a followed channel, whose attachment URLs the copy keeps, or
+    /// <see langword="null"/> for any other message.
     /// </summary>
-    internal ulong AttachmentChannelId =>
-        (Flags & FakeDiscordState.IsCrosspostFlag) != 0 && Reference is { } origin ? origin.ChannelId : ChannelId;
+    internal ulong? AttachmentSourceChannelId { get; init; }
+
+    /// <summary>Gets the channel the URLs of the attachments name: the message's own, or <see cref="AttachmentSourceChannelId"/>.</summary>
+    internal ulong AttachmentChannelId => AttachmentSourceChannelId ?? ChannelId;
+
+    /// <summary>Gets the <c>mention_channels</c> of a copy received from a followed channel; empty for any other message.</summary>
+    internal ImmutableArray<ChannelMentionValue> ChannelMentions { get; init; } = [];
 
     /// <summary>
     /// Gets the thread of the message's ID in its channel (the thread the message started, or its <c>THREAD_CREATED</c> message), as it was

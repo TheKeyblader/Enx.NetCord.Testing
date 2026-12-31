@@ -35,7 +35,8 @@ public sealed class ChannelFollowersConformanceTests
         var news = discord.Seed.Guild("Source").AnnouncementChannel("news");
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
-        var original = news.Message("release 1.0", discord.Seed.User("alice"));
+        // The text names a channel, so the copy has mention_channels.
+        var original = news.Message($"release 1.0 in <#{news.Id}>", discord.Seed.User("alice"));
         using var bot = discord.CreateRestClient();
 
         var followed = await bot.FollowAnnouncementGuildChannelAsync(news.Id, general.Id, cancellationToken: Ct);
@@ -48,6 +49,7 @@ public sealed class ChannelFollowersConformanceTests
         await bot.GetGuildAuditLogAsync(guild.Id).ToListAsync(Ct);
 
         Assert.Equal(2, received.Count);
+        Assert.Equal(news.Id, Assert.Single(received[0].MentionedChannels).Id);
         ContractAssert.Conforms(
             discord,
             FollowRoute,

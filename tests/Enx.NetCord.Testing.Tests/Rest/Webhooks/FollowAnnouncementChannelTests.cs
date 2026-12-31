@@ -172,6 +172,42 @@ public sealed class FollowAnnouncementChannelTests
 
     [Fact]
     [Parity(Follow)]
+    public async Task FollowAsync_InvalidBodyOnAHiddenChannel_AnswersMissingAccess()
+    {
+        // The followed channel of the route is judged before the body.
+        await using var w = await World.CreateAsync();
+        var hidden = w.Discord.Seed.Guild("Away", withBot: false).AnnouncementChannel("hidden-news");
+
+        await NoAccess(async () =>
+        {
+            using var content = new StringContent("{}", Encoding.UTF8, "application/json");
+            using var response = await w.Rest.SendRequestAsync(
+                HttpMethod.Post,
+                content,
+                $"/channels/{hidden.Id}/followers",
+                cancellationToken: Ct
+            );
+        });
+    }
+
+    [Fact]
+    [Parity(Follow)]
+    [Parity("http:401")]
+    public async Task FollowAsync_AnonymousCaller_IsRefused()
+    {
+        await using var w = await World.CreateAsync();
+        using var anonymous = w.Discord.CreateAnonymousRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            anonymous.FollowAnnouncementGuildChannelAsync(w.News.Id, w.Target.Id, cancellationToken: Ct)
+        );
+
+        Assert.Equal(HttpStatusCode.Unauthorized, exception.StatusCode);
+        Assert.Empty(await w.Rest.GetGuildWebhooksAsync(w.Guild.Id, cancellationToken: Ct));
+    }
+
+    [Fact]
+    [Parity(Follow)]
     public async Task FollowAsync_ChannelWithFifteenWebhooks_IsRefused()
     {
         await using var w = await World.CreateAsync();

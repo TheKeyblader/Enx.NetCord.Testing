@@ -187,6 +187,26 @@ internal sealed class MessageStickerItemResponse
     public required int FormatType { get; init; }
 }
 
+/// <summary>The Discord <c>MessageMentionChannelResponse</c>: a channel a crossposted message names.</summary>
+internal sealed class MessageChannelMentionResponse
+{
+    /// <summary>Gets the channel ID.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>Gets the guild of the channel.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+
+    /// <summary>Gets the channel name.</summary>
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    /// <summary>Gets the channel type.</summary>
+    [JsonPropertyName("type")]
+    public required int Type { get; init; }
+}
+
 /// <summary>The Discord <c>MessageReferenceResponse</c>.</summary>
 internal sealed class MessageReferenceResponse
 {
@@ -279,6 +299,11 @@ internal sealed class MessageResponse
     /// <summary>Gets the mentioned role IDs.</summary>
     [JsonPropertyName("mention_roles")]
     public required List<string> MentionRoles { get; init; }
+
+    /// <summary>Gets the channels a crossposted message names; omitted when there are none, and for every other message.</summary>
+    [JsonPropertyName("mention_channels")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<MessageChannelMentionResponse>? MentionChannels { get; init; }
 
     /// <summary>Gets the attachments.</summary>
     [JsonPropertyName("attachments")]

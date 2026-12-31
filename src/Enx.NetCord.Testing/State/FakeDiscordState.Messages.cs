@@ -48,6 +48,9 @@ internal sealed partial class FakeDiscordState
     [GeneratedRegex(@"<@!?(?<user>\d+)>|<@&(?<role>\d+)>|(?<everyone>@everyone|@here)", RegexOptions.CultureInvariant)]
     private static partial Regex MentionPattern();
 
+    [GeneratedRegex(@"<#(?<channel>\d+)>", RegexOptions.CultureInvariant)]
+    private static partial Regex ChannelMentionPattern();
+
     // ----- Messages -------------------------------------------------------------------------
 
     /// <summary>
@@ -445,7 +448,7 @@ internal sealed partial class FakeDiscordState
                 [.. original.MentionRoleIds],
                 original.Components,
                 original.Stickers,
-                Snapshot(original, source.GuildId).AttachmentChannelId
+                original.AttachmentSourceChannelId ?? source.Id
             )
         );
     }
@@ -1028,11 +1031,13 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
+            DateTimeOffset? instant = null;
             if (
                 !TryGetMessage(
                     caller,
                     channelId,
                     messageId,
+                    ref instant,
                     out var channel,
                     out var message,
                     out var failure,
@@ -1071,7 +1076,7 @@ internal sealed partial class FakeDiscordState
             // The IDs of the copies are allocated before the first write.
             var followers = FollowersToRelayToUnderLock(channel, message);
             var copyIds = new ulong[followers.Length];
-            var now = followers.Length > 0 ? ReadClock() : default;
+            var now = instant ?? ReadClock();
             for (var i = 0; i < followers.Length; i++)
             {
                 copyIds[i] = ResolveNewId(null, now);

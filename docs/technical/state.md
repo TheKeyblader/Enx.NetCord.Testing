@@ -2109,9 +2109,21 @@ hypothèses notées ci-dessous sont à confirmer : refus des routes (UR-186), co
   rien pour un sondage, un transfert ou un message système. La copie est un message du webhook (`ApplicationId` `null`),
   de type 0, drapeau `IS_CROSSPOST` (`IsCrosspostFlag`) plus `SUPPRESS_EMBEDS`, `IS_VOICE_MESSAGE` et
   `IS_COMPONENTS_V2` de l'original, qui référence l'original (`message_id`, `channel_id`, `guild_id`). Contenu, embeds,
-  pièces jointes, composants et stickers sont repris ; aucune mention, pas de `tts`. Ses pièces gardent les URL de
-  l'original : `MessageSnapshot.AttachmentChannelId` les écrit, un transfert de la copie compris. Les modifications et
-  suppressions de l'original ne sont pas reportées.
+  pièces jointes, composants et stickers sont repris ; `mentions`, `mention_roles` et `mention_everyone` restent vides,
+  pas de `tts`. Les modifications et suppressions de l'original ne sont pas reportées.
+  - **`mention_channels`** (`MessageEntity.ChannelMentions`, `ChannelMentionValue(Id, GuildId, Name, Kind)`), seul
+    message à en avoir. Un objet par `<#id>` du texte (celui des Text Display pour un message Components V2), dans
+    l'ordre et sans doublon, qui désigne un salon de la guilde suivie, messageable (`ChannelTraits.IsMessageable` :
+    texte, annonces, vocal, stage, fil ; ni catégorie, ni forum, ni media), autre qu'un fil privé, et que `@everyone` voit
+    (rôle et overwrite d'`@everyone`, ceux du parent pour un fil ; administrateur compris). Figé à la copie
+    (`PublicChannelMentionsUnderLock`), comme les stickers : un renommage ou un overwrite postérieurs n'y changent rien.
+    Champ omis quand il est vide. La condition de guilde « lurkable » des docs n'est pas jugée (hypothèse).
+  - **Pièces jointes** : la copie garde les URL de l'original (`MessageEntity.AttachmentSourceChannelId`, lu par
+    `MessageSnapshot.AttachmentChannelId`, un transfert de la copie compris).
+  - **Copie republiée** (salon suiveur devenu salon d'annonces) : elle garde les `mention_channels` et le salon des
+    pièces jointes du premier original ; sa `message_reference` désigne la copie intermédiaire.
+  - **`MESSAGE_CONTENT`** : sans l'intent, le bot lit la copie vidée, même s'il a écrit l'original, faute
+    d'`ApplicationId` et d'auteur bot ; `mention_channels` n'est pas un champ protégé (`message.mdx`, note 2).
 - **Jeton** : 68 caractères base64url, les premiers de deux SHA-256 de l'ID du webhook. Déterministe avec le
   générateur d'IDs, sans consommer d'ID supplémentaire ; ce n'est pas un secret fort, le fake n'en a pas besoin.
 - **Salons** (`ResolveWebhookChannel`, permission comprise) : accès (`UnknownChannel`, `MissingAccess`), puis `ChannelFamily.Private` ⇒
@@ -2138,8 +2150,9 @@ hypothèses notées ci-dessous sont à confirmer : refus des routes (UR-186), co
   - Pas de `MessageInteractionValue` : mentions par défaut « tout ».
   - Une réponse à ce message ne mentionne pas son auteur (hypothèse) ; la purge d'un ban ne le touche pas.
   - `ReactionAdded.MessageAuthorId` est `null` pour lui (hypothèse), l'ID du bot pour le message d'une interaction.
-  - Ses composants sont ceux d'une application : une interaction de composant sur lui est admise
-    (`ComponentInteractions`), et l'application le lit sans `MESSAGE_CONTENT` (`MessageContentAccess`, hypothèse).
+  - Les composants d'un webhook entrant sont ceux d'une application : une interaction de composant sur son message est
+    admise (`ComponentInteractions`), et l'application le lit sans `MESSAGE_CONTENT` (`MessageContentAccess`,
+    hypothèse). La copie reçue par un type 2 n'a pas d'`ApplicationId` : ni l'un ni l'autre.
   - `GetWebhookMessage` et ses voisins le retrouvent par `message.Webhook.WebhookId` : un message d'un salon reste lisible
     après un déplacement. `EditWebhookMessage` partage `ApplyInteractionEditUnderLock` et ses refus, après
     `ThreadArchived`.

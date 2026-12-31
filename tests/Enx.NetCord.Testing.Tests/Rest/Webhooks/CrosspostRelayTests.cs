@@ -91,8 +91,124 @@ public sealed class CrosspostRelayTests
     }
 
     [Fact]
+    [Parity(Crosspost)]
+    public async Task CrosspostMessageAsync_WithoutMessageContent_TheCopyOfTheBotsOwnMessageReadsEmpty()
+    {
+        // The copy is a message of a follower webhook, which no application owns: none of the exceptions of the intent applies.
+        await using var discord = FakeDiscord.Create(new FakeDiscordOptions { PrivilegedIntents = default });
+        var guild = discord.Seed.Guild("Test");
+        var news = guild.AnnouncementChannel("news");
+        var target = guild.TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        await rest.FollowAnnouncementGuildChannelAsync(news.Id, target.Id, cancellationToken: Ct);
+        var original = await rest.SendMessageAsync(news.Id, "release 1.0", cancellationToken: Ct);
+
+        var crossposted = await rest.CrosspostMessageAsync(news.Id, original.Id, cancellationToken: Ct);
+
+        Assert.Equal("release 1.0", crossposted.Content);
+        Assert.Equal(string.Empty, (await Messages(rest, target.Id))[0].Content);
+        Assert.Equal("release 1.0", discord.Messages.In(target.Id).All[^1].Content);
+    }
+
+    [Fact]
+    [Parity(Crosspost)]
+    [Parity("MESSAGE_CREATE")]
+    public async Task CrosspostMessageAsync_TargetTheBotNoLongerSees_StoresTheCopyWithoutDispatchingIt()
+    {
+        await using var discord = FakeDiscord.Create();
+        var source = discord.Seed.Guild("Source");
+        var news = source.AnnouncementChannel("news");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        guild.SetRolePermissions(guild.Id, Permissions.ViewChannel | Permissions.ManageWebhooks);
+        var target = guild.TextChannel("general");
+        var original = news.Message("release 1.0", discord.Seed.User("alice"));
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.GuildMessages | GatewayIntents.MessageContent });
+        var created = new List<ulong>();
+        client.MessageCreate += message =>
+        {
+            created.Add(message.ChannelId);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        await client.Rest.FollowAnnouncementGuildChannelAsync(news.Id, target.Id, cancellationToken: Ct);
+        target.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+        await discord.Gateway.FlushAsync(Ct);
+        created.Clear();
+
+        await client.Rest.CrosspostMessageAsync(news.Id, original, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Empty(created);
+        Assert.Equal("release 1.0", discord.Messages.In(target.Id).All[^1].Content);
+    }
+
+    [Fact]
+    [Parity(Crosspost)]
+    [Parity("MESSAGE_CREATE")]
+    public async Task CrosspostMessageAsync_TargetInAGuildTheBotLeft_StoresTheCopyWithoutDispatchingIt()
+    {
+        await using var discord = FakeDiscord.Create();
+        var source = discord.Seed.Guild("Source");
+        var news = source.AnnouncementChannel("news");
+        var guild = discord.Seed.Guild("Test");
+        var target = guild.TextChannel("general");
+        var original = news.Message("release 1.0", discord.Seed.User("alice"));
+        using var client = discord.CreateGatewayClient(
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent }
+        );
+        var created = new List<ulong>();
+        client.MessageCreate += message =>
+        {
+            created.Add(message.ChannelId);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        await client.Rest.FollowAnnouncementGuildChannelAsync(news.Id, target.Id, cancellationToken: Ct);
+        await client.Rest.LeaveGuildAsync(guild.Id, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+        created.Clear();
+
+        await client.Rest.CrosspostMessageAsync(news.Id, original, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Empty(created);
+        Assert.Equal("release 1.0", discord.Messages.In(target.Id).All[^1].Content);
+    }
+
+    [Fact]
+    [Parity("WEBHOOKS_UPDATE")]
+    public async Task DeleteChannelAsync_FollowedChannel_SendsNoWebhooksUpdateToTheFollower()
+    {
+        // Hypothesis: the followers of a deleted channel stay, silently.
+        await using var discord = FakeDiscord.Create();
+        var news = discord.Seed.Guild("Source").AnnouncementChannel("news");
+        var target = discord.Seed.Guild("Test").TextChannel("general");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildWebhooks });
+        var updated = new List<ulong>();
+        client.WebhooksUpdate += args =>
+        {
+            updated.Add(args.ChannelId);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        await client.Rest.FollowAnnouncementGuildChannelAsync(news.Id, target.Id, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+        updated.Clear();
+
+        await client.Rest.DeleteChannelAsync(news.Id, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Empty(updated);
+        discord.Recorded.GatewayFrames.ShouldHaveDispatchedOnce("CHANNEL_DELETE");
+    }
+
+    [Fact]
     [Parity(Follow)]
     [Parity("WEBHOOKS_UPDATE")]
+    [Parity("MESSAGE_CREATE")]
     public async Task FollowThenCrosspost_Gateway_AnnouncesTheWebhookAndEachMessageOfTheTarget()
     {
         await using var discord = FakeDiscord.Create();

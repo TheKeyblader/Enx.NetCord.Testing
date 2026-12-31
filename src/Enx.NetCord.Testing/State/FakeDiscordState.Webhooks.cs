@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using NetCord;
 
 namespace Enx.NetCord.Testing.State;
@@ -148,7 +150,8 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var sourceAccess = ResolveOperationChannelUnderLock(caller, input.ChannelId);
+            DateTimeOffset? instant = null;
+            var sourceAccess = ResolveOperationChannelUnderLock(caller, input.ChannelId, ref instant);
             if (!sourceAccess.TryGetValue(out var source))
             {
                 return sourceAccess.Failure;
@@ -164,7 +167,7 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, source.Id);
             }
 
-            var targetAccess = ResolveWebhookChannel(caller, input.TargetChannelId);
+            var targetAccess = ResolveWebhookChannel(caller, input.TargetChannelId, ref instant);
             if (!targetAccess.TryGetValue(out var target))
             {
                 return targetAccess.Failure;
@@ -183,7 +186,7 @@ internal sealed partial class FakeDiscordState
             var sourceGuild = _guilds[source.GuildId!.Value];
             var targetGuild = _guilds[target.GuildId!.Value];
             var creator = _users[input.CreatorId];
-            var now = ReadClock();
+            var now = instant ?? ReadClock();
 
             // Every ID is allocated before the first write.
             var id = ResolveNewId(null, now);
@@ -607,7 +610,14 @@ internal sealed partial class FakeDiscordState
     // MANAGE_WEBHOOKS there, judged after the access and before the type; a private channel has no permission.
     private StateResult<ChannelEntity> ResolveWebhookChannel(StateCaller caller, ulong channelId)
     {
-        var access = ResolveOperationChannelUnderLock(caller, channelId);
+        DateTimeOffset? now = null;
+        return ResolveWebhookChannel(caller, channelId, ref now);
+    }
+
+    // The same, for an operation that also writes with the instant of its resolution (ResolveOperationChannelUnderLock).
+    private StateResult<ChannelEntity> ResolveWebhookChannel(StateCaller caller, ulong channelId, ref DateTimeOffset? now)
+    {
+        var access = ResolveOperationChannelUnderLock(caller, channelId, ref now);
         if (!access.TryGetValue(out var channel))
         {
             return access.Failure;
@@ -791,9 +801,11 @@ internal sealed partial class FakeDiscordState
             : [.. _webhooks.Values.Where(webhook => webhook.Follows?.ChannelId == source.Id).OrderBy(webhook => webhook.Ordinal)];
 
     // Copies a published message to the channel of a follower: a message of the webhook, flagged IS_CROSSPOST, whose reference names the
-    // original (message.mdx, « Crosspost messages »). Its type is 0 whatever the original's (the documented example), it mentions nobody
-    // and keeps the text as written, and it keeps the attachments of the original, URLs included (hypotheses). The copy is not edited or
-    // deleted with the original. Call only under the lock, once nothing can refuse it any more.
+    // original (message.mdx, « Crosspost messages »). Its type is 0 whatever the original's (the documented example), its mentions,
+    // mention_roles and mention_everyone are empty, it keeps the text as written and the attachments of the original, URLs included
+    // (hypotheses), and it names the channels of the text in mention_channels, as they are now. A copy published again keeps the channels and
+    // the attachment URLs of the first original. The copy is not edited or deleted with the original. Call only under the lock, once nothing
+    // can refuse it any more.
     private void RelayMessageUnderLock(WebhookEntity follower, ChannelEntity source, MessageEntity original, ulong id, DateTimeOffset now)
     {
         var target = _channels[follower.ChannelId];
@@ -806,11 +818,43 @@ internal sealed partial class FakeDiscordState
             Stickers = original.Stickers,
             Reference = new MessageReferenceValue(original.Id, source.Id, source.GuildId),
             Webhook = new MessageWebhookValue(ApplicationId: null, author),
+            AttachmentSourceChannelId = original.AttachmentSourceChannelId ?? source.Id,
+            ChannelMentions =
+                (original.Flags & IsCrosspostFlag) != 0
+                    ? original.ChannelMentions
+                    : PublicChannelMentionsUnderLock(original, source.GuildId!.Value),
         };
         copy.Embeds.AddRange(original.Embeds);
         copy.Attachments.AddRange(original.Attachments);
         StoreMessageUnderLock(target, copy, now);
         Publish(new MessageCreated(NextChangeNumber(), Snapshot(copy, target.GuildId), author, AuthorMember: null));
+    }
+
+    // The mention_channels of a copy (message.mdx, note 3 of the message object: « Only textual channels that are visible to everyone in a
+    // public guild will ever be included »): the channels of the followed channel's guild its text names, once each, in order, that take
+    // messages and that @everyone sees. A private thread is not one. Whether the guild must be « lurkable » is not judged (hypothesis).
+    private ImmutableArray<ChannelMentionValue> PublicChannelMentionsUnderLock(MessageEntity message, ulong guildId)
+    {
+        var guild = _guilds[guildId];
+        var mentions = ImmutableArray.CreateBuilder<ChannelMentionValue>();
+        foreach (Match match in MentionTextsOf(message).SelectMany(text => ChannelMentionPattern().Matches(text)))
+        {
+            if (
+                ulong.TryParse(match.Groups["channel"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var channelId)
+                && _channels.TryGetValue(channelId, out var channel)
+                && channel.GuildId == guildId
+                && channel.Kind != ChannelKind.PrivateThread
+                && ChannelTraits.Of(channel.Kind).IsMessageable
+                // What @everyone alone may do in the channel.
+                && (InstalledApplicationPermissionsUnderLock(guild, channel) & ViewChannelPermission) != 0
+                && mentions.All(mention => mention.Id != channelId)
+            )
+            {
+                mentions.Add(new(channelId, guildId, channel.Name ?? string.Empty, channel.Kind));
+            }
+        }
+
+        return mentions.ToImmutable();
     }
 
     // 68 characters of the URL-safe base 64 alphabet, the shape of a Discord webhook token, derived from the webhook's ID.
