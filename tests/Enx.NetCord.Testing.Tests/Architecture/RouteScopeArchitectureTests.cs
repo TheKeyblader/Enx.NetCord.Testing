@@ -105,6 +105,8 @@ public sealed class RouteScopeArchitectureTests
         ["GET /channels/{channel_id}/webhooks"] = RequiredPermissions.All(global::NetCord.Permissions.ManageWebhooks),
         ["POST /channels/{channel_id}/webhooks"] = RequiredPermissions.All(global::NetCord.Permissions.ManageWebhooks),
         ["GET /guilds/{guild_id}/webhooks"] = RequiredPermissions.All(global::NetCord.Permissions.ManageWebhooks),
+        // MANAGE_WEBHOOKS is that of the target channel the body names, judged by the operation (channel.mdx).
+        ["POST /channels/{channel_id}/followers"] = RoutePermissions.None,
         // Group DM only: a private channel has no permission.
         ["PUT /channels/{channel_id}/recipients/{user_id}"] = RoutePermissions.None,
         ["DELETE /channels/{channel_id}/recipients/{user_id}"] = RoutePermissions.None,

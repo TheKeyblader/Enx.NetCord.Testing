@@ -314,7 +314,7 @@ public sealed class ExternalEmojiPermissionTests
                 new CreateWebhookInput(f.General.Id, f.Guild.Member("alice"), "theirs", AvatarHash: null)
             )
             .Value!.Webhook;
-        using var hook = new WebhookClient(created.Id, created.Token, new WebhookClientConfiguration { Client = f.Rest });
+        using var hook = new WebhookClient(created.Id, created.Token!, new WebhookClientConfiguration { Client = f.Rest });
 
         var sent = await hook.ExecuteAsync(new() { Content = emojis.Sent }, wait: true, cancellationToken: Ct);
 

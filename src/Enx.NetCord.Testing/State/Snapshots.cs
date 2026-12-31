@@ -449,10 +449,17 @@ internal sealed record MessageSnapshot(
     internal MessageInteractionValue? Interaction { get; init; }
 
     /// <summary>
-    /// Gets what the message keeps of the incoming webhook that sent it, its author included, or <see langword="null"/> for a message of a
-    /// user or of an interaction.
+    /// Gets what the message keeps of the webhook that sent it (incoming or follower), its author included, or <see langword="null"/> for a
+    /// message of a user or of an interaction.
     /// </summary>
     internal MessageWebhookValue? Webhook { get; init; }
+
+    /// <summary>
+    /// Gets the channel the URLs of the attachments name: the message's own, except for a copy received from a followed channel
+    /// (<c>IS_CROSSPOST</c>), whose attachments stay those of the original message.
+    /// </summary>
+    internal ulong AttachmentChannelId =>
+        (Flags & FakeDiscordState.IsCrosspostFlag) != 0 && Reference is { } origin ? origin.ChannelId : ChannelId;
 
     /// <summary>
     /// Gets the thread of the message's ID in its channel (the thread the message started, or its <c>THREAD_CREATED</c> message), as it was

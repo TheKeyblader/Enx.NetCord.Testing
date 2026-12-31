@@ -230,7 +230,7 @@ public sealed class WebhookWritePermissionTests
                 new CreateWebhookInput(w.Fixture.General.Id, w.Alice, "theirs", AvatarHash: null)
             )
             .Value!.Webhook;
-        using var hook = new WebhookClient(created.Id, created.Token, new WebhookClientConfiguration { Client = w.Fixture.Rest });
+        using var hook = new WebhookClient(created.Id, created.Token!, new WebhookClientConfiguration { Client = w.Fixture.Rest });
 
         var sent = await hook.ExecuteAsync(w.Loud(), wait: true, cancellationToken: Ct);
         var edited = await hook.ModifyMessageAsync(sent!.Id, w.Rewrite, cancellationToken: Ct);

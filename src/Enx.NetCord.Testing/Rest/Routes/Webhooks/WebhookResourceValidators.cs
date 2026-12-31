@@ -61,6 +61,36 @@ internal static class WebhookResourceValidators
         }
     }
 
+    /// <summary>Validates <c>POST /channels/{channel_id}/followers</c>: <c>webhook_channel_id</c> (required).</summary>
+    /// <param name="request">The request.</param>
+    /// <returns>A <see cref="FollowChannelInput"/> payload, <c>50035</c> or <c>50109</c>.</returns>
+    public static RestValidation ValidateFollow(FakeRestRequest request)
+    {
+        if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
+        {
+            return error;
+        }
+
+        using (document)
+        {
+            var errors = new FormErrors();
+            var root = document.RootElement;
+            ulong target = 0;
+            if (!root.TryGetProperty("webhook_channel_id", out var element) || element.ValueKind == JsonValueKind.Null)
+            {
+                FormValidation.AddRequired(errors, "webhook_channel_id");
+            }
+            else
+            {
+                FormValidation.TryReadSnowflake(element, "webhook_channel_id", errors, out target);
+            }
+
+            return errors.IsEmpty
+                ? RestValidation.Valid(new FollowChannelInput(request.Scope.Id, target, request.Caller.UserId))
+                : DiscordError.InvalidFormBody(errors);
+        }
+    }
+
     /// <summary>Validates <c>PATCH /webhooks/{webhook_id}</c>: <c>name</c>, <c>avatar</c> and <c>channel_id</c>, all optional.</summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="ModifyWebhookRequest"/> payload, <c>50035</c> or <c>50109</c>.</returns>

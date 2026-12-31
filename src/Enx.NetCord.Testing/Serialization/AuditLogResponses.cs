@@ -17,7 +17,7 @@ internal sealed class GuildAuditLogResponse
     public IReadOnlyList<JsonElement> Integrations { get; init; } = [];
 
     [JsonPropertyName("webhooks")]
-    public IReadOnlyList<IncomingWebhookResponse> Webhooks { get; init; } = [];
+    public IReadOnlyList<WebhookResponse> Webhooks { get; init; } = [];
 
     [JsonPropertyName("guild_scheduled_events")]
     public IReadOnlyList<ScheduledEventResponse> ScheduledEvents { get; init; } = [];
