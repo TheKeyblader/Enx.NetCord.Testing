@@ -1203,9 +1203,7 @@ la run. Docs lues : `discord-api-docs` @ `391bea7`, `resources/poll.mdx` et `res
    2.x termine un sondage du bot, Gateway capturée (l'`expire` de l'étape 3 du point) ; 2.d termine
    le même une seconde fois (le cas « déjà terminé » de son étape 2) ; 12.x termine le sondage dont
    une réponse porte un emoji de la run, ce qui épargne l'heure d'attente de sa fin naturelle. Le
-   reste de 15F, § 1 s'applique tel quel : déclaration par l'étape, ligne de `plan` comptée dans
-   `plan_hash`, erreur de plan hors liste, valeurs réelles contrôlées à l'envoi, relecture ligne à
-   ligne.
+   reste de 15F, § 1 s'applique tel quel : déclaration, `plan`, garde à l'envoi, relecture.
 2. **Conditions, toutes contrôlées à l'envoi.**
    - **Le sondage est démontré, jamais déclaré.** L'outil a créé le message par
      `POST /channels/{channel_id}/messages`, dans le même scénario et le même salon, et la réponse
@@ -1230,24 +1228,29 @@ la run. Docs lues : `discord-api-docs` @ `391bea7`, `resources/poll.mdx` et `res
    deviennent un message ou un sondage du bot au sens du § 2 et de 15G, § 2 : le résultat, écrit
    par Discord, ne peut être ni terminé ni cité sous l'exception « réponse à soi-même ». Il
    disparaît avec le salon temporaire.
-5. **`answers/{n}` : un numéro de réponse, en règle générale.** Dans
-   `GET /channels/{channel_id}/polls/{message_id}/answers/{n}`, le dernier segment n'est pas un ID
-   de cible quand il compte un ou deux chiffres (0 à 99 ; un sondage a dix réponses au plus) : la
-   garde 3 du § 7 de l'ADR ne le juge plus. Le salon et le message du même chemin restent jugés ;
-   trois chiffres ou plus, ou une autre méthode, le sont comme avant. Pas d'exception nommée, comme
-   pour la sentinelle (15F, § 5) : un tel nombre ne désigne aucune ressource de Discord, et aucun
+5. **`answers/{n}` : un numéro de réponse, sur un sondage du bot seulement.** Dans
+   `GET /channels/{channel_id}/polls/{message_id}/answers/{n}`, un dernier segment d'un ou deux
+   chiffres (un sondage a dix réponses au plus) est un numéro de réponse, que la garde 3 du § 7 de
+   l'ADR ne juge pas, à une condition : ce salon et ce message sont ceux d'un sondage démontré comme
+   au premier point du § 2, créé par la run comme le bot, dans le même scénario et ce salon. Sinon,
+   la garde 3 le juge comme avant, de même que trois chiffres ou plus et toute autre méthode : la
+   sentinelle `1` passe, et `answers/5` ne part pas sur le sondage d'un autre compte, d'un webhook
+   ou d'une interaction, ni sur un message connu d'une lecture ou d'un dispatch. Les autres
+   conditions du § 2 ne s'appliquent pas, salon temporaire compris : elles gardent d'un message
+   publié, et cette lecture n'en publie aucun. Ni déclaration par l'étape ni entrée au § 1 : aucun
    sondage de plus n'est atteint, seulement une autre réponse d'un sondage que `answers/1` lit déjà.
-6. **Tests exigés.** Chaque condition du § 2, chaque cas du § 3 et chaque borne du § 5 a un test
-   hors ligne qui montre qu'aucune requête ne sort du refus ; un autre verrouille la liste du § 1.
+6. **Tests exigés.** Chaque condition du § 2, chaque cas du § 3, chaque borne et chaque refus du
+   § 5 a un test hors ligne qui montre qu'aucune requête ne sort du refus ; un autre verrouille la
+   liste du § 1.
 
 ### Conséquences
 
 - Débloqués (MP-POLL-03) : UR-233 3 (fin explicite, Gateway capturée), le cas « déjà terminé » de 2,
-  7.b, et la fin de 12 sans attente.
+  7.b (sur le sondage que crée 7.0), et la fin de 12 sans attente.
 - Restent des gestes humains : les deux autres cas d'UR-233 2 et 10.e. La fin naturelle (3 et 4, à
   la demande) reste la seule à dire ce que fait l'échéance, et le résultat d'un sondage de webhook.
-- Aucune autre garde ne change : les autres routes à effet de bord restent fermées à toute
-  exception, et les invariants de 15F et de 15G tiennent (jamais `@everyone`, `@here` ni rôle,
-  aucun jeton d'utilisateur, aucune notification à un tiers).
+- Rien d'autre ne change : les autres routes à effet de bord restent fermées à toute exception, la
+  garde 3 juge tout autre segment comme avant, et les invariants de 15F et de 15G tiennent (jamais
+  `@everyone`, `@here` ni rôle, aucun jeton d'utilisateur, aucune notification à un tiers).
 - Consignes « à implémenter (MP-POLL-03) » : [`probe.md`](../technical/probe.md), « Fin d'un sondage
   de la run ». Parité : aucune ligne ne change.
