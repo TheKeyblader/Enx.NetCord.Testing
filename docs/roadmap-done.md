@@ -365,6 +365,7 @@ Implémentation :
 - [x] DOC-AUDIT-01 — Fait (merge DOC-AUDIT-01, commits `2bd6975b`, `3324e73`, `50298dbc`, `a7f377ab`, `7604ea32` ; APPROVE, MINOR traité ; UR-243 à UR-245) — Recette : bot de modération et journal d'audit ; dire qu'un ban seedé sans modérateur n'écrit rien ; guides 01 (vers la ligne 491) et 03 (vers la ligne 580) : l'event du journal est envoyé — docs-writer, test-engineer — M4-REST-08C
 - [x] M4-REST-08D — Fait (merge M4-REST-08D, commits `192ba9e0`, `14cdbb83`, `4970fb96`, `24d6af68` ; APPROVE, MINOR traités ; UR-244, UR-245) — ADR 0023 : guilde, salons, overwrites, rôles, positions — rest-implementer — M4-REST-08B
 - [x] M4-REST-08E — Fait (merge M4-REST-08E, commits `5d877c12`, `f3df150e`, `45189334`, `57ae603a`, `d7d4b54e` ; APPROVE, MINOR traités ; UR-243 à UR-245) — ADR 0023 : invitations (`DeleteInvite`), webhooks, emojis, stickers, fils — rest-implementer — M4-REST-08D
+- [x] M4-T-07 — Fait (merge M4-T-07, commits `02434c7a`, `d0fce8d3` ; APPROVE, MINOR/NIT traités ; aucun écart du fake face à la spec ; notes de parité en PAR-ERR-EVENT ; UR-239 à UR-241) — Conformité des événements planifiés, scènes et règles d'auto-modération — test-engineer — M4-REST-07E
 
 ## M5 — Hosting
 
