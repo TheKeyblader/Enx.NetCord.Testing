@@ -649,8 +649,9 @@ autres dispatchs).
   (`MessageWire.ToResponse`, recopié par `DispatchJson.CopyProperties`), puis les champs en plus
   (`gateway-events.mdx`, « Message Create Extra Fields ») : `guild_id` ; `member` de l'auteur, **partiel** (le
   membre des routes REST sans `user`, `MemberWire.ToPartialMember`) ; `mentions` réécrit, chaque utilisateur avec son `member` partiel s'il est
-  membre de la guilde. Un message de webhook entrant n'a pas de `member` (docs : « Missing for […] messages from
-  webhooks ») : son auteur, synthétique, n'est membre d'aucune guilde ([`state.md`](state.md), « Webhooks »).
+  membre de la guilde. Un message de webhook, entrant ou de type 2 (copie d'un message publié), n'a pas de `member`
+  (docs : « Missing for […] messages from webhooks ») : son auteur, synthétique, n'est membre d'aucune guilde
+  ([`state.md`](state.md), « Webhooks »).
   `MESSAGE_UPDATE` est le message complet (observé, UR-017) avec `tts` toujours faux (docs).
   `channel_type` (facultatif) n'est pas écrit : NetCord ne le lit pas.
 - **Éphémère** (drapeau 64 sur le message, ou `MessageDeleted.IsEphemeral`) : dispatch sans guilde (ni

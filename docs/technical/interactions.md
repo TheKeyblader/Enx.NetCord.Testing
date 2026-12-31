@@ -916,7 +916,7 @@ jeton par `ResolveInteractionTokenUnderLock`, dans cet ordre :
 
 | Ordre | Refus | Condition | Réponse |
 | --- | --- | --- | --- |
-| 1 | `UnknownWebhook` | `webhook_id` n'est pas l'application : garde de l'état, que les routes n'atteignent pas. Elles envoient tout autre `webhook_id` aux opérations des webhooks entrants (`ExecuteWebhook`, `GetWebhookMessage`…), qui rendent `10015` si aucun webhook n'a cet ID, ou si c'est celui d'un webhook de type 2 (suivi d'annonces), qui n'a pas de jeton (hypothèse) | 404 `10015` « Unknown Webhook » |
+| 1 | `UnknownWebhook` | `webhook_id` n'est pas l'application : garde de l'état, que les routes n'atteignent pas. Elles envoient tout autre `webhook_id` aux opérations des webhooks entrants (`ExecuteWebhook`, `GetWebhookMessage`…), qui rendent `10015` si aucun webhook n'a cet ID, ou si c'est celui d'un webhook de type 2 (suivi d'annonces), qui n'a pas de jeton (hypothèse, UR-247) | 404 `10015` « Unknown Webhook » |
 | 2 | `InvalidToken` | jeton jamais émis, ou `Δ ≥ 15 min` (`InteractionTokenLifetime`, borne exclusive) | 401 `50027` « Invalid Webhook Token » |
 | 3 | `NotAcknowledged` | pas de réponse initiale | 404 `10015` |
 | 4 | `UnknownChannel` | followup : salon disparu, **avant** le message en attente d'un `defer` | 404 `10003` |

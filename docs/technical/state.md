@@ -2084,7 +2084,7 @@ entrant (type 1) ou de suivi d'annonces (type 2). Fichiers : `State/Webhooks.cs`
 `WebhookDetails`, `FollowedSourceValue`, `WebhookSourceSnapshot`, `MessageWebhookValue`, `CreateWebhookInput`,
 `FollowChannelInput`, `ModifyWebhookInput`, `ExecuteWebhookInput`) et `State/FakeDiscordState.Webhooks.cs`. Les
 hypothèses notées ci-dessous sont à confirmer : refus des routes (UR-186), comportement des messages de webhook
-(UR-187), suivi d'annonces (UR à attribuer).
+(UR-187), suivi d'annonces (UR-246 à UR-250).
 
 - **`WebhookEntity`** : `Id`, `GuildId`, `CreatorId`, `Ordinal`, `ApplicationId`, `Token` et `Follows` fixés à la
   création ; `ChannelId`, `Name`, `AvatarHash` modifiables. `Follows` (`FollowedSourceValue` : guilde et salon suivis)
@@ -2094,14 +2094,14 @@ hypothèses notées ci-dessous sont à confirmer : refus des routes (UR-186), co
   (`CannotExecuteInDm`) ; pas un salon d'annonces (`CannotExecuteOnChannelType`) ; salon visé par
   `ResolveWebhookChannel` (accès, `MANAGE_WEBHOOKS`, type) ; pas un salon texte (`CannotExecuteOnChannelType`) ; 15
   webhooks (`MaxWebhooks`). Rien n'est demandé sur le salon suivi, rien n'interdit de suivre deux fois ni dans la même
-  guilde. Le webhook prend le nom de la guilde suivie et son icône (exemple de `webhook.mdx`), figés à la création, sans
-  les règles de nom de la création. Tous les ID sont alloués avant la première écriture ; puis `WebhooksUpdated`, le
+  guilde (hypothèses, comme l'ordre et les types refusés : UR-246). Le webhook prend le nom de la guilde suivie et son
+  icône (exemple de `webhook.mdx`), figés à la création, sans les règles de nom de la création (UR-247). Tous les ID sont alloués avant la première écriture ; puis `WebhooksUpdated`, le
   message système `CHANNEL_FOLLOW_ADD` (type 12 : auteur `CreatorId`, contenu = nom du webhook,
-  `message_reference` = salon et guilde suivis, sans `message_id`) et l'entrée d'audit `WebhookCreate` de la guilde
-  visée.
+  `message_reference` = salon et guilde suivis, sans `message_id` ; UR-247) et l'entrée d'audit `WebhookCreate` de la
+  guilde visée.
 - **Source** (`DetailsOf`) : `WebhookDetails.Source` est lu à chaque appel (noms et icône du moment) ; `null` si le
   créateur n'est plus membre de la guilde suivie (documenté comme « lost access ») ou si le salon suivi n'existe plus. La
-  suppression du salon suivi laisse le webhook en place, sans fait.
+  suppression du salon suivi laisse le webhook en place, sans fait (hypothèses, UR-250).
 - **Lecture** : `GetWebhook` demande `MANAGE_WEBHOOKS` dans le salon pour un webhook que l'application ne possède pas,
   donc pour un type 2.
 - **Copie d'un message publié** (`CrosspostMessage`). Après le `MessageEdited`, un message et un `MessageCreated` par
@@ -2110,20 +2110,21 @@ hypothèses notées ci-dessous sont à confirmer : refus des routes (UR-186), co
   de type 0, drapeau `IS_CROSSPOST` (`IsCrosspostFlag`) plus `SUPPRESS_EMBEDS`, `IS_VOICE_MESSAGE` et
   `IS_COMPONENTS_V2` de l'original, qui référence l'original (`message_id`, `channel_id`, `guild_id`). Contenu, embeds,
   pièces jointes, composants et stickers sont repris ; `mentions`, `mention_roles` et `mention_everyone` restent vides,
-  pas de `tts`. Les modifications et suppressions de l'original ne sont pas reportées.
+  pas de `tts`. Les modifications et suppressions de l'original ne sont pas reportées. À confirmer (UR-248).
   - **`mention_channels`** (`MessageEntity.ChannelMentions`, `ChannelMentionValue(Id, GuildId, Name, Kind)`), seul
     message à en avoir. Un objet par `<#id>` du texte (celui des Text Display pour un message Components V2), dans
     l'ordre et sans doublon, qui désigne un salon de la guilde suivie, messageable (`ChannelTraits.IsMessageable` :
     texte, annonces, vocal, stage, fil ; ni catégorie, ni forum, ni media), autre qu'un fil privé, et que `@everyone` voit
     (rôle et overwrite d'`@everyone`, ceux du parent pour un fil ; administrateur compris). Figé à la copie
     (`PublicChannelMentionsUnderLock`), comme les stickers : un renommage ou un overwrite postérieurs n'y changent rien.
-    Champ omis quand il est vide. La condition de guilde « lurkable » des docs n'est pas jugée (hypothèse).
+    Champ omis quand il est vide. La condition de guilde « lurkable » des docs n'est pas jugée. Salons
+    retenus, gel à la copie et guilde non publique : hypothèses (UR-249).
   - **Pièces jointes** : la copie garde les URL de l'original (`MessageEntity.AttachmentSourceChannelId`, lu par
     `MessageSnapshot.AttachmentChannelId`, un transfert de la copie compris).
   - **Copie republiée** (salon suiveur devenu salon d'annonces) : elle garde les `mention_channels` et le salon des
     pièces jointes du premier original ; sa `message_reference` désigne la copie intermédiaire.
   - **`MESSAGE_CONTENT`** : sans l'intent, le bot lit la copie vidée, même s'il a écrit l'original, faute
-    d'`ApplicationId` et d'auteur bot ; `mention_channels` n'est pas un champ protégé (`message.mdx`, note 2).
+    d'`ApplicationId` et d'auteur bot (hypothèse, UR-248) ; `mention_channels` n'est pas un champ protégé (`message.mdx`, note 2).
 - **Jeton** : 68 caractères base64url, les premiers de deux SHA-256 de l'ID du webhook. Déterministe avec le
   générateur d'IDs, sans consommer d'ID supplémentaire ; ce n'est pas un secret fort, le fake n'en a pas besoin.
 - **Salons** (`ResolveWebhookChannel`, permission comprise) : accès (`UnknownChannel`, `MissingAccess`), puis `ChannelFamily.Private` ⇒
@@ -2133,10 +2134,10 @@ hypothèses notées ci-dessous sont à confirmer : refus des routes (UR-186), co
   `ListGuildWebhooks` (profil `Denied`), `CreateWebhook`, `GetWebhook`, `ModifyWebhook`, `DeleteWebhook` ; les trois
   dernières refusent `UnknownWebhook`, puis l'accès à la guilde du webhook (`Denied`). Celles des routes à jeton n'en
   prennent pas (`…ByToken`, `ExecuteWebhook`, `GetWebhookMessage`, `EditWebhookMessage`, `DeleteWebhookMessage`,
-  inscrites dans `AllowedUnguardedMembers`) : `UnknownWebhook` (webhook sans jeton, type 2, compris), puis
+  inscrites dans `AllowedUnguardedMembers`) : `UnknownWebhook` (webhook sans jeton, type 2, compris : UR-247), puis
   `InvalidWebhookToken` (50027), sans adhésion du bot. `FollowChannel` prend un `StateCaller`. `IsApplicationWebhook(id)` dit à `Rest/` si un `webhook_id` est l'application, donc un jeton d'interaction.
 - **Déplacement** (`ModifyWebhook` seulement) : le salon visé est résolu comme à la création ; un type 2 ne va que dans
-  un salon texte (`CannotExecuteOnChannelType`) ; d'une autre guilde ⇒ `UnknownChannel` ; puis sa limite de 15. Le jeton ne change pas. `ModifyWebhookByToken` force `ChannelId` à `null`.
+  un salon texte (`CannotExecuteOnChannelType` ; UR-246) ; d'une autre guilde ⇒ `UnknownChannel` ; puis sa limite de 15. Le jeton ne change pas. `ModifyWebhookByToken` force `ChannelId` à `null`.
 - **Exécution** (`ExecuteWebhook`) : refus dans l'ordre, jeton, `thread_id` avec `thread_name`
   (`WebhookThreadConflict`), `thread_id` qui n'est pas un fil du salon du webhook (`UnknownChannel`), `thread_name` hors
   forum et media (`WebhookThreadNameOutsideForum`), forum ou media sans fil (`WebhookThreadRequired`), puis les tags d'un
