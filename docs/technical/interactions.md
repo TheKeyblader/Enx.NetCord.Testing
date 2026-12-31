@@ -908,7 +908,7 @@ Un embed non renvoyé par une édition garde l'URL déjà réécrite.
 Sept clés `…/webhooks/{webhook_id}/{webhook_token}…` (`WebhookRoutes`), un handler par clé,
 partagées avec les webhooks entrants : `IsApplicationWebhook(webhook_id)` départage, dans le
 validateur et le handler ([`rest-validation.md`](rest-validation.md), « Webhooks » ; état :
-[`state.md`](state.md), « Webhooks entrants »). Ce qui suit ne vaut que pour une interaction.
+[`state.md`](state.md), « Webhooks »). Ce qui suit ne vaut que pour une interaction.
 
 Anonyme admis, pas de portée, pas de `StateCaller`. Les opérations d'état
 (`GetInteractionWebhookMessage`, `Edit…`, `Delete…`, `CreateInteractionFollowup`) résolvent d'abord le
@@ -916,7 +916,7 @@ jeton par `ResolveInteractionTokenUnderLock`, dans cet ordre :
 
 | Ordre | Refus | Condition | Réponse |
 | --- | --- | --- | --- |
-| 1 | `UnknownWebhook` | `webhook_id` n'est pas l'application : garde de l'état, que les routes n'atteignent pas. Elles envoient tout autre `webhook_id` aux opérations des webhooks entrants (`ExecuteWebhook`, `GetWebhookMessage`…), qui ne rendent `10015` que si aucun webhook n'a cet ID | 404 `10015` « Unknown Webhook » |
+| 1 | `UnknownWebhook` | `webhook_id` n'est pas l'application : garde de l'état, que les routes n'atteignent pas. Elles envoient tout autre `webhook_id` aux opérations des webhooks entrants (`ExecuteWebhook`, `GetWebhookMessage`…), qui rendent `10015` si aucun webhook n'a cet ID, ou si c'est celui d'un webhook de type 2 (suivi d'annonces), qui n'a pas de jeton (hypothèse) | 404 `10015` « Unknown Webhook » |
 | 2 | `InvalidToken` | jeton jamais émis, ou `Δ ≥ 15 min` (`InteractionTokenLifetime`, borne exclusive) | 401 `50027` « Invalid Webhook Token » |
 | 3 | `NotAcknowledged` | pas de réponse initiale | 404 `10015` |
 | 4 | `UnknownChannel` | followup : salon disparu, **avant** le message en attente d'un `defer` | 404 `10003` |

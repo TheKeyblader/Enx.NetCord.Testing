@@ -650,7 +650,7 @@ autres dispatchs).
   (`gateway-events.mdx`, « Message Create Extra Fields ») : `guild_id` ; `member` de l'auteur, **partiel** (le
   membre des routes REST sans `user`, `MemberWire.ToPartialMember`) ; `mentions` réécrit, chaque utilisateur avec son `member` partiel s'il est
   membre de la guilde. Un message de webhook entrant n'a pas de `member` (docs : « Missing for […] messages from
-  webhooks ») : son auteur, synthétique, n'est membre d'aucune guilde ([`state.md`](state.md), « Webhooks entrants »).
+  webhooks ») : son auteur, synthétique, n'est membre d'aucune guilde ([`state.md`](state.md), « Webhooks »).
   `MESSAGE_UPDATE` est le message complet (observé, UR-017) avec `tts` toujours faux (docs).
   `channel_type` (facultatif) n'est pas écrit : NetCord ne le lit pas.
 - **Éphémère** (drapeau 64 sur le message, ou `MessageDeleted.IsEphemeral`) : dispatch sans guilde (ni
@@ -827,7 +827,7 @@ Décision : [ADR 0017](../adr/0017-custom-emojis-and-stickers.md), § 3 ; faits 
 
 - **`WEBHOOKS_UPDATE`** (`WebhooksUpdatePayload`, « Webhooks Update Event Fields ») : `guild_id`, `channel_id`. L'event ne nomme
   pas le webhook : le bot relit ceux du salon. NetCord ne met rien en cache.
-- **Un event par fait** `WebhooksUpdated` ([`state.md`](state.md), « Webhooks entrants ») : création, modification,
+- **Un event par fait** `WebhooksUpdated` ([`state.md`](state.md), « Webhooks ») : création, modification,
   suppression, que la requête porte le jeton du bot ou celui du webhook. Un déplacement en donne deux, l'ancien salon puis le
   nouveau ; un `PATCH` accepté qui ne change rien en donne un (hypothèses, UR-187). Exécuter un webhook, ou toucher à
   ses messages, n'en donne aucun.
