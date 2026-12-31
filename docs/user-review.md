@@ -2673,8 +2673,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Origine** : M4-REST-02C (`fecee850`, `05da0114`)
 - **Concerne** : `POST /channels/{channel_id}/messages/{message_id}/crosspost`, `MESSAGE_CREATE` ; `CrosspostRelayTests`
 - **Hypothèse / décision** : sondages, transferts et messages système ne sont pas copiés ; modifier ou supprimer l'original ne change pas encore la copie (M4-REST-02D). Sans `MESSAGE_CONTENT`, le bot reçoit la copie vidée, même s'il a écrit l'original.
-- **Procédure** : 1. publier un message avec une mention, un embed et un fichier ; 2. publier un sondage, puis un transfert ; 3. modifier, puis supprimer l'original du 1 ; 4. relire la copie d'un message du bot sans l'intent.
-- **Résultat attendu** : 1. copie de type 0, `IS_CROSSPOST`, mêmes URL de fichiers, `mentions` vide ; 2. ni l'un ni l'autre copiés ; 3. à relever : contenu et `flags` de la copie (`SOURCE_MESSAGE_DELETED`), events reçus ; 4. `content` vide.
+- **Procédure** : 1. publier un message avec une mention, un embed et un fichier ; 2. publier un sondage, puis un transfert ; 3. modifier, puis supprimer l'original du 1 ; 4. relire la copie d'un message du bot sans l'intent ; 5. convertir le salon suiveur en salon d'annonces, le faire suivre par un troisième salon, puis y publier la copie du 1.
+- **Résultat attendu** : 1. copie de type 0, `IS_CROSSPOST`, mêmes URL de fichiers, `mentions` vide ; 2. ni l'un ni l'autre copiés ; 3. à relever : contenu et `flags` de la copie (`SOURCE_MESSAGE_DELETED`), events reçus ; 4. `content` vide ; 5. seconde copie avec les URL de fichiers et les `mention_channels` du premier original.
 - **Si différent** : `RelayMessageUnderLock`, `rest.md` ; le 3 fixe le contenu de M4-REST-02D.
 - **Réponse** : _(à remplir)_
 
@@ -2695,8 +2695,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Origine** : M4-REST-02C (`fecee850`)
 - **Concerne** : `POST /channels/{channel_id}/followers`, `50003`, `50013`, `50024`, `50035` ; `FollowAnnouncementChannelTests`
 - **Hypothèse / décision** : le salon suivi est jugé avant le salon cible, qui doit être un salon texte ; seule la permission est documentée (`MANAGE_WEBHOOKS` dans la cible).
-- **Procédure** : 1. suivre un salon texte ; 2. viser un salon vocal, un salon d'annonces, puis un DM ; 3. envoyer `{}` ; 4. suivre deux fois le même salon vers la même cible ; 5. suivre dans la même guilde ; 6. retirer `MANAGE_WEBHOOKS` au bot dans la cible.
-- **Résultat attendu** : 1. 400 `50024` ; 2. 400 `50024` deux fois, puis 403 `50003` ; 3. 400 `50035` ; 4. deux webhooks ; 5. 200 ; 6. 403 `50013`.
+- **Procédure** : 1. suivre un salon texte ; 2. viser un salon vocal, un salon d'annonces, puis un DM ; 3. envoyer `{}` ; 4. suivre deux fois le même salon vers la même cible ; 5. suivre dans la même guilde ; 6. retirer `MANAGE_WEBHOOKS` au bot dans la cible ; 7. déplacer le webhook de suivi vers un salon vocal par `PATCH /webhooks/{webhook_id}`.
+- **Résultat attendu** : 1. 400 `50024` ; 2. 400 `50024` deux fois, puis 403 `50003` ; 3. 400 `50035` ; 4. deux webhooks ; 5. 200 ; 6. 403 `50013` ; 7. 400 `50024`.
 - **Si différent** : `FollowChannel`, `rest.md`, `errors.md`.
 - **Réponse** : _(à remplir)_
 
