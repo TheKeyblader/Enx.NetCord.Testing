@@ -3043,6 +3043,16 @@ méthode, ou avec un corps ; une étape, une préparation ou un nettoyage qui é
 avec une méthode autre que `GET` sans `EndsOwnPoll` (refus certain, à montrer dès `plan`) ; un
 segment littéral `answers/N` sans `ReadsOwnPollAnswers` (« Numéro de réponse », plus bas).
 
+Une branche **explicite** par nature, aux deux endroits qui en ont aujourd'hui une par défaut :
+
+- `StepBuilder.CheckExemption` : sa branche par défaut range toute nature inconnue sous `self-dm`.
+  Chaque nature y a sa branche (`SelfDirectMessage` compris), et la branche par défaut lève. Son
+  premier message (« a single Rest request with a JSON body ») ne doit plus supposer de corps : les
+  deux natures nouvelles n'en ont pas, et en avoir un est une erreur de plan.
+- `PlanRenderer.ExemptionText` : sa branche par défaut afficherait `real-mentions` pour les deux
+  natures nouvelles. Chaque nature y a sa branche (`RealMentions` compris), la branche par défaut
+  lève, et un test lit les deux lignes `exception:` dans le `plan` d'UR-233.
+
 **Sondage du bot** (fait de `TargetPolicy`, qui *permet* : oublié par `BeginScenario`). Un ensemble
 de couples (salon de la route, `id` rendu), rempli par `Record` au même endroit que le *message du bot*
 (« Réponse à soi-même ») et aux mêmes conditions (`ReplyReferences.MessageOfTheBot` rend l'`id`), plus
@@ -3173,8 +3183,9 @@ pour que `--steps 0.connect,2` la relance sans l'attente du groupe 3. Mettre à 
   `"poll": null`, sondage créé dans un autre salon, dans le scénario précédent, ou avant `KnowBot`,
   message de résultat. `answers/5` sous un message inconnu ou sous la sentinelle `1` en message est
   refusé aussi.
-- `OwnPollAnswers` sur une autre route (`expire`, `GET …/messages/{m}`) : « The named exception of
-  the step does not apply to this route. ».
+- `OwnPollAnswers` sur une autre route (`GET …/messages/{m}`) : « The named exception of the step
+  does not apply to this route. » ; sur `expire` : refus de la ligne 1 de la fin (« Ending a poll
+  posts a message… »), `CheckPollEnd` passant avant `CheckExemption`.
 - Plan : `GET …/answers/5` et `…/answers/11` se construisent sous `ReadsOwnPollAnswers` dans UR-233
   7.b et 7.b2 ; lèvent une erreur : les mêmes sans déclaration, la déclaration dans une autre étape
   ou un autre scénario (hors liste), sur `answers/{scenario.Unknown}`, `answers/100`, `answers/٥`,
