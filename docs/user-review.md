@@ -2662,8 +2662,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Origine** : M4-REST-02C (`05da0114`)
 - **Concerne** : `POST /channels/{channel_id}/messages/{message_id}/crosspost`, `MESSAGE_CREATE` ; `CrosspostMentionChannelsTests`
 - **Hypothèse / décision** : la copie nomme les salons de la guilde suivie qui prennent des messages et que `@everyone` voit (texte, annonces, vocal, stage, fils publics), figés à la copie. Les docs (`message.mdx`, note 3) réservent le champ aux salons textuels d'une guilde publique (« lurkable ») ; le fake ne juge pas cette condition.
-- **Procédure** : 1. publier un message qui nomme un salon d'annonces, un salon vocal, un fil public, un fil privé, un forum, un salon masqué à `@everyone` et un salon d'une autre guilde ; 2. recommencer depuis une guilde non publique ; 3. renommer un salon nommé, puis relire la copie.
-- **Résultat attendu** : 1. seuls le salon d'annonces, le vocal et le fil public ; 2. même résultat ; 3. l'ancien nom.
+- **Procédure** : 1. publier un message qui nomme un salon texte, un salon d'annonces, un salon vocal, un stage, un fil public, un fil privé, un forum, un salon masqué à `@everyone` et un salon d'une autre guilde ; 2. recommencer depuis une guilde non publique ; 3. renommer un salon nommé, puis relire la copie.
+- **Résultat attendu** : 1. seuls le salon texte, le salon d'annonces, le vocal, le stage et le fil public ; 2. même résultat ; 3. l'ancien nom.
 - **Si différent** : `RelayMessageUnderLock`, `rest.md`, `gateway.md`.
 - **Réponse** : _(à remplir)_
 
